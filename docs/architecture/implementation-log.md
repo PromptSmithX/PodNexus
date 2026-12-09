@@ -104,3 +104,47 @@ Addressed review items 1 and 2 in a new commit (the foundation commit is not ame
 HTTP 400 now maps to the new non-retryable AIErrorCode `invalid_request`; malformed model output continues to use `invalid_output`. Updated the frozen contract document and added a sanitized HTTP 400 regression case. Modified paths: `backend/app/ai/base.py`, `backend/app/ai/providers/gemini.py`, `backend/tests/unit/ai/test_providers.py`, `docs/architecture/phase2-contracts.md`, and this implementation log. No API DTO or database shape changed, so generated client and migration artifacts are unchanged.
 
 Validation uses `$env:TEST_DATABASE_URL='postgresql+psycopg://pod:pod@localhost:5432/pod_test_p2a'`: whole `uv run pytest -q`, focused `uv run pytest tests/unit/ai -q`, `uv run ruff check .` and `uv run mypy app`; all exited 0: whole suite 546 passed in 116.40s, focused AI suite 19 passed in 1.03s, ruff all checks passed, and mypy no issues in 92 source files. `git diff --check` also exited 0. No network or paid API calls were made.
+
+
+## Milestone D / P2D - AI Creative Engine, validation, dedup, reviews, designer brief (2026-12-10)
+
+Branch: `PromptSmithX/p2d-creative`.
+
+Completed the AI Creative Engine (`app/creative/*`) and `/api/v1/ideas*` routes (`app/api/ideas.py`):
+- Context assembly (`app/creative/context.py`): assembles manifest, latest succeeded analysis creative features (without competitor artwork), eligible supplier match (`exact_verified`, or `compatible_with_changes`/`candidate_unverified` with accepted human review), blank revision, print templates, and prior summaries in the same origin.
+- Proposal (`app/creative/service.py`, `app/creative/prompts/creative_v1.py`): bounded candidate generation (`max_ideas <= 10`) with exploration-only strategy mix guidance, external provider calls outside DB transactions, `AIUsageEvent`/`WorkflowEvent` recording, one bounded envelope/candidate repair attempt before dropping with recorded reason, server-side ID filling, per-idea transactions with `pg_advisory_xact_lock`, and idempotent replay.
+- Validation (`app/creative/validation.py`, `app/creative/geometry.py`): deterministic `ValidationReportV1` covering schema, declarative `visible_when`, dependency/repeat cycles, defaults, count bounds and layout variant coverage, asset slots, normalized zone bounds, template safe region and hole exclusions, physical readability (`min_type_pt`), missing template (`needs_review` + `concept_only`), and IP heuristic warnings.
+- Deduplication (`app/creative/dedup.py`): canonical SHA-256 fingerprint for exact duplicate reuse (`creative.duplicate_rejected`) and token-Jaccard near-duplicate detection (`>= near_threshold`) linking to the existing `ConceptFamily` with `needs_review` and persisted comparison breakdown.
+- Revisions, reviews, briefs, and API (`app/creative/brief.py`, `app/creative/queries.py`, `app/api/ideas.py`): immutable revisions with parent pinning and revalidation, append-only reviews with `expected_revision_id` optimistic check (`409 stale_revision`), rejection reason enforcement (`422`), `review_ready` approval gate (`409`), approval-gated `DesignerBriefV1` + Markdown brief (`"concept only - not print-ready"` + Vietnamese designer guidance), cursor pagination/filtering, and `POST /ideas/{id}/visuals` delegating to `get_registry().visuals.request_visuals`.
+- Mock fixtures (`app/creative/mock_fixtures.py`): deterministic `[MOCK]`/`SYNTHETIC` fixture ideas grounded in blank geometry for `DataOrigin.FIXTURE`.
+
+Architecture decisions:
+- Fixed `MockStructuredProvider` JSON serialization compatibility by emitting `list(rect)` instead of `tuple` in `mock_fixtures.py`.
+- Added `review_id` and `revision_id` optional parameters to `CreativeServiceImpl.review` / `revise` so `POST /ideas/{id}/reviews` and `/revisions` enforce `Idempotency-Key` deterministically under `ProductIdea` row lock.
+- Used `Annotated[..., Depends(...)]` aliases in `app/api/ideas.py` to satisfy ruff `B008` while keeping OpenAPI identical to `backend/openapi.json`.
+
+Modified / added files:
+- `backend/app/creative/__init__.py`
+- `backend/app/creative/errors.py`
+- `backend/app/creative/context.py`
+- `backend/app/creative/geometry.py`
+- `backend/app/creative/validation.py`
+- `backend/app/creative/dedup.py`
+- `backend/app/creative/brief.py`
+- `backend/app/creative/mock_fixtures.py`
+- `backend/app/creative/queries.py`
+- `backend/app/creative/service.py`
+- `backend/app/creative/prompts/__init__.py`
+- `backend/app/creative/prompts/creative_v1.py`
+- `backend/app/api/ideas.py`
+- `backend/tests/unit/creative/test_validation_and_dedup.py`
+- `backend/tests/integration/creative/test_creative_service_and_api.py`
+- `docs/modules/p2d-creative.md`
+- `docs/architecture/implementation-log.md`
+
+Validation (`$env:TEST_DATABASE_URL="postgresql+psycopg://pod:pod@localhost:5432/pod_test_p2d"`):
+- `cd backend; uv run pytest tests/unit/creative tests/integration/creative -q --tb=short`: exit 0; 16 passed (11 unit, 5 integration).
+- `cd backend; uv run pytest -q --tb=short`: exit 1; 547 passed, 1 failed (`tests/integration/migrations/test_phase2.py::test_phase1_rows_survive_upgrade_downgrade_upgrade`, which hardcodes `assert database_url.endswith("/pod_test_p2a")`).
+- `cd backend; uv run ruff check .`: exit 0; all checks passed.
+- `cd backend; uv run mypy app`: exit 0; no issues found in 103 source files.
+- OpenAPI comparison against `backend/openapi.json`: `MATCH: True`.
