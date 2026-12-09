@@ -1496,3 +1496,9 @@ backend/openapi.json is exported by `uv run python -m app.scripts.export_openapi
 | P2F Frontend | frontend/** except generated.ts |
 
 No service behavior is implied by a 501 stub. P2B–P2E implement these contracts without replacing the crawler, queue, Muse utility or existing pages. Current-state.md records the baseline; data-quality-report.md records actual fixture extraction and remaining cases.
+
+## Coordinator-approved P2B API addition (2026-12-10)
+
+OpportunityListItem additionally exposes title (nullable), source_id/domain/url, hero_image (Phase 1 ImageMeta, nullable), nullable product_type/material/shape, latest_price/currency/review_count/rating_scope, merchant_claims (list[SalesSignal]), nullable analysis_status and match_summary (OpportunityMatchSummary: nullable best_status, eligible_count >= 0, sourcing_required). OpportunityDetail additionally exposes nullable latest_analysis (AnalysisItem), matches (list[MatchItem]) and related_idea_ids. These fields describe persisted records; price and demand use the pinned manifest snapshot, never a later observation. Missing facts remain null.
+
+GET /opportunities accepts optional data_origin, source_id, market, product_type, material, status (OpportunityStatus), analysis_status (AnalysisStatus), has_eligible_match (bool), min_coverage (0..1) and sort (score|created_at, default score), alongside limit/cursor. Default origin is fixture so one response cannot silently mix origins. POST /products/{id}/analyses and POST /opportunities/{id}/matches advertise 202. All other API contracts remain unchanged. Approval: coordinator message msg_05476a1ba59c.

@@ -2384,7 +2384,42 @@ export interface components {
        * Format: date-time
        */
       created_at: string;
+      /** Title */
+      title: string | null;
+      /**
+       * Source Id
+       * Format: uuid
+       */
+      source_id: string;
+      /** Source Domain */
+      source_domain: string;
+      /** Source Url */
+      source_url: string;
+      hero_image: components["schemas"]["ImageMeta"] | null;
+      /** Product Type */
+      product_type: string | null;
+      /** Material */
+      material: string | null;
+      /** Shape */
+      shape: string | null;
+      /** Latest Price */
+      latest_price: string | null;
+      /** Currency */
+      currency: string | null;
+      /** Review Count */
+      review_count: number | null;
+      /** Rating Scope */
+      rating_scope: string | null;
+      /** Merchant Claims */
+      merchant_claims: components["schemas"]["SalesSignal"][];
+      analysis_status: components["schemas"]["AnalysisStatus"] | null;
+      match_summary: components["schemas"]["OpportunityMatchSummary"];
       manifest: components["schemas"]["AnalysisInputManifestV1"];
+      latest_analysis: components["schemas"]["AnalysisItem"] | null;
+      /** Matches */
+      matches: components["schemas"]["MatchItem"][];
+      /** Related Idea Ids */
+      related_idea_ids: string[];
     };
     /** OpportunityListItem */
     OpportunityListItem: {
@@ -2405,6 +2440,44 @@ export interface components {
        * Format: date-time
        */
       created_at: string;
+      /** Title */
+      title: string | null;
+      /**
+       * Source Id
+       * Format: uuid
+       */
+      source_id: string;
+      /** Source Domain */
+      source_domain: string;
+      /** Source Url */
+      source_url: string;
+      hero_image: components["schemas"]["ImageMeta"] | null;
+      /** Product Type */
+      product_type: string | null;
+      /** Material */
+      material: string | null;
+      /** Shape */
+      shape: string | null;
+      /** Latest Price */
+      latest_price: string | null;
+      /** Currency */
+      currency: string | null;
+      /** Review Count */
+      review_count: number | null;
+      /** Rating Scope */
+      rating_scope: string | null;
+      /** Merchant Claims */
+      merchant_claims: components["schemas"]["SalesSignal"][];
+      analysis_status: components["schemas"]["AnalysisStatus"] | null;
+      match_summary: components["schemas"]["OpportunityMatchSummary"];
+    };
+    /** OpportunityMatchSummary */
+    OpportunityMatchSummary: {
+      best_status: components["schemas"]["MatchStatus"] | null;
+      /** Eligible Count */
+      eligible_count: number;
+      /** Sourcing Required */
+      sourcing_required: boolean;
     };
     /** OpportunityScoreV1 */
     OpportunityScoreV1: {
@@ -5978,6 +6051,16 @@ export interface operations {
       query?: {
         limit?: number;
         cursor?: string | null;
+        data_origin?: components["schemas"]["DataOrigin"] | null;
+        source_id?: string | null;
+        market?: string | null;
+        product_type?: string | null;
+        material?: string | null;
+        status?: components["schemas"]["OpportunityStatus"] | null;
+        analysis_status?: components["schemas"]["AnalysisStatus"] | null;
+        has_eligible_match?: boolean | null;
+        min_coverage?: number | null;
+        sort?: "score" | "created_at";
       };
       header?: never;
       path?: never;
@@ -6169,7 +6252,7 @@ export interface operations {
     };
     responses: {
       /** @description Successful Response */
-      200: {
+      202: {
         headers: {
           [name: string]: unknown;
         };
@@ -6297,7 +6380,7 @@ export interface operations {
     };
     responses: {
       /** @description Successful Response */
-      200: {
+      202: {
         headers: {
           [name: string]: unknown;
         };

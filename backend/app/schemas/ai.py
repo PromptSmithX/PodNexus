@@ -1,5 +1,7 @@
 """Provider transport and public Phase 2 API DTOs; secrets never belong here."""
 
+from __future__ import annotations
+
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
@@ -16,6 +18,7 @@ from app.schemas.enums import (
     IdeaReviewStatus,
     ImportStatus,
     MatchReviewStatus,
+    MatchStatus,
     ProviderProfile,
     SourcingStatus,
     StageName,
@@ -24,7 +27,7 @@ from app.schemas.enums import (
     WorkflowMode,
     WorkflowStatus,
 )
-from app.schemas.extraction import Contract, DecimalString
+from app.schemas.extraction import Contract, DecimalString, ImageMeta, SalesSignal
 from app.schemas.intelligence import AnalysisInputManifestV1, OpportunityScoreV1, ProductAnalysisV1
 from app.schemas.suppliers import BlankRevisionV1, MatchResultV1
 from app.schemas.workflow import DevelopmentRunCreate, RunCountersV2
@@ -97,16 +100,40 @@ class VerifiedImage(Contract):
     mime: str
 
 
+class OpportunityMatchSummary(Contract):
+    best_status: MatchStatus | None
+    eligible_count: int = Field(ge=0)
+    sourcing_required: bool
+
+
 class OpportunityListItem(Contract):
     id: UUID
     product_id: UUID
     data_origin: DataOrigin
     score: OpportunityScoreV1 | None
     created_at: datetime
+    title: str | None
+    source_id: UUID
+    source_domain: str
+    source_url: str
+    hero_image: ImageMeta | None
+    product_type: str | None
+    material: str | None
+    shape: str | None
+    latest_price: DecimalString | None
+    currency: str | None
+    review_count: int | None
+    rating_scope: str | None
+    merchant_claims: list[SalesSignal]
+    analysis_status: AnalysisStatus | None
+    match_summary: OpportunityMatchSummary
 
 
 class OpportunityDetail(OpportunityListItem):
     manifest: AnalysisInputManifestV1
+    latest_analysis: AnalysisItem | None
+    matches: list[MatchItem]
+    related_idea_ids: list[UUID]
 
 
 class AnalysisCreate(Contract):
