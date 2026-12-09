@@ -11,7 +11,7 @@ index 5683db0..35989a8 100644
  import { UPDATE_MANIFEST_PATH } from "../shared/updates";
  import { SITE_URL } from "@content/site";
  
-@@ -1040,8 +1040,24 @@ async function boot(): Promise<void> {
+@@ -1040,8 +1040,25 @@ async function boot(): Promise<void> {
    // Windows without a working COM activator relaunches the exe with the toast's launch argument; the
    // single-instance lock hands that argv to this process (AC-APP-06).
    // POD Video Studio (local patch): first-run provisioning, also when POD asks a copy that is already running.
@@ -25,6 +25,7 @@ index 5683db0..35989a8 100644
 +    setAccountProxy: (id, pid) => coord.setAccountProxy(id, pid),
 +    apiEnable: async () => {
 +      await api.setAccess("local", false);
++      await api.setPort(47821);
 +      await api.setEnabled(true);
 +    },
 +    listKeys: () => api.status().keys,

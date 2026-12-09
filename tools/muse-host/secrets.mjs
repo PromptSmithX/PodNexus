@@ -26,9 +26,17 @@ export function dpapi(value, decrypt = false) {
 }
 
 export class SecretStore {
-  constructor(dir, cipher = dpapi) { this.file = path.join(dir, 'bridge.dpapi'); this.cipher = cipher; }
-  get() { return fs.existsSync(this.file) ? this.cipher(fs.readFileSync(this.file), true).toString('utf8') : null; }
+  constructor(dir, cipher = dpapi) { this.file = path.join(dir, 'bridge.dpapi'); this.cipher = cipher; this.cached = undefined; }
+  invalidate() { this.cached = undefined; }
+  get() {
+    if (this.cached !== undefined) return this.cached;
+    // Failed decryptions are never cached or replaced by a plaintext fallback.
+    const key = fs.existsSync(this.file) ? this.cipher(fs.readFileSync(this.file), true).toString('utf8') : null;
+    this.cached = key;
+    return key;
+  }
   set(key) {
+    this.invalidate();
     const encrypted = this.cipher(Buffer.from(key));
     const temp = this.file + '.tmp';
     fs.writeFileSync(temp, encrypted, { mode: 0o600 });

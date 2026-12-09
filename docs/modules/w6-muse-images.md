@@ -40,7 +40,12 @@ are unchanged. The coordinator approved source-independent rows carrying
 `job_type=generate_image`, queue state, availability and lease metadata, claimed
 with PostgreSQL `FOR UPDATE SKIP LOCKED` by the **existing Worker process**. There
 is no fabricated crawl run or source. Each drain iteration executes at most one
-image generation before giving crawl work a turn; the fairness test verifies this.
+image tick before giving crawl work a turn. A tick performs reference upload and
+submit, one job status request, or one asset download. Polls store `available_at`,
+release their lease and return immediately; the regression test processes a crawl
+job between two polls of the same generation. Successful job asset IDs are stored
+in `muse_results`, and `poll_deadline_at` preserves the overall deadline across
+ticks and restarts. Each downloaded output is persisted before yielding.
 
 Before bridge submission the worker commits `submitting`; the Idempotency-Key is
 the generation UUID. A timeout, reset, 5xx, conflict or malformed acceptance means
@@ -49,7 +54,7 @@ becomes ambiguous unless job IDs were recorded, in which case the worker resumes
 polling. Recorded jobs are never submitted again on recovery. Definite connection
 failure before send can retry up to three times with backoff; poll/download
 transient errors retry with bounded backoff. Login, quota and content refusals are
-terminal errors. Polling has a deadline. Outputs are copied to the object store.
+terminal errors. Polling has a persisted deadline. Outputs are copied to the object store.
 
 Retry creates a new generation and UUID, retaining the original record as history.
 Ambiguous retries require both an explicit UI confirmation and backend flag, since

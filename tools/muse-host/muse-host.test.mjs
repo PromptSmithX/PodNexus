@@ -111,3 +111,54 @@ test('use bundled quits the old app then bootstraps the packaged copy', async t 
   await s.useBundled(); assert.equal(s.state.muse4ai, 'running');
   assert.deepEqual(flags, ['--quit', '--hidden']);
 });
+
+test('submit distinguishes connection refusal from reset and timeout after send', async t => {
+  for (const mode of ['refused', 'reset', 'timeout']) {
+    let received = false;
+    const bridge = http.createServer((req, _res) => {
+      req.resume();
+      req.on('end', () => { received = true; if (mode === 'reset') req.socket.destroy(); });
+    });
+    await listen(bridge);
+    const port = bridge.address().port;
+    if (mode === 'refused') await close(bridge);
+    else t.after(() => close(bridge));
+    const request = bridgeClient({ port, secrets: { get: () => 'private' }, timeoutMs: 100 });
+    const host = createHost({ token, supervisor: {}, request });
+    const base = await listen(host); t.after(() => close(host));
+    const response = await fetch(base + '/v1/jobs', { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Idempotency-Key': 'id-1' }, body: JSON.stringify(job) });
+    assert.equal(response.status, mode === 'refused' ? 503 : 504);
+    assert.equal((await response.json()).code, mode === 'refused' ? 'bridge_unreachable' : 'submit_ambiguous');
+    assert.equal(received, mode !== 'refused');
+  }
+});
+
+test('decrypted bridge key is cached, invalidated on set and re-read after 401', async t => {
+  const dir = temp(t); let decryptions = 0;
+  const cipher = (bytes, decrypt) => {
+    if (decrypt) { decryptions++; return Buffer.from(bytes.toString().slice(4)); }
+    return Buffer.from('enc:' + bytes.toString());
+  };
+  const store = new SecretStore(dir, cipher);
+  store.set('old'); assert.equal(store.get(), 'old'); assert.equal(store.get(), 'old');
+  assert.equal(decryptions, 1);
+  store.set('current'); assert.equal(store.get(), 'current'); assert.equal(decryptions, 2);
+  // Simulate key rotation by another process while this process still caches a key.
+  fs.writeFileSync(store.file, 'enc:rotated');
+  const seen = [];
+  const bridge = http.createServer((req, res) => {
+    seen.push(req.headers.authorization);
+    res.writeHead(seen.length === 1 ? 401 : 200); res.end('{}');
+  });
+  await listen(bridge); t.after(() => close(bridge));
+  const request = bridgeClient({ port: bridge.address().port, secrets: store });
+  assert.equal((await request('/v1/status')).status, 401);
+  assert.equal(decryptions, 2);
+  assert.equal((await request('/v1/status')).status, 200);
+  assert.equal((await request('/v1/status')).status, 200);
+  assert.equal(decryptions, 3);
+  assert.deepEqual(seen, ['Bearer current', 'Bearer rotated', 'Bearer rotated']);
+  store.invalidate(); store.cipher = () => { throw new Error('DPAPI unavailable'); };
+  assert.throws(() => store.get());
+  assert.throws(() => store.get());
+});

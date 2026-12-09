@@ -16,20 +16,32 @@ export async function readBody(stream, max) {
 }
 
 // A fixed loopback destination; native http does not follow redirects or inherit proxy/cookie settings.
-export function bridgeClient({ port = 47821, secrets }) {
+export function bridgeClient({ port = 47821, secrets, timeoutMs = 30000 }) {
   return (route, { method = 'GET', body, headers = {}, auth = true } = {}) => new Promise((resolve, reject) => {
     let key;
     try { key = auth ? secrets.get() : null; } catch { reject(new Error('secret store unavailable')); return; }
     if (auth && !key) { reject(new Error('missing key')); return; }
+    let connected = false;
     const req = http.request({ hostname: '127.0.0.1', port, path: route, method,
       headers: { ...headers, ...(key ? { Authorization: `Bearer ${key}` } : {}) } }, async res => {
       try {
+        if (res.statusCode === 401) secrets.invalidate?.();
         const bytes = await readBody(res, route.startsWith('/v1/assets/') ? MAX_IMAGE : 2 * 1024 * 1024);
         resolve({ status: res.statusCode, body: bytes, type: res.headers['content-type'] ?? 'application/octet-stream' });
       } catch (e) { res.destroy(); reject(e); }
     });
-    const timer = setTimeout(() => req.destroy(new Error('bridge deadline')), 30000);
-    req.on('close', () => clearTimeout(timer)); req.on('error', reject); req.end(body);
+    req.on('socket', socket => {
+      if (!socket.connecting) connected = true;
+      else socket.once('connect', () => { connected = true; });
+    });
+    const timer = setTimeout(() => req.destroy(new Error('bridge deadline')), timeoutMs);
+    req.on('close', () => clearTimeout(timer));
+    req.on('error', error => {
+      // A reset or timeout is never proof of non-delivery, even before response headers.
+      const refused = !connected && ['ECONNREFUSED', 'ENOTFOUND', 'EHOSTUNREACH', 'ENETUNREACH', 'EADDRNOTAVAIL'].includes(error.code);
+      reject(Object.assign(new Error('bridge request failed'), { bridgeUnreachable: refused }));
+    });
+    req.end(body);
   });
 }
 
@@ -77,9 +89,18 @@ export function createHost({ token, supervisor, request }) {
         if (reference) headers['X-File-Name'] = 'reference';
       }
       const r = await request(route, { method, body, headers });
-      if (r.status >= 300 && r.status < 400) return json(502, { code: 'bridge_redirect' });
+      if (r.status >= 300 && r.status < 400) {
+        if (method === 'POST' && route === '/v1/jobs') return json(504, { code: 'submit_ambiguous' });
+        return json(502, { code: 'bridge_redirect' });
+      }
       res.writeHead(r.status, { 'Content-Type': r.type, 'Cache-Control': 'no-store' }); res.end(r.body);
-    } catch (e) { json(e.status === 413 ? 413 : 502, { code: e.status === 413 ? 'body_too_large' : 'bridge_unavailable' }); }
+    } catch (e) {
+      if (e.status === 413) return json(413, { code: 'body_too_large' });
+      if (req.method === 'POST' && req.url === '/v1/jobs') {
+        return json(e.bridgeUnreachable === true ? 503 : 504, { code: e.bridgeUnreachable === true ? 'bridge_unreachable' : 'submit_ambiguous' });
+      }
+      json(502, { code: 'bridge_unavailable' });
+    }
   });
   server.requestTimeout = 40000; server.headersTimeout = 10000;
   return server;
@@ -89,7 +110,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
   const dir = path.join(root, 'data/muse-host');
   const token = hostToken(dir); const secrets = new SecretStore(dir);
-  const request = bridgeClient({ secrets, port: Number(process.env.MUSE_BRIDGE_PORT ?? 47821) });
+  const request = bridgeClient({ secrets });
   const supervisor = new Supervisor({ exe: path.join(root, 'tools/muse4ai/dist/Muse4AI.exe'), dir, secrets, request });
   const server = createHost({ token, supervisor, request });
   server.on('error', () => { process.stderr.write('muse_host_start_failed\n'); process.exitCode = 1; });
