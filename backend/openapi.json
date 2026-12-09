@@ -2784,6 +2784,312 @@
           }
         }
       }
+    },
+    "/api/v1/muse/status": {
+      "get": {
+        "summary": "Muse Status",
+        "operationId": "muse_status_api_v1_muse_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MuseStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/muse/login": {
+      "post": {
+        "summary": "Muse Login",
+        "operationId": "muse_login_api_v1_muse_login_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MuseStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/muse/signout": {
+      "post": {
+        "summary": "Muse Signout",
+        "operationId": "muse_signout_api_v1_muse_signout_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MuseStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/muse/use-bundled": {
+      "post": {
+        "summary": "Muse Use Bundled",
+        "operationId": "muse_use_bundled_api_v1_muse_use_bundled_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MuseStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/image-generations": {
+      "post": {
+        "summary": "Create Generation",
+        "operationId": "create_generation_api_v1_image_generations_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_create_generation_api_v1_image_generations_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenerationItem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "summary": "List Generations",
+        "operationId": "list_generations_api_v1_image_generations_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 25,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_GenerationItem_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/image-generations/{generation_id}": {
+      "get": {
+        "summary": "Generation",
+        "operationId": "generation_api_v1_image_generations__generation_id__get",
+        "parameters": [
+          {
+            "name": "generation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Generation Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenerationItem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/image-generations/{generation_id}/outputs/{n}": {
+      "get": {
+        "summary": "Output",
+        "operationId": "output_api_v1_image_generations__generation_id__outputs__n__get",
+        "parameters": [
+          {
+            "name": "generation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Generation Id"
+            }
+          },
+          {
+            "name": "n",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "N"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "image/png": {},
+              "image/jpeg": {},
+              "image/webp": {}
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/image-generations/{generation_id}/retry": {
+      "post": {
+        "summary": "Retry Generation",
+        "operationId": "retry_generation_api_v1_image_generations__generation_id__retry_post",
+        "parameters": [
+          {
+            "name": "generation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Generation Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetryGeneration"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenerationItem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2796,6 +3102,41 @@
           "revoked"
         ],
         "title": "AccessStatus"
+      },
+      "Body_create_generation_api_v1_image_generations_post": {
+        "properties": {
+          "prompt": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Prompt"
+          },
+          "repeat": {
+            "type": "integer",
+            "maximum": 4.0,
+            "minimum": 1.0,
+            "title": "Repeat",
+            "default": 1
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "binary",
+                "contentMediaType": "application/octet-stream"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          }
+        },
+        "type": "object",
+        "required": [
+          "prompt"
+        ],
+        "title": "Body_create_generation_api_v1_image_generations_post"
       },
       "CancelRunRequest": {
         "properties": {
@@ -3690,6 +4031,140 @@
         ],
         "title": "FieldEvidence"
       },
+      "GeneratedOutput": {
+        "properties": {
+          "mime": {
+            "type": "string",
+            "title": "Mime"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mime",
+          "size"
+        ],
+        "title": "GeneratedOutput"
+      },
+      "GenerationError": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "GenerationError"
+      },
+      "GenerationItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "prompt": {
+            "type": "string",
+            "title": "Prompt"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "text",
+              "reference"
+            ],
+            "title": "Mode"
+          },
+          "repeat": {
+            "type": "integer",
+            "title": "Repeat"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "submitting",
+              "running",
+              "succeeded",
+              "failed",
+              "ambiguous",
+              "canceled"
+            ],
+            "title": "Status"
+          },
+          "outputs": {
+            "items": {
+              "$ref": "#/components/schemas/GeneratedOutput"
+            },
+            "type": "array",
+            "title": "Outputs"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GenerationError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "prompt",
+          "mode",
+          "repeat",
+          "status",
+          "outputs",
+          "error",
+          "created_at",
+          "finished_at"
+        ],
+        "title": "GenerationItem"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
       "HealthResponse": {
         "properties": {
           "status": {
@@ -4444,6 +4919,48 @@
         ],
         "title": "Material"
       },
+      "MuseStatus": {
+        "properties": {
+          "muse4ai": {
+            "type": "string",
+            "enum": [
+              "starting",
+              "running",
+              "outdated",
+              "failed",
+              "not_installed"
+            ],
+            "title": "Muse4Ai"
+          },
+          "connection": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "needs_login",
+              "quota_limited",
+              "error"
+            ],
+            "title": "Connection"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "muse4ai",
+          "connection"
+        ],
+        "title": "MuseStatus"
+      },
       "OriginSummary": {
         "properties": {
           "data_origin": {
@@ -4598,6 +5115,47 @@
           "has_more"
         ],
         "title": "Page[EvidenceItem]"
+      },
+      "Page_GenerationItem_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/GenerationItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "has_more": {
+            "type": "boolean",
+            "title": "Has More"
+          },
+          "limit": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "default": 25
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor",
+          "has_more"
+        ],
+        "title": "Page[GenerationItem]"
       },
       "Page_ImageItem_": {
         "properties": {
@@ -6091,6 +6649,19 @@
         "type": "object",
         "title": "RetentionPolicy"
       },
+      "RetryGeneration": {
+        "properties": {
+          "confirm_ambiguous": {
+            "type": "boolean",
+            "title": "Confirm Ambiguous",
+            "description": "User checked Muse and accepts possible duplicate generation",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "RetryGeneration"
+      },
       "RetryJobRequest": {
         "properties": {
           "reason": {
@@ -7047,6 +7618,46 @@
         "additionalProperties": false,
         "type": "object",
         "title": "SourcePatch"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
       }
     }
   }

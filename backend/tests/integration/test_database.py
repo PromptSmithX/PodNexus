@@ -34,7 +34,7 @@ def test_migration_upgrade_downgrade_upgrade(database_url, db_engine):
     assert "sources" not in inspect(db_engine).get_table_names()
     command.upgrade(config, "head")
     assert set(Base.metadata.tables).issubset(inspect(db_engine).get_table_names())
-    assert len(Base.metadata.tables) == 15
+    assert len(Base.metadata.tables) == 16
 
 
 def test_seed_is_idempotent_and_ready_for_live(db_session):

@@ -1,0 +1,229 @@
+diff --git a/desktop/src/main/main.ts b/desktop/src/main/main.ts
+index 5683db0..35989a8 100644
+--- a/desktop/src/main/main.ts
++++ b/desktop/src/main/main.ts
+@@ -48,7 +48,7 @@ import { buildToastXml, launchArgument, resolveNoticeRoute, routeFromActivation,
+ import { parseReducedMotion, parseTransparency } from "./winDisplay";
+ import { loadFixtures } from "./fixtures";
+ import { detectInstall, Updater } from "./updater";
+-import { podLoginRoute, podProvision, readBootstrapArg, readPodSettings, startLoopbackProxy, writePodSettings, POD_BUILD, type PodBootstrapFile } from "./podBootstrap";
++import { ensurePodAccount, podLoginRoute, podProvision, readBootstrapArg, readPodSettings, startLoopbackProxy, writePodSettings, POD_BUILD, type PodBootstrapFile, type PodTarget } from "./podBootstrap";
+ import { UPDATE_MANIFEST_PATH } from "../shared/updates";
+ import { SITE_URL } from "@content/site";
+ 
+@@ -1040,8 +1040,25 @@ async function boot(): Promise<void> {
+   // Windows without a working COM activator relaunches the exe with the toast's launch argument; the
+   // single-instance lock hands that argv to this process (AC-APP-06).
+   // POD Video Studio (local patch): first-run provisioning, also when POD asks a copy that is already running.
++  const podLog = (l: "info" | "warn" | "error", msg: string, d?: Record<string, unknown>) => logger.log(l, "pod", msg, d);
++  const podTarget: PodTarget = {
++    listProxies: () => coord.repo.listProxies(),
++    importProxies: (text) => coord.importProxies(text),
++    testProxy: (id) => coord.testProxy(id),
++    listAccounts: () => coord.repo.listAccounts(),
++    addAccount: (input) => coord.addAccount(input),
++    setAccountProxy: (id, pid) => coord.setAccountProxy(id, pid),
++    apiEnable: async () => {
++      await api.setAccess("local", false);
++      await api.setPort(47821);
++      await api.setEnabled(true);
++    },
++    listKeys: () => api.status().keys,
++    revokeKey: (id) => void api.revokeKey(id),
++    createKey: (name) => api.createKey(name, "generate"),
++  };
++
+   const runPodBootstrap = async (boot: PodBootstrapFile): Promise<void> => {
+-    const podLog = (l: "info" | "warn" | "error", msg: string, d?: Record<string, unknown>) => logger.log(l, "pod", msg, d);
+     writePodSettings(paths.roaming, { proxyPort: boot.proxyPort });
+     if (podProxyPort !== boot.proxyPort) {
+       podProxyPort = boot.proxyPort;
+@@ -1049,25 +1065,7 @@ async function boot(): Promise<void> {
+     }
+     await podProxyReady;
+     try {
+-      const r = await podProvision(
+-        boot,
+-        {
+-          listProxies: () => coord.repo.listProxies(),
+-          importProxies: (text) => coord.importProxies(text),
+-          testProxy: (id) => coord.testProxy(id),
+-          listAccounts: () => coord.repo.listAccounts(),
+-          addAccount: (input) => coord.addAccount(input),
+-          setAccountProxy: (id, pid) => coord.setAccountProxy(id, pid),
+-          apiEnable: async () => {
+-            await api.setAccess("local", false);
+-            await api.setEnabled(true);
+-          },
+-          listKeys: () => api.status().keys,
+-          revokeKey: (id) => void api.revokeKey(id),
+-          createKey: (name) => api.createKey(name, "generate"),
+-        },
+-        podLog,
+-      );
++      const r = await podProvision(boot, podTarget, podLog);
+       podLog("info", "pod bootstrap done", { keyWritten: r.keyWritten });
+     } catch (e) {
+       podLog("error", "pod bootstrap failed", { error: String(e) });
+@@ -1075,6 +1073,28 @@ async function boot(): Promise<void> {
+   };
+ 
+ 
++  const runPodSignout = async (): Promise<void> => {
++    podLog("info", "pod signout started");
++    try {
++      const existing = coord.repo.listAccounts();
++      for (const a of existing) await coord.removeAccount(a.id, true);
++      podLog("info", "pod signout accounts removed", { count: existing.length });
++      const port = podProxyPort ?? readPodSettings(paths.roaming)?.proxyPort;
++      if (!port) {
++        podLog("error", "pod signout failed: no proxy port known");
++        return;
++      }
++      await podProxyReady;
++      await ensurePodAccount(podTarget, port, podLog);
++      const r = podLoginRoute(coord.repo.listAccounts());
++      podLog("info", "pod signout done", { found: !!r });
++      showWindow(r ?? "/accounts");
++    } catch (e) {
++      podLog("error", "pod signout failed", { error: String(e) });
++    }
++  };
++
++
+   app.on("second-instance", (_e, argv) => {
+     if (argv.includes("--pod-bootstrap")) {
+       try {
+@@ -1091,6 +1111,10 @@ async function boot(): Promise<void> {
+       showWindow(r ?? "/accounts");
+       return;
+     }
++    if (argv.includes("--pod-signout")) {
++      void runPodSignout();
++      return;
++    }
+     if (argv.includes("--quit")) {
+       // Same path as tray → Quit: asks first when jobs are still running, never drops them silently.
+       logger.log("info", "app", "quit requested", { via: "--quit" });
+@@ -1128,6 +1152,7 @@ async function boot(): Promise<void> {
+   }
+   mark("api");
+   if (podBoot) await runPodBootstrap(podBoot);
++  if (process.argv.includes("--pod-signout")) await runPodSignout();
+ 
+   // Data and API are ready: answer the renderer's waiting commands and let the window show.
+   coreReady = true;
+diff --git a/desktop/src/main/podBootstrap.ts b/desktop/src/main/podBootstrap.ts
+index 399a83b..95e5453 100644
+--- a/desktop/src/main/podBootstrap.ts
++++ b/desktop/src/main/podBootstrap.ts
+@@ -146,19 +146,20 @@ export interface PodProvisionResult {
+   keyWritten: boolean;
+ }
+ 
+-export async function podProvision(cfg: PodBootstrapFile, t: PodTarget, log: Log): Promise<PodProvisionResult> {
+-  // 1. API on this machine only (default port 47821).
+-  await t.apiEnable();
+-
+-  // 2. Proxy entry for the loopback proxy.
+-  const find = () => t.listProxies().find((p) => p.host === PROXY_HOST && p.port === cfg.proxyPort);
+-  if (!find()) t.importProxies(`${PROXY_HOST}:${cfg.proxyPort}`);
++export async function ensurePodAccount(
++  t: PodTarget,
++  proxyPort: number,
++  log: Log,
++): Promise<{ proxyId: string; accountId: string }> {
++  // Proxy entry for the loopback proxy.
++  const find = () => t.listProxies().find((p) => p.host === PROXY_HOST && p.port === proxyPort);
++  if (!find()) t.importProxies(`${PROXY_HOST}:${proxyPort}`);
+   const proxy = find();
+   if (!proxy) throw new Error("pod bootstrap: proxy entry was not created");
+   if (proxy.health !== "healthy") await t.testProxy(proxy.id);
+ 
+-  // 3. One account. An existing one is kept (already signed in); it moves to the loopback proxy only when its own
+-  //    proxy is another loopback port that nothing serves anymore.
++  // One account. An existing one is kept (already signed in); it moves to the loopback proxy only when its own
++  // proxy is another loopback port that nothing serves anymore.
+   let accounts = t.listAccounts();
+   if (accounts.length === 0) {
+     t.addAccount({ alias: POD_ACCOUNT_ALIAS, avatar: 0, proxyId: proxy.id });
+@@ -168,6 +169,16 @@ export async function podProvision(cfg: PodBootstrapFile, t: PodTarget, log: Log
+   const account = accounts[0];
+   if (!account.proxyId) t.setAccountProxy(account.id, proxy.id);
+ 
++  return { proxyId: proxy.id, accountId: account.id };
++}
++
++export async function podProvision(cfg: PodBootstrapFile, t: PodTarget, log: Log): Promise<PodProvisionResult> {
++  // 1. API on this machine only (default port 47821).
++  await t.apiEnable();
++
++  // 2 & 3. Proxy entry for the loopback proxy and one account.
++  const { proxyId, accountId } = await ensurePodAccount(t, cfg.proxyPort, log);
++
+   // 4. API key for POD: only when POD asks for one, and only one active key with this name.
+   let keyWritten = false;
+   const active = t.listKeys().filter((k) => k.revokedAt === null && k.name === POD_KEY_NAME);
+@@ -178,7 +189,7 @@ export async function podProvision(cfg: PodBootstrapFile, t: PodTarget, log: Log
+     keyWritten = true;
+     log("info", "pod key issued");
+   }
+-  return { proxyId: proxy.id, accountId: account.id, keyWritten };
++  return { proxyId, accountId, keyWritten };
+ }
+ 
+ /** `--pod-login`: route of the sign-in screen for the account that needs it (or the first one). */
+diff --git a/desktop/test/podBootstrap.test.ts b/desktop/test/podBootstrap.test.ts
+index 9a82904..b9693a0 100644
+--- a/desktop/test/podBootstrap.test.ts
++++ b/desktop/test/podBootstrap.test.ts
+@@ -4,7 +4,7 @@ import net from "node:net";
+ import os from "node:os";
+ import path from "node:path";
+ import { describe, expect, it } from "vitest";
+-import { parseBootstrap, podLoginRoute, podProvision, POD_KEY_NAME, startLoopbackProxy, type PodTarget } from "../src/main/podBootstrap";
++import { ensurePodAccount, parseBootstrap, podLoginRoute, podProvision, POD_KEY_NAME, startLoopbackProxy, type PodTarget } from "../src/main/podBootstrap";
+ 
+ function fakeTarget() {
+   const proxies: Array<{ id: string; host: string; port: number; health: string }> = [];
+@@ -141,4 +141,40 @@ describe("POD bootstrap", () => {
+     await new Promise<void>((r) => server.close(() => r()));
+     await new Promise<void>((r) => echo.close(() => r()));
+   });
++
++  it("ensurePodAccount creates the proxy entry and one account, and a second call creates nothing", async () => {
++    const f = fakeTarget();
++    const r1 = await ensurePodAccount(f.t, 8080, noLog);
++    expect(f.proxies).toHaveLength(1);
++    expect(f.accounts).toHaveLength(1);
++    expect(r1).toEqual({ proxyId: f.proxies[0]!.id, accountId: f.accounts[0]!.id });
++    expect(f.calls.imported).toBe(1);
++    expect(f.calls.tested).toBe(1);
++    expect(f.calls.apiEnable).toBe(0);
++    expect(f.calls.created).toBe(0);
++
++    const r2 = await ensurePodAccount(f.t, 8080, noLog);
++    expect(r2).toEqual(r1);
++    expect(f.proxies).toHaveLength(1);
++    expect(f.accounts).toHaveLength(1);
++    expect(f.calls.imported).toBe(1);
++    expect(f.calls.tested).toBe(1);
++  });
++
++  it("ensurePodAccount binds a new account to the loopback proxy after the old one was removed", async () => {
++    const f = fakeTarget();
++    const r1 = await ensurePodAccount(f.t, 8080, noLog);
++    expect(f.accounts).toHaveLength(1);
++    const oldAccountRef = f.accounts[0];
++
++    // Simulate removeAccount emptying the account list while keeping the healthy loopback proxy.
++    f.accounts.length = 0;
++    const r2 = await ensurePodAccount(f.t, 8080, noLog);
++    expect(f.accounts).toHaveLength(1);
++    expect(r2.proxyId).toBe(r1.proxyId);
++    expect(f.accounts[0]).not.toBe(oldAccountRef);
++    expect(f.accounts[0]!.proxyId).toBe(r1.proxyId);
++    expect(f.calls.imported).toBe(1);
++    expect(f.calls.tested).toBe(1);
++  });
+ });

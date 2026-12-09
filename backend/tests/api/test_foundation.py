@@ -71,8 +71,8 @@ def test_server_error_and_permission_envelopes():
 
 def test_openapi_has_all_endpoint_contracts():
     schema = create_app().openapi()
-    assert len(schema["paths"]) == 16
-    assert sum(len(operations) for operations in schema["paths"].values()) == 18
+    assert len(schema["paths"]) == 24
+    assert sum(len(operations) for operations in schema["paths"].values()) == 27
     assert schema["paths"]["/api/v1/crawl-runs"]["post"]["responses"]["202"]
     assert "ResearchExport" in schema["components"]["schemas"]
 

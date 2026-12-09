@@ -24,6 +24,9 @@ services:
       DATABASE_URL: postgresql+psycopg://pod:pod@db:5432/pod
       OBJECT_STORAGE_BACKEND: local
       OBJECT_STORAGE_PATH: /data/objects
+      MUSE_HOST_URL: ${MUSE_HOST_URL:-http://host.docker.internal:47830}
+      MUSE_HOST_TOKEN_FILE: /run/muse-host/token
+      MUSE_PROVIDER: ${MUSE_PROVIDER:-host}
       CRAWL_LIVE_ENABLED: ${CRAWL_LIVE_ENABLED:-false}
       CRAWL_DEFAULT_CONCURRENCY: ${CRAWL_DEFAULT_CONCURRENCY:-1}
       CRAWL_SCHEDULER_ENABLED: ${CRAWL_SCHEDULER_ENABLED:-false}
@@ -38,6 +41,9 @@ services:
       - "${API_HOST_PORT:-8000}:8000"
     volumes:
       - object_data:/data/objects
+      - ./data/muse-host:/run/muse-host:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       db:
         condition: service_healthy
@@ -47,6 +53,9 @@ services:
     environment: *backend_env
     volumes:
       - object_data:/data/objects
+      - ./data/muse-host:/run/muse-host:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       api:
         condition: service_started

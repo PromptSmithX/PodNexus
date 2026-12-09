@@ -31,6 +31,8 @@ stack (`docker compose -p pod-final`), seeds the source, and opens http://localh
 Press **Chạy live crawl** on `pawfecthouse.com` to crawl, follow progress under **Lượt thu thập**.
 Stop with `docker compose -p pod-final down`.
 
+**Tạo ảnh với Muse:** lần chạy đầu `start.ps1` build Muse4AI từ source đã ghim (cần Node.js 24/npm), rồi khởi động dịch vụ Muse host trên Windows. Mở **Tạo ảnh** (`/images`), bấm **Đăng nhập Muse** và đăng nhập trong cửa sổ Muse4AI trên máy chủ; khi báo **Sẵn sàng**, nhập mô tả, tùy chọn ảnh tham chiếu và tạo 1–4 ảnh. Ảnh được lưu trong kho của ứng dụng. Dùng `-NoMuse` để bỏ qua build/khởi động Muse (vẫn chạy crawler); đặt `MUSE_PROVIDER=mock` khi phát triển offline. Không rõ kết quả gửi yêu cầu sẽ yêu cầu bạn kiểm tra trong Muse trước khi gửi lại để tránh tạo trùng. Xem [tài liệu tích hợp](docs/modules/w6-muse-images.md).
+
 ## Manual start (Docker Compose)
 
 From the repository root:

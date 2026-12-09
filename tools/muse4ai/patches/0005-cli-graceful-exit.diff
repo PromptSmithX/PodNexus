@@ -1,0 +1,11 @@
+diff --git a/desktop/cli/muse4ai.mjs b/desktop/cli/muse4ai.mjs
+index 94f2649..27dc08a 100755
+--- a/desktop/cli/muse4ai.mjs
++++ b/desktop/cli/muse4ai.mjs
+@@ -957,5 +957,5 @@ if (isMain()) {
+   process.stdout.on("error", (e) => process.exit(e.code === "EPIPE" ? 0 : EXIT.server));
+   const code = await run(process.argv.slice(2));
+   // Let both streams drain before leaving, so piped output is never cut short.
+-  process.stdout.write("", () => process.stderr.write("", () => process.exit(code)));
++  process.exitCode = code;
+ }

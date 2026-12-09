@@ -278,6 +278,143 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/muse/status": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Muse Status */
+    get: operations["muse_status_api_v1_muse_status_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/muse/login": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Muse Login */
+    post: operations["muse_login_api_v1_muse_login_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/muse/signout": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Muse Signout */
+    post: operations["muse_signout_api_v1_muse_signout_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/muse/use-bundled": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Muse Use Bundled */
+    post: operations["muse_use_bundled_api_v1_muse_use_bundled_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/image-generations": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Generations */
+    get: operations["list_generations_api_v1_image_generations_get"];
+    put?: never;
+    /** Create Generation */
+    post: operations["create_generation_api_v1_image_generations_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/image-generations/{generation_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Generation */
+    get: operations["generation_api_v1_image_generations__generation_id__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/image-generations/{generation_id}/outputs/{n}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Output */
+    get: operations["output_api_v1_image_generations__generation_id__outputs__n__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/image-generations/{generation_id}/retry": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Retry Generation */
+    post: operations["retry_generation_api_v1_image_generations__generation_id__retry_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -287,6 +424,18 @@ export interface components {
      * @enum {string}
      */
     AccessStatus: "pending" | "approved" | "revoked";
+    /** Body_create_generation_api_v1_image_generations_post */
+    Body_create_generation_api_v1_image_generations_post: {
+      /** Prompt */
+      prompt: string;
+      /**
+       * Repeat
+       * @default 1
+       */
+      repeat: number;
+      /** Reference */
+      reference?: string | null;
+    };
     /** CancelRunRequest */
     CancelRunRequest: {
       /** Reason */
@@ -327,7 +476,10 @@ export interface components {
      * @enum {string}
      */
     Coverage:
-      "not_attempted" | "partial" | "complete_for_observed_scope" | "failed";
+      | "not_attempted"
+      | "partial"
+      | "complete_for_observed_scope"
+      | "failed";
     /**
      * CrawlLevel
      * @enum {string}
@@ -476,7 +628,11 @@ export interface components {
      * @enum {string}
      */
     DownloadStatus:
-      "not_attempted" | "metadata_only" | "downloaded" | "failed" | "blocked";
+      | "not_attempted"
+      | "metadata_only"
+      | "downloaded"
+      | "failed"
+      | "blocked";
     /** ErrorEnvelope */
     ErrorEnvelope: {
       /** Code */
@@ -618,6 +774,64 @@ export interface components {
       /** Confidence */
       confidence?: number | null;
       raw_value?: components["schemas"]["JsonValue"];
+    };
+    /** GeneratedOutput */
+    GeneratedOutput: {
+      /** Mime */
+      mime: string;
+      /** Size */
+      size: number;
+    };
+    /** GenerationError */
+    GenerationError: {
+      /** Code */
+      code: string;
+      /** Message */
+      message: string;
+    };
+    /** GenerationItem */
+    GenerationItem: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Prompt */
+      prompt: string;
+      /**
+       * Mode
+       * @enum {string}
+       */
+      mode: "text" | "reference";
+      /** Repeat */
+      repeat: number;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status:
+        | "queued"
+        | "submitting"
+        | "running"
+        | "succeeded"
+        | "failed"
+        | "ambiguous"
+        | "canceled";
+      /** Outputs */
+      outputs: components["schemas"]["GeneratedOutput"][];
+      error: components["schemas"]["GenerationError"] | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Finished At */
+      finished_at: string | null;
+    };
+    /** HTTPValidationError */
+    HTTPValidationError: {
+      /** Detail */
+      detail?: components["schemas"]["ValidationError"][];
     };
     /** HealthResponse */
     HealthResponse: {
@@ -794,7 +1008,9 @@ export interface components {
      * @enum {string}
      */
     JobType:
-      "discover_collection" | "extract_product" | "extract_personalization";
+      | "discover_collection"
+      | "extract_product"
+      | "extract_personalization";
     JsonValue: unknown;
     /** MarketContext */
     MarketContext: {
@@ -842,6 +1058,21 @@ export interface components {
      * @enum {string}
      */
     Material: "ceramic" | "acrylic" | "wood" | "fabric" | "unknown";
+    /** MuseStatus */
+    MuseStatus: {
+      /**
+       * Muse4Ai
+       * @enum {string}
+       */
+      muse4ai: "starting" | "running" | "outdated" | "failed" | "not_installed";
+      /**
+       * Connection
+       * @enum {string}
+       */
+      connection: "ready" | "needs_login" | "quota_limited" | "error";
+      /** Message */
+      message?: string | null;
+    };
     /** OriginSummary */
     OriginSummary: {
       data_origin: components["schemas"]["DataOrigin"];
@@ -885,6 +1116,20 @@ export interface components {
     Page_EvidenceItem_: {
       /** Items */
       items: components["schemas"]["EvidenceItem"][];
+      /** Next Cursor */
+      next_cursor: string | null;
+      /** Has More */
+      has_more: boolean;
+      /**
+       * Limit
+       * @default 25
+       */
+      limit: number;
+    };
+    /** Page[GenerationItem] */
+    Page_GenerationItem_: {
+      /** Items */
+      items: components["schemas"]["GenerationItem"][];
       /** Next Cursor */
       next_cursor: string | null;
       /** Has More */
@@ -1260,7 +1505,12 @@ export interface components {
      * @enum {string}
      */
     ProductType:
-      "ornament" | "mug" | "plaque" | "blanket" | "t_shirt" | "unknown";
+      | "ornament"
+      | "mug"
+      | "plaque"
+      | "blanket"
+      | "t_shirt"
+      | "unknown";
     /** RateLimit */
     RateLimit: {
       /** Requests Per Second */
@@ -1314,6 +1564,15 @@ export interface components {
       image_days?: number | null;
       /** Screenshot Days */
       screenshot_days?: number | null;
+    };
+    /** RetryGeneration */
+    RetryGeneration: {
+      /**
+       * Confirm Ambiguous
+       * @description User checked Muse and accepts possible duplicate generation
+       * @default false
+       */
+      confirm_ambiguous: boolean;
     };
     /** RetryJobRequest */
     RetryJobRequest: {
@@ -1622,6 +1881,19 @@ export interface components {
       retention_policy?: components["schemas"]["RetentionPolicy"] | null;
       /** Reason */
       reason?: string | null;
+    };
+    /** ValidationError */
+    ValidationError: {
+      /** Location */
+      loc: (string | number)[];
+      /** Message */
+      msg: string;
+      /** Error Type */
+      type: string;
+      /** Input */
+      input?: unknown;
+      /** Context */
+      ctx?: Record<string, never>;
     };
   };
   responses: never;
@@ -3540,6 +3812,252 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ErrorEnvelope"];
+        };
+      };
+    };
+  };
+  muse_status_api_v1_muse_status_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MuseStatus"];
+        };
+      };
+    };
+  };
+  muse_login_api_v1_muse_login_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MuseStatus"];
+        };
+      };
+    };
+  };
+  muse_signout_api_v1_muse_signout_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MuseStatus"];
+        };
+      };
+    };
+  };
+  muse_use_bundled_api_v1_muse_use_bundled_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MuseStatus"];
+        };
+      };
+    };
+  };
+  list_generations_api_v1_image_generations_get: {
+    parameters: {
+      query?: {
+        limit?: number;
+        cursor?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Page_GenerationItem_"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  create_generation_api_v1_image_generations_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "multipart/form-data": components["schemas"]["Body_create_generation_api_v1_image_generations_post"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GenerationItem"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  generation_api_v1_image_generations__generation_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        generation_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GenerationItem"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  output_api_v1_image_generations__generation_id__outputs__n__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        generation_id: string;
+        n: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+          "image/png": unknown;
+          "image/jpeg": unknown;
+          "image/webp": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  retry_generation_api_v1_image_generations__generation_id__retry_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        generation_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RetryGeneration"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GenerationItem"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
     };

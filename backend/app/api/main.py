@@ -12,6 +12,7 @@ from starlette.exceptions import HTTPException
 from starlette.middleware.cors import CORSMiddleware
 
 from app.api.auth import APISettings, AuthenticationNotConfigured, require_auth_configuration
+from app.api.images import router as images_router
 from app.api.routes import router
 from app.api.run_control import RunControlFailure
 from app.core.logging import configure_logging
@@ -129,6 +130,7 @@ def create_app() -> FastAPI:
         return error_response(request, 500, "internal_error", "Internal server error")
 
     app.include_router(router, prefix="/api/v1")
+    app.include_router(images_router, prefix="/api/v1")
     return app
 
 

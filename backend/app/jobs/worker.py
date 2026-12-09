@@ -23,6 +23,7 @@ from app.crawlers.base.fetcher import Fetcher, FetchResult, HttpFetcher
 from app.crawlers.base.fixture import FixtureFetcher
 from app.crawlers.pipeline.registry import factory_for, register_default_adapters
 from app.db import session_factory
+from app.imagegen.worker import process_next as process_image
 from app.jobs import service
 from app.jobs.handlers import extract, persist
 from app.jobs.queue import claim, fail, heartbeat, job_level, recover_expired
@@ -326,6 +327,11 @@ class Worker:
         """Drain ready jobs; delayed retries remain scheduled for their due time."""
         processed = 0
         while not self.stopping:
+            image_processed = run_id is None and await process_image(
+                self.sessions, self.settings, self.store, self.owner
+            )
+            if image_processed:
+                processed += 1
             with self.sessions() as session, session.begin():
                 recover_expired(session, now=self.clock())
                 job = claim(
@@ -338,6 +344,8 @@ class Worker:
                 )
                 claimed_id = job.id if job else None
             if claimed_id is None:
+                if image_processed:
+                    continue
                 break
             await self.execute(claimed_id)
             processed += 1

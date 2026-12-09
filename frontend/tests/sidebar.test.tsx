@@ -5,9 +5,10 @@ import { Sidebar } from "@/components/sidebar";
 vi.mock("next/navigation", () => ({ usePathname: () => "/products" }));
 
 describe("foundation navigation", () => {
-  it("shows the six phase-one destinations and identifies the current page", () => {
+  it("shows the phase-one destinations and image generation and identifies the current page", () => {
     render(<Sidebar />);
-    expect(screen.getAllByRole("link")).toHaveLength(7);
+    expect(screen.getAllByRole("link")).toHaveLength(8);
+    expect(screen.getByRole("link", { name: "Tạo ảnh" })).toHaveAttribute("href", "/images");
     expect(
       screen.getByRole("link", { name: "Sản phẩm thị trường" }),
     ).toHaveAttribute("aria-current", "page");
