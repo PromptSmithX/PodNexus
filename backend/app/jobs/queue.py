@@ -259,6 +259,20 @@ def retry_delay(
     return float(max(0, delay))
 
 
+# A site that answers 429 usually throttles the whole client for minutes, not seconds:
+# give rate-limited jobs more, slower attempts than other transient errors.
+RATE_LIMIT_MIN_ATTEMPTS = 8
+RATE_LIMIT_BASE_DELAY = 60.0
+RATE_LIMIT_MAX_DELAY = 900.0
+
+
+def _attempt_limit(job: CrawlJob, code: str, status: int | None) -> int:
+    if (code == "rate_limited" or status == 429) and job.max_attempts < RATE_LIMIT_MIN_ATTEMPTS:
+        # Stored on the job so claim() and lease recovery see the same budget.
+        job.max_attempts = RATE_LIMIT_MIN_ATTEMPTS
+    return job.max_attempts
+
+
 def fail(
     session: Session,
     run: CrawlRun,
@@ -312,7 +326,8 @@ def fail(
                 )
             )
             refresh_run(session, other, now=instant)
-    elif transient and job.attempt < job.max_attempts:
+    elif transient and job.attempt < _attempt_limit(job, code, status):
+        rate_limited = code == "rate_limited" or status == 429
         job.state = JobState.RETRY_WAIT
         job.available_at = instant + timedelta(
             seconds=retry_delay(
@@ -320,6 +335,8 @@ def fail(
                 retry_after=error.retry_after if isinstance(error, FetchError) else None,
                 now=instant,
                 jitter=jitter,
+                base=RATE_LIMIT_BASE_DELAY if rate_limited else 5,
+                cap=RATE_LIMIT_MAX_DELAY if rate_limited else 300,
             )
         )
     else:

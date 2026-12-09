@@ -383,6 +383,11 @@ def test_queue_retry_after_lease_recovery_heartbeat(setup, db_session):
     assert claim(db_session, "three", now=NOW + timedelta(seconds=59)) is None
     job = claim(db_session, "three", now=NOW + timedelta(seconds=60))
     assert job.attempt == 3
+    # A 429 raised the job's attempt budget, so a later transient error still retries.
+    assert job.max_attempts == 8
+    fail(db_session, run, job, FetchError("timeout", retryable=True), now=NOW)
+    assert job.state == JobState.RETRY_WAIT
+    job.attempt = job.max_attempts
     fail(db_session, run, job, FetchError("timeout", retryable=True), now=NOW)
     assert job.state == JobState.FAILED and run.status == RunState.FAILED
 
@@ -397,6 +402,26 @@ def test_transient_codes_retry_bounded(setup, db_session, error):
     job = claim(db_session, "one", now=NOW)
     fail(db_session, run, job, error, now=NOW, jitter=lambda: 1)
     assert job.state == JobState.RETRY_WAIT and job.available_at == NOW + timedelta(seconds=5)
+
+
+def test_rate_limited_retries_longer_and_more_often(setup, db_session):
+    source, _, _ = setup
+    run = create_run(db_session, request(source), actor="test")
+    when = NOW
+    for attempt in range(1, 8):
+        job = claim(db_session, "one", now=when)
+        assert job.attempt == attempt
+        fail(
+            db_session, run, job, FetchError("rate_limited", status=429), now=when, jitter=lambda: 1
+        )
+        assert job.state == JobState.RETRY_WAIT
+        delay = (job.available_at - when).total_seconds()
+        assert delay == min(900, 60 * 2 ** (attempt - 1))
+        when = job.available_at
+    job = claim(db_session, "one", now=when)
+    assert job.attempt == 8
+    fail(db_session, run, job, FetchError("rate_limited", status=429), now=when)
+    assert job.state == JobState.FAILED
 
 
 def test_retry_delay_bounds_and_http_date():
