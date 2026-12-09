@@ -1,0 +1,364 @@
+"""Claim/commit, resolve stored bytes, then call vision outside all transactions."""
+
+import hashlib
+import io
+import json
+import time
+from collections.abc import Callable
+from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Any
+from uuid import UUID, uuid4
+
+from PIL import Image, UnidentifiedImageError
+from sqlalchemy import func, select, text, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
+
+from app.ai.base import AIProviderError, VisionProvider
+from app.ai.json_repair import validate_structured
+from app.ai.providers.gemini import GeminiProvider
+from app.ai.providers.mock import MockStructuredProvider
+from app.core.settings import ai_live_ready, get_settings
+from app.intelligence.manifests import canonical, image_allowed, load_bundle, store_factory
+from app.intelligence.mock_fixtures import with_fixtures
+from app.intelligence.prompts import vision_v1 as prompt
+from app.models import (
+    AIUsageEvent,
+    AnalysisInputManifest,
+    MarketProduct,
+    ProductAnalysis,
+    ProductImage,
+    Source,
+    utcnow,
+)
+from app.schemas.ai import ProviderImage, StructuredResult, VisionRequest
+from app.schemas.enums import AnalysisStatus, CostStatus, DataOrigin, ObservationBasis
+from app.schemas.intelligence import AnalysisInputManifestV1, ProductAnalysisV1
+from app.storage import ObjectStore
+
+
+def provider_identity(vision: VisionProvider) -> tuple[str, str | None]:
+    if isinstance(vision, MockStructuredProvider):
+        return "mock", None
+    return (
+        "gemini"
+        if isinstance(vision, GeminiProvider)
+        else str(getattr(vision, "provider", type(vision).__name__)),
+        getattr(vision, "model", None),
+    )
+
+
+def cache_key(row: AnalysisInputManifest, provider: str, model: str | None) -> str:
+    settings = get_settings()
+    return hashlib.sha256(
+        canonical(
+            {
+                "input_hash": row.input_hash,
+                "provider": provider,
+                "model": model,
+                "prompt_version": prompt.PROMPT_VERSION,
+                "schema_version": "1.0",
+                "schema": ProductAnalysisV1.model_json_schema(),
+                "system": prompt.SYSTEM_INSTRUCTION,
+                "max_tokens": prompt.MAX_OUTPUT_TOKENS,
+                "timeout": settings.ai_request_timeout_seconds,
+                "input_price": settings.ai_gemini_price_input_per_mtok_usd,
+                "output_price": settings.ai_gemini_price_output_per_mtok_usd,
+            }
+        )
+    ).hexdigest()
+
+
+def enqueue_analysis(session: Session, manifest_id: UUID, provider: str, model: str | None) -> UUID:
+    manifest = session.get(AnalysisInputManifest, manifest_id)
+    if manifest is None:
+        raise LookupError("manifest_not_found")
+    key = cache_key(manifest, provider, model)
+    session.execute(
+        insert(ProductAnalysis)
+        .values(
+            id=uuid4(),
+            manifest_id=manifest_id,
+            cache_key=key,
+            provider=provider,
+            model=model,
+            prompt_version=prompt.PROMPT_VERSION,
+            schema_version="1.0",
+            status=AnalysisStatus.QUEUED,
+            cost_status=CostStatus.UNKNOWN,
+            data_origin=manifest.data_origin,
+        )
+        .on_conflict_do_nothing(index_elements=["cache_key"])
+    )
+    identity = session.scalar(select(ProductAnalysis.id).where(ProductAnalysis.cache_key == key))
+    assert identity is not None
+    return identity
+
+
+def check_result(
+    result: ProductAnalysisV1,
+    manifest: AnalysisInputManifestV1,
+    manifest_id: UUID,
+    bundle: dict[str, Any],
+) -> ProductAnalysisV1:
+    if result.product_id != manifest.product_id or result.input_manifest_id != manifest_id:
+        raise AIProviderError("invalid_output", diagnostics=["foreign_entity_reference"])
+    if result.prompt_version != prompt.PROMPT_VERSION:
+        raise AIProviderError("invalid_output", diagnostics=["prompt_version_mismatch"])
+    allowed = set(manifest.evidence_ids)
+    refs = result.evidence_refs + [
+        ref for h in result.physical_hypotheses for ref in h.evidence_refs
+    ]
+    if any(ref not in allowed for ref in refs):
+        raise AIProviderError("invalid_output", diagnostics=["foreign_evidence_reference"])
+    hypotheses = []
+    for hypothesis in result.physical_hypotheses:
+        observed = bundle["observed"].get(hypothesis.field)
+        if observed is not None and bundle["observed_basis"].get(hypothesis.field) in {
+            None,
+            "observed",
+        }:
+            try:
+                same = Decimal(str(observed)) == Decimal(str(hypothesis.value))
+            except Exception:
+                same = observed == hypothesis.value
+            if not same:
+                hypothesis = hypothesis.model_copy(update={"basis": ObservationBasis.CONFLICT})
+        # AI cannot elevate a property to observed or human_verified.
+        if hypothesis.basis in {ObservationBasis.OBSERVED, ObservationBasis.HUMAN_VERIFIED}:
+            hypothesis = hypothesis.model_copy(update={"basis": ObservationBasis.INFERRED})
+        hypotheses.append(hypothesis)
+    return result.model_copy(update={"physical_hypotheses": hypotheses})
+
+
+def analysis_image(raw: bytes) -> ProviderImage:
+    if len(raw) > get_settings().crawl_max_image_bytes:
+        raise ValueError("image_too_large")
+    with Image.open(io.BytesIO(raw)) as image:
+        if image.width * image.height > 25_000_000:
+            raise ValueError("image_too_large")
+        image.load()
+        copy = image.copy()
+    copy.thumbnail((1024, 1024))
+    if copy.mode not in {"RGB", "RGBA"}:
+        copy = copy.convert("RGB")
+    buffer = io.BytesIO()
+    copy.save(buffer, "PNG")
+    return ProviderImage(data=buffer.getvalue(), mime="image/png")
+
+
+async def analyze(
+    sessions: Callable[[], Session],
+    manifest_id: UUID,
+    vision: VisionProvider,
+    *,
+    store: ObjectStore | None = None,
+) -> UUID:
+    provider, model = provider_identity(vision)
+    with sessions() as session:
+        identity = enqueue_analysis(session, manifest_id, provider, model)
+        claimed = session.execute(
+            update(ProductAnalysis)
+            .where(ProductAnalysis.id == identity, ProductAnalysis.status == AnalysisStatus.QUEUED)
+            .values(status=AnalysisStatus.RUNNING)
+            .returning(ProductAnalysis.id)
+        ).scalar_one_or_none()
+        session.commit()
+        if claimed is None:
+            return identity
+        row = session.get(AnalysisInputManifest, manifest_id)
+        assert row is not None
+        manifest = AnalysisInputManifestV1.model_validate(row.manifest)
+        input_hash = row.input_hash
+        # Capture DB metadata before closing. No object-store or provider I/O here.
+        source = session.get(Source, session.get(MarketProduct, row.product_id).source_id)  # type: ignore[union-attr]
+        assert source is not None
+        metadata = []
+        for item in manifest.images:
+            image = session.get(ProductImage, item.image_id)
+            if (
+                image is not None
+                and image_allowed(image, source, row.data_origin)
+                and image.storage_key
+            ):
+                if hashlib.sha256(image.storage_key.encode()).hexdigest() == item.content_key_hash:
+                    metadata.append((image.storage_key, image.sha256))
+        session.expunge(row)
+    store = store or store_factory()
+    calls: list[tuple[UUID, StructuredResult | None]] = []
+    started = time.monotonic()
+    result = None
+    error: dict[str, Any] | None = None
+    final_status = AnalysisStatus.SUCCEEDED
+    try:
+        bundle = load_bundle(row, store)
+        images = []
+        missing = False
+        for key, digest in metadata:
+            try:
+                raw = store.get(key)
+                if digest and hashlib.sha256(raw).hexdigest() != digest:
+                    raise ValueError("image_hash_mismatch")
+                images.append(analysis_image(raw))
+            except (OSError, ValueError, UnidentifiedImageError, Image.DecompressionBombError):
+                missing = True
+        if type(vision) is MockStructuredProvider:
+            vision = with_fixtures(vision, bundle, manifest_id)
+        request = VisionRequest(
+            system_instruction=prompt.SYSTEM_INSTRUCTION,
+            untrusted_data_blocks=[
+                json.dumps(
+                    {
+                        "input_manifest_id": str(manifest_id),
+                        "prompt_version": prompt.PROMPT_VERSION,
+                        "input_hash": input_hash,
+                        "input": bundle,
+                        "image_diagnostic": "missing_image" if missing or not images else None,
+                    },
+                    default=str,
+                )
+            ],
+            response_json_schema=ProductAnalysisV1.model_json_schema(),
+            max_output_tokens=prompt.MAX_OUTPUT_TOKENS,
+            images=images,
+        )
+
+        async def call(call_request: VisionRequest) -> StructuredResult:
+            usage_id = uuid4()
+            with sessions() as session:
+                if provider == "gemini":
+                    settings = get_settings()
+                    ready, reasons = ai_live_ready(settings)
+                    if not ready or manifest.data_origin == DataOrigin.FIXTURE:
+                        raise AIProviderError(
+                            "disabled", diagnostics=reasons or ["fixture_configured_forbidden"]
+                        )
+                    cap = settings.ai_gemini_max_cost_per_call_usd
+                    assert cap is not None
+                    # Serialize direct-analysis reservations, including unknown charges.
+                    session.execute(text("SELECT pg_advisory_xact_lock(271828182)"))
+                    daily = session.scalar(
+                        select(
+                            func.coalesce(func.sum(func.coalesce(AIUsageEvent.cost_usd, cap)), 0)
+                        ).where(
+                            AIUsageEvent.provider == "gemini",
+                            AIUsageEvent.created_at
+                            >= datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0),
+                        )
+                    )
+                    if (
+                        Decimal(str(daily)) + cap > settings.ai_daily_budget_usd
+                        or cap * (len(calls) + 1) > settings.ai_run_budget_usd
+                    ):
+                        raise AIProviderError("budget_exceeded")
+                session.add(
+                    AIUsageEvent(
+                        id=usage_id,
+                        operation="vision",
+                        entity_id=identity,
+                        provider=provider,
+                        model=model,
+                        images=len(call_request.images),
+                        data_origin=manifest.data_origin,
+                        cost_status=CostStatus.UNKNOWN,
+                    )
+                )
+                session.commit()
+            calls.append((usage_id, None))
+            response = await vision.analyze(call_request)
+            calls[-1] = (usage_id, response)
+            return response
+
+        async def repair(raw: str, diagnostics: list[str]) -> str:
+            repaired = await call(
+                request.model_copy(
+                    update={
+                        "untrusted_data_blocks": request.untrusted_data_blocks
+                        + [
+                            json.dumps(
+                                {"invalid_output": raw, "validation_diagnostics": diagnostics}
+                            )
+                        ]
+                    }
+                )
+            )
+            return repaired.raw_text
+
+        try:
+            response = await call(request)
+            raw_text = response.raw_text
+        except AIProviderError as exc:
+            if exc.code != "invalid_output":
+                raise
+            # Gemini's transport rejects non-JSON before returning its raw body.
+            # Make the single repair request from the pinned input in that case.
+            raw_text = ""
+        validated = await validate_structured(raw_text, ProductAnalysisV1, repair=repair)
+        result = check_result(validated, manifest, manifest_id, bundle)
+        if missing or not images:
+            result = result.model_copy(
+                update={
+                    "uncertainties": result.uncertainties
+                    + ["missing_image: image-dependent properties remain unverified"]
+                }
+            )
+    except AIProviderError as exc:
+        final_status = (
+            AnalysisStatus.INVALID if exc.code == "invalid_output" else AnalysisStatus.FAILED
+        )
+        error = {"code": exc.code, "diagnostics": exc.diagnostics, "retryable": exc.retryable}
+    except Exception:
+        final_status = AnalysisStatus.FAILED
+        error = {"code": "input_unavailable"}
+    settings = get_settings()
+    total_cost: Decimal | None = None
+    usage_input: int | None = None
+    usage_output: int | None = None
+    with sessions() as session:
+        for usage_id, call_response in calls:
+            usage_row = session.get(AIUsageEvent, usage_id)
+            assert usage_row is not None
+            if call_response is not None:
+                usage_row.input_tokens = call_response.usage.input_tokens
+                usage_row.output_tokens = call_response.usage.output_tokens
+                if call_response.usage.input_tokens is not None:
+                    usage_input = (usage_input or 0) + call_response.usage.input_tokens
+                if call_response.usage.output_tokens is not None:
+                    usage_output = (usage_output or 0) + call_response.usage.output_tokens
+                if (
+                    provider == "gemini"
+                    and settings.ai_gemini_price_input_per_mtok_usd is not None
+                    and settings.ai_gemini_price_output_per_mtok_usd is not None
+                    and call_response.usage.input_tokens is not None
+                    and call_response.usage.output_tokens is not None
+                ):
+                    usage_row.cost_usd = (
+                        call_response.usage.input_tokens
+                        * settings.ai_gemini_price_input_per_mtok_usd
+                        + call_response.usage.output_tokens
+                        * settings.ai_gemini_price_output_per_mtok_usd
+                    ) / 1_000_000
+                    usage_row.cost_status = CostStatus.ESTIMATED
+        events = [session.get(AIUsageEvent, usage_id) for usage_id, _ in calls]
+        if events and all(event is not None and event.cost_usd is not None for event in events):
+            total_cost = sum(
+                (event.cost_usd for event in events if event and event.cost_usd is not None),
+                Decimal(0),
+            )
+        session.execute(
+            update(ProductAnalysis)
+            .where(ProductAnalysis.id == identity, ProductAnalysis.status == AnalysisStatus.RUNNING)
+            .values(
+                status=final_status,
+                result=result.model_dump(mode="json") if result else None,
+                error=error,
+                usage={"input_tokens": usage_input, "output_tokens": usage_output},
+                latency_ms=int((time.monotonic() - started) * 1000),
+                cost_usd=total_cost,
+                cost_status=CostStatus.ESTIMATED if total_cost is not None else CostStatus.UNKNOWN,
+                finished_at=utcnow(),
+            )
+        )
+        session.commit()
+    return identity

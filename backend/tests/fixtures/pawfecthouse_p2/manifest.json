@@ -1,0 +1,14 @@
+{
+  "data_origin": "fixture",
+  "description": "SYNTHETIC Phase 2 fixture suite for spec 4.2 edge cases and second-snapshot review growth; no live or permission-derived content.",
+  "urls": {
+    "https://pawfecthouse.com/collections/p2-dup-a": {"file": "collection-dup-a.html", "content_type": "text/html"},
+    "https://pawfecthouse.com/collections/p2-dup-b": {"file": "collection-dup-b.html", "content_type": "text/html"},
+    "https://pawfecthouse.com/products/best-friends-ceramic-ornament#snapshot-2": {"file": "ceramic-v2.html", "content_type": "text/html"},
+    "https://pawfecthouse.com/products/conditional-human-pet-ornament": {"file": "conditional-human-pet.html", "content_type": "text/html"},
+    "https://pawfecthouse.com/products/invalid-purchase-claim-ornament": {"file": "invalid-purchase-claim.html", "content_type": "text/html"},
+    "https://pawfecthouse.com/products/store-scoped-rating-ornament": {"file": "store-scoped-rating.html", "content_type": "text/html"},
+    "https://pawfecthouse.com/products/blocked-page-ornament": {"file": "blocked-page.html", "content_type": "text/html"},
+    "https://pawfecthouse.com/products/image-rejection-ornament": {"file": "image-rejection.html", "content_type": "text/html"}
+  }
+}

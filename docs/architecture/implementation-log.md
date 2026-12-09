@@ -146,3 +146,38 @@ Validation (PowerShell, `$env:TEST_DATABASE_URL='postgresql+psycopg://pod:pod@lo
 | root | `git diff main -- backend/openapi.json` | exit 0; empty diff |
 
 Remaining blockers: none. No live crawling, no network calls, no paid API calls, no merge, and no push were performed.
+
+## P2B — Milestone B: Market Intelligence & AI Vision (Text-Only)
+
+Implemented the pinned market intelligence pipeline, transparent `score.v1` scoring, text-only `vision.v1` analysis with `ProductAnalysisV1` validation, mock fixtures, `IntelligenceServiceImpl`, `run_pending_analyses`, the `/opportunities` + `/products/{id}/analyses` + `/opportunities/{id}/matches` API routes, the `pawfecthouse_p2` §4.2 synthetic fixture suite, and unit/integration/API tests.
+
+Modified/created files (all within P2B owned scope):
+- `backend/app/intelligence/__init__.py`
+- `backend/app/intelligence/manifests.py`
+- `backend/app/intelligence/scoring.py`
+- `backend/app/intelligence/prompts/__init__.py` (if present) / `backend/app/intelligence/prompts/vision_v1.py`
+- `backend/app/intelligence/mock_fixtures.py`
+- `backend/app/intelligence/vision.py`
+- `backend/app/intelligence/queries.py`
+- `backend/app/intelligence/service.py`
+- `backend/app/intelligence/runner.py`
+- `backend/app/api/intelligence.py`
+- `backend/tests/fixtures/pawfecthouse_p2/*` (manifest + 8 synthetic HTML fixtures)
+- `backend/tests/intelligence/test_scoring.py`
+- `backend/tests/intelligence/test_manifests_and_vision.py`
+- `backend/tests/intelligence/test_intelligence_api.py`
+- `docs/modules/p2b-intelligence.md`
+- `docs/architecture/implementation-log.md`
+
+Verification commands and results:
+- `cd backend; uv run ruff check .` -> `All checks passed!` (exit 0)
+- `cd backend; uv run mypy app` -> `Success: no issues found in 102 source files` (exit 0)
+- `cd backend; $env:TEST_DATABASE_URL="postgresql+psycopg://pod:pod@localhost:5432/pod_test_p2b"; uv run pytest -q` -> `522 passed in 129.37s (0:02:09)` (exit 0)
+- OpenAPI check (`create_app().openapi() == json.loads(Path('openapi.json').read_text())`) -> `MATCH: True`, `PATH DIFFS: []`
+
+Architecture decisions:
+- Pinned `physical_spec` (with `description_raw`/`specification_raw` stripped) and `market_context` onto `AnalysisInputManifestV1` in `manifests.py` to match `main` commit `74b8c50`.
+- `POST /opportunities/{id}/matches` uses a local `get_registry` dependency in `app/api/intelligence.py` (raises 503 until P2E/P2G wires the shared `ServiceRegistry`; tests override `get_registry`).
+- `check_result` treats any non-null `ProductSpec` field whose `field_evidence` observation is `"observed"` or unspecified as authoritative, marking contradicting model hypotheses as `ObservationBasis.CONFLICT` without mutating `ProductSpec`.
+
+Remaining blockers: None. No paid API calls, no network in tests, no merge, no push.
