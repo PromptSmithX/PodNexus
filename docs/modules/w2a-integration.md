@@ -3,8 +3,11 @@
 ## Summary of Changes
 
 1. **Adapter Registration (`app/crawlers/pipeline/registry.py`, `api/main.py`, `jobs/worker.py`, `cli.py`)**:
-   - Added `register_default_adapters()` in `app/crawlers/pipeline/registry.py` registering `pawfecthouse.com -> Adapter`.
+   - Added `register_default_adapters()` in `app/crawlers/pipeline/registry.py` registering `pawfecthouse.com -> build_adapter` (attaching `PlaywrightBrowserRunner` for dynamic personalization).
    - Wired `register_default_adapters()` into FastAPI `lifespan`, `Worker.__init__`, and `cli.main`.
+2. **Personalization-Only Runs & Docker Chromium (`app/jobs/service.py`, `app/cli.py`, `backend/Dockerfile`)**:
+   - `create_run` supports `levels == [CrawlLevel.PERSONALIZATION]` by enqueuing `EXTRACT_PERSONALIZATION` jobs for already-known `MarketProduct` rows of the source (filtered by `collection_ids` and fixture manifest when applicable, bounded by `limits.max_products`), raising `RunInvalid` if none exist.
+   - `backend/Dockerfile` runs `python -m playwright install --with-deps chromium` (adding ~400–500 MB to `api`/`worker` images) so dynamic personalization works in Compose.
 2. **Fixture Completeness & Locale Consistency (`tests/fixtures/pawfecthouse/`, `app/crawlers/parsing/context.py`, `collection.py`, `product.py`)**:
    - Added synthetic fixture pages for `/collections`, `/collections/gifts-for-bestie`, `/collections/national-pet-day-gifts`, `/products/bestie-forever-mug`, and `/products/custom-pet-memorial-plaque`, reusing existing products to exercise dedup.
    - Extracted shared `observed_market_context(document, url, currency=...)` in `app/crawlers/parsing/context.py` so both `collection.py` and `product.py` stamp `html[lang]` and meaningful query parameters (`locale`, `country`, `variant`), ensuring discovery and detail snapshots share a single `context_key` (`["unknown","en-us","USD","unknown"]`).

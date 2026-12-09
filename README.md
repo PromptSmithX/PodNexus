@@ -35,20 +35,32 @@ job loop (`python -m app.jobs.worker`). Both register built-in source adapters (
 ### Running a Fixture Crawl
 
 - **Via UI**: Open http://localhost:3000/crawl-runs, click **Chạy fixture crawl**, select
-  `pawfecthouse.com` (default `fixture_set: pawfecthouse`), and click **Bắt đầu chạy**.
-  Once the worker finishes, inspect KPIs on `/`, products on `/products`, and export JSON
-  from `/products/[id]`.
+  `pawfecthouse.com` (default `fixture_set: pawfecthouse`), and click **Xác nhận Demo / fixture**.
+  Once the worker finishes, run a second fixture crawl with `fixture_set: pawfecthouse_dynamic`
+  and only **Cá nhân hóa** (`personalization`) checked to populate dynamic personalization trees.
+  Inspect KPIs on `/`, products on `/products`, personalization trees & evidence on `/products/[id]`,
+  and export JSON.
 - **Via API**:
   ```powershell
-  # Replace <SOURCE_ID> with the pawfecthouse.com UUID from GET /api/v1/sources
+  # 1. Discovery + detail (replace <SOURCE_ID> with the pawfecthouse.com UUID from GET /api/v1/sources)
   curl.exe -X POST http://localhost:8000/api/v1/crawl-runs `
     -H "Content-Type: application/json" `
     -d '{"source_id":"<SOURCE_ID>","mode":"fixture","fixture_set":"pawfecthouse","levels":["discovery","detail"]}'
+
+  # 2. Dynamic personalization on already-known products
+  curl.exe -X POST http://localhost:8000/api/v1/crawl-runs `
+    -H "Content-Type: application/json" `
+    -d '{"source_id":"<SOURCE_ID>","mode":"fixture","fixture_set":"pawfecthouse_dynamic","levels":["personalization"]}'
   ```
 - **Via CLI** (runs and drains synchronously):
   ```powershell
   docker compose exec api python -m app.cli run-fixture --fixture-set pawfecthouse
+  docker compose exec api python -m app.cli run-fixture --fixture-set pawfecthouse_dynamic --levels personalization
   ```
+
+> **Docker image size note**: `backend/Dockerfile` installs Playwright Chromium and its OS
+> dependencies (`playwright install --with-deps chromium`), which adds roughly 400–500 MB to the
+> `api` and `worker` images so dynamic personalization runs work out of the box in Compose.
 
 To stop the stack while keeping volumes: `docker compose down` (add `-v` to wipe volumes).
 

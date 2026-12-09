@@ -18,8 +18,22 @@ from app.crawlers.pipeline.normalize import canonical_url, content_hash
 from app.jobs.errors import RunConflict, RunInvalid, RunNotFound, RunNotPermitted
 from app.jobs.queue import enqueue, job_level
 from app.jobs.runs import ACTIVE_RUNS, refresh_run
-from app.models import Collection, CrawlJob, CrawlRun, Source, utcnow
-from app.schemas.api import CrawlRunCreate, DiscoverCollectionPayload, RunCounters, SourceConfig
+from app.models import (
+    Collection,
+    CrawlJob,
+    CrawlRun,
+    MarketProduct,
+    ProductCollection,
+    Source,
+    utcnow,
+)
+from app.schemas.api import (
+    CrawlRunCreate,
+    DiscoverCollectionPayload,
+    ExtractPersonalizationPayload,
+    RunCounters,
+    SourceConfig,
+)
 from app.schemas.enums import CrawlLevel, DataOrigin, JobState, JobType, RunState
 
 # Tests may replace this path with tests/fakes; user input is a safe set name only.
@@ -64,14 +78,24 @@ def create_run(session: Session, body: CrawlRunCreate, *, actor: str) -> CrawlRu
         .limit(1)
     ):
         raise RunConflict("An active run already exists for this source")
+    personalization_only = body.levels == [CrawlLevel.PERSONALIZATION]
+    fixture_urls: set[str] | None = None
+    products_for_personalization: list[MarketProduct] = []
+    targets: list[str] = []
     try:
         config = SourceConfig.model_validate(source.config)
         policy = source_policy(source)
         if body.mode == "fixture":
             assert body.fixture_set is not None
-            FixtureFetcher(body.fixture_set, fixtures_root=FIXTURES_ROOT)
+            fixture_fetcher = FixtureFetcher(body.fixture_set, fixtures_root=FIXTURES_ROOT)
+            fixture_urls = set(fixture_fetcher._manifest["urls"].keys())
         else:
-            check_live(source, list(dict.fromkeys([CrawlLevel.DISCOVERY, *body.levels])))
+            required_levels = (
+                [CrawlLevel.PERSONALIZATION]
+                if personalization_only
+                else list(dict.fromkeys([CrawlLevel.DISCOVERY, *body.levels]))
+            )
+            check_live(source, required_levels)
             if not config.allowed_hosts:
                 raise RunInvalid("Live runs require an explicit allowed_hosts list")
         collections = (
@@ -87,18 +111,36 @@ def create_run(session: Session, body: CrawlRunCreate, *, actor: str) -> CrawlRu
         )
         if len(collections) != len(set(body.collection_ids)):
             raise RunInvalid("Collection IDs must belong to this source")
-        targets = (
-            [item.canonical_url for item in collections]
-            if body.collection_ids
-            else config.seed_collection_urls
-        )
-        if not targets:
-            raise RunInvalid("At least one seed collection URL is required")
-        allowed = set(config.allowed_hosts or [source.domain])
-        for target in targets:
-            canonical_url(target)
-            if urlsplit(target).hostname not in allowed:
-                raise RunInvalid("Seed collection host is outside source configuration")
+        if personalization_only:
+            stmt = select(MarketProduct).where(MarketProduct.source_id == source.id)
+            if body.collection_ids:
+                stmt = stmt.join(
+                    ProductCollection, ProductCollection.product_id == MarketProduct.id
+                ).where(ProductCollection.collection_id.in_(body.collection_ids)).distinct()
+            stmt = stmt.order_by(MarketProduct.last_seen_at.desc(), MarketProduct.id.asc())
+            candidates = list(session.scalars(stmt))
+            if fixture_urls is not None:
+                candidates = [
+                    item
+                    for item in candidates
+                    if item.source_url in fixture_urls or item.canonical_url in fixture_urls
+                ]
+            products_for_personalization = candidates[: body.limits.max_products]
+            if not products_for_personalization:
+                raise RunInvalid("No known products available for personalization run")
+        else:
+            targets = (
+                [item.canonical_url for item in collections]
+                if body.collection_ids
+                else config.seed_collection_urls
+            )
+            if not targets:
+                raise RunInvalid("At least one seed collection URL is required")
+            allowed = set(config.allowed_hosts or [source.domain])
+            for target in targets:
+                canonical_url(target)
+                if urlsplit(target).hostname not in allowed:
+                    raise RunInvalid("Seed collection host is outside source configuration")
     except (OSError, ValueError, CrawlError) as exc:
         raise RunInvalid("Invalid fixture set or source configuration") from exc
     run = CrawlRun(
@@ -115,23 +157,39 @@ def create_run(session: Session, body: CrawlRunCreate, *, actor: str) -> CrawlRu
     )
     session.add(run)
     session.flush()
-    for target in targets:
-        collection_id = next(
-            (item.id for item in collections if item.canonical_url == target), None
-        )
-        enqueue(
-            session,
-            run,
-            JobType.DISCOVER_COLLECTION,
-            target,
-            DiscoverCollectionPayload(
-                collection_url=target,
-                collection_id=collection_id,
-                visited_cursors=[canonical_url(target)],
-            ),
-            priority=10,
-            max_attempts=get_settings().crawl_max_attempts,
-        )
+    if personalization_only:
+        for product in products_for_personalization:
+            enqueue(
+                session,
+                run,
+                JobType.EXTRACT_PERSONALIZATION,
+                product.source_url,
+                ExtractPersonalizationPayload(
+                    product_url=product.source_url,
+                    product_id=product.id,
+                    budget=body.limits.deep_crawl_budget,
+                ),
+                priority=5,
+                max_attempts=get_settings().crawl_max_attempts,
+            )
+    else:
+        for target in targets:
+            collection_id = next(
+                (item.id for item in collections if item.canonical_url == target), None
+            )
+            enqueue(
+                session,
+                run,
+                JobType.DISCOVER_COLLECTION,
+                target,
+                DiscoverCollectionPayload(
+                    collection_url=target,
+                    collection_id=collection_id,
+                    visited_cursors=[canonical_url(target)],
+                ),
+                priority=10,
+                max_attempts=get_settings().crawl_max_attempts,
+            )
     refresh_run(session, run)
     structlog.get_logger().info(
         "run_created", run_id=str(run.id), actor=redact(actor), mode=run.mode

@@ -113,3 +113,75 @@ async def test_full_fixture_e2e_api_worker_export(
         by_origin = {item["data_origin"]: item for item in summary_resp.json()["by_origin"]}
         assert by_origin["fixture"]["unique_products"] == 5
         assert "authorized_live" not in by_origin
+
+        # Personalization-only run against already-known products using pawfecthouse_dynamic.
+        dyn_created = client.post(
+            "/api/v1/crawl-runs",
+            json={
+                "source_id": pawfect["id"],
+                "mode": "fixture",
+                "fixture_set": "pawfecthouse_dynamic",
+                "levels": ["personalization"],
+                "limits": {"max_products": 20, "max_pages": 2},
+            },
+        )
+        assert dyn_created.status_code == 202
+        dyn_run_id = dyn_created.json()["id"]
+        dyn_processed = await worker.drain(run_id=dyn_run_id)
+        assert dyn_processed == 2
+
+        pers_resp = client.get(f"/api/v1/products/{ceramic['id']}/personalization")
+        assert pers_resp.status_code == 200
+        pers = pers_resp.json()
+        assert pers["personalization"]["has_personalization"] is True
+        keys = {f["key"]: f for f in pers["personalization"]["fields"]}
+        assert "people_count" in keys
+        assert keys["person.name"]["repeat_by"] == "people_count"
+
+        # Chained discovery + detail + personalization enqueues personalization after detail.
+        chained = client.post(
+            "/api/v1/crawl-runs",
+            json={
+                "source_id": pawfect["id"],
+                "mode": "fixture",
+                "fixture_set": "pawfecthouse",
+                "levels": ["discovery", "detail", "personalization"],
+                "limits": {"max_products": 1, "max_pages": 1},
+            },
+        )
+        assert chained.status_code == 202
+        chained_id = chained.json()["id"]
+        await worker.drain(run_id=chained_id)
+        chained_detail = client.get(f"/api/v1/crawl-runs/{chained_id}").json()
+        job_types = {j["job_type"] for j in chained_detail["jobs"]["items"]}
+        assert "extract_personalization" in job_types
+
+
+def test_personalization_only_run_requires_known_products(
+    db_session: Session, monkeypatch
+) -> None:
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("API_KEYS", "")
+    monkeypatch.setenv("DEV_DEMO_ROLE", "admin")
+    monkeypatch.setenv("FRONTEND_ORIGIN", "http://localhost:3000")
+
+    seed(db_session)
+    db_session.flush()
+
+    app = create_app()
+    app.dependency_overrides[get_session] = lambda: db_session
+
+    with TestClient(app) as client:
+        sources = client.get("/api/v1/sources").json()["items"]
+        pawfect = next(item for item in sources if item["domain"] == "pawfecthouse.com")
+        resp = client.post(
+            "/api/v1/crawl-runs",
+            json={
+                "source_id": pawfect["id"],
+                "mode": "fixture",
+                "fixture_set": "pawfecthouse_dynamic",
+                "levels": ["personalization"],
+            },
+        )
+        assert resp.status_code == 422
+
