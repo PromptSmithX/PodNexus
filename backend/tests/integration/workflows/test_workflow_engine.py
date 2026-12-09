@@ -22,7 +22,6 @@ from app.models import (
 )
 from app.schemas.api import DiscoverCollectionPayload
 from app.schemas.enums import (
-    CrawlLevel,
     DataOrigin,
     JobState,
     JobType,
@@ -51,9 +50,9 @@ from .conftest import (
     FakeIntelligenceService,
     FakeRegistry,
     FakeSupplierMatchingService,
-    seed_fixture_world,
     make_settings,
     make_store,
+    seed_fixture_world,
 )
 
 
