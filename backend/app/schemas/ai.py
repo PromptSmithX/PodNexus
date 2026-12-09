@@ -9,6 +9,7 @@ from pydantic import Field, JsonValue
 from app.schemas.creative import DesignerBriefV1, ProductIdeaSpecV1, ValidationReportV1
 from app.schemas.enums import (
     AnalysisStatus,
+    Availability,
     CostStatus,
     DataOrigin,
     IdeaPipelineStatus,
@@ -20,13 +21,14 @@ from app.schemas.enums import (
     SourcingStatus,
     StageName,
     SupplierApproval,
+    TemplateStatus,
     VisualRole,
     WorkflowMode,
     WorkflowStatus,
 )
 from app.schemas.extraction import Contract, DecimalString
 from app.schemas.intelligence import AnalysisInputManifestV1, OpportunityScoreV1, ProductAnalysisV1
-from app.schemas.suppliers import BlankRevisionV1, MatchResultV1
+from app.schemas.suppliers import BlankRevisionV1, MatchResultV1, PrintTemplateV1
 from app.schemas.workflow import DevelopmentRunCreate, RunCountersV2
 
 
@@ -159,15 +161,40 @@ class SupplierItem(SupplierCreate):
     updated_at: datetime
 
 
+class TemplateReadinessV1(Contract):
+    region_key: str
+    status: TemplateStatus
+
+
 class BlankItem(Contract):
     id: UUID
     supplier_id: UUID
     sku: str
     variant_key: str
     current_revision_id: UUID | None
+    supplier_code: str
+    revision: int | None
+    approval_status: SupplierApproval
+    availability: Availability
+    template_readiness: list[TemplateReadinessV1]
     spec: BlankRevisionV1 | None
     data_origin: DataOrigin
     created_at: datetime
+
+
+class BlankRevisionItem(Contract):
+    id: UUID
+    revision: int
+    spec: BlankRevisionV1
+    content_hash: str
+    import_id: UUID | None
+    effective_at: datetime
+    created_at: datetime
+    templates: list[PrintTemplateV1]
+
+
+class BlankDetail(BlankItem):
+    revisions: list[BlankRevisionItem]
 
 
 class ImportPreview(Contract):

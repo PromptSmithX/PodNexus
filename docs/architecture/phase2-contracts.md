@@ -1496,3 +1496,7 @@ backend/openapi.json is exported by `uv run python -m app.scripts.export_openapi
 | P2F Frontend | frontend/** except generated.ts |
 
 No service behavior is implied by a 501 stub. P2B–P2E implement these contracts without replacing the crawler, queue, Muse utility or existing pages. Current-state.md records the baseline; data-quality-report.md records actual fixture extraction and remaining cases.
+
+## P2C approved additive supplier contracts (2026-12-10)
+
+Coordinator approved these additions before implementation. `PrintTemplateV1` carries region_key, status, nullable typed geometry, and nullable source_ref; `CatalogImportRowV1.templates` defaults to an empty list (CSV JSON cell). `BlankRevisionV1.tolerances` is nullable and contains nullable nonnegative size_mm and notes; there is no universal tolerance. `BlankItem` adds supplier_code, nullable revision, approval_status, availability, and template_readiness (region_key/status). `BlankDetail` extends it with immutable revisions including spec, hash, import, timestamps and typed templates. GET /blanks/{id} returns BlankDetail. GET /suppliers/{id}/blanks adds product_type, material, shape, market, approval_status, availability, template_status and q filters. Other operations remain frozen. Supplier routes are excluded from the 501 stub behavior test.
