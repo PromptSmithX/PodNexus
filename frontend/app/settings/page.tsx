@@ -1,3 +1,4 @@
+import { Settings } from "@/components/settings";
 export default function SettingsPage() {
-  return <p>Not implemented in foundation</p>;
+  return <Settings />;
 }

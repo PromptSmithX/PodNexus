@@ -1,3 +1,10 @@
+import { Suspense } from "react";
+import { Runs } from "@/components/runs";
+import { Loading } from "@/components/common";
 export default function RunsPage() {
-  return <p>Not implemented in foundation</p>;
+  return (
+    <Suspense fallback={<Loading />}>
+      <Runs />
+    </Suspense>
+  );
 }
