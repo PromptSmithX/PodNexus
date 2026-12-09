@@ -24,7 +24,7 @@ SEED_COLLECTION_URLS = [
     "https://pawfecthouse.com/collections/national-pet-day-gifts",
 ]
 SEED_HOSTS = {
-    "allowed_hosts": ["pawfecthouse.com", "www.pawfecthouse.com"],
+    "allowed_hosts": ["pawfecthouse.com", "www.pawfecthouse.com", "api.teeinblue.com"],
     "image_cdn_hosts": ["cdn.shopify.com", "pawfecthouse.com"],
     "browser_asset_hosts": [
         "cdn.shopify.com",
