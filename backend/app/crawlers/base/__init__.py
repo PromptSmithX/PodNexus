@@ -1,5 +1,6 @@
 from app.crawlers.base.access import AccessGate, SourcePolicy
 from app.crawlers.base.adapter import SourceAdapter
+from app.crawlers.base.context import ExtractionContext
 from app.crawlers.base.errors import AccessDenied, FetchError, PolicyBlocked
 from app.crawlers.base.fetcher import Fetcher, FetchResult, HttpFetcher
 from app.crawlers.base.fixture import FixtureFetcher
@@ -9,6 +10,7 @@ __all__ = [
     "AccessGate",
     "SourcePolicy",
     "SourceAdapter",
+    "ExtractionContext",
     "AccessDenied",
     "FetchError",
     "PolicyBlocked",

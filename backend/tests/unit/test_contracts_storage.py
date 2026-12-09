@@ -1,20 +1,27 @@
 import json
 import logging
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
 
 from app.core.logging import JsonFormatter, redact, redact_processor
-from app.crawlers.base import FetchError, FixtureFetcher, PolicyBlocked
+from app.crawlers.base import ExtractionContext, FetchError, FixtureFetcher, PolicyBlocked
 from app.schemas.api import CrawlRunCreate
+from app.schemas.enums import DataOrigin, EvidenceMethod, Material, ProductType, Shape
 from app.schemas.extraction import (
+    EvidenceItem,
+    ImageMeta,
     MarketContext,
     MarketSignals,
     PersonalizationField,
+    PhysicalSpec,
     ResearchExport,
+    SalesSignal,
     context_key,
 )
 from app.storage import LocalObjectStore, content_key
@@ -27,6 +34,133 @@ async def test_fixture_fetcher_is_offline():
     assert result.fetched_at.isoformat() == "2026-01-01T00:00:00+00:00"
     with pytest.raises(FetchError):
         await FixtureFetcher("foundation").fetch("https://unmapped.example/")
+
+
+@pytest.fixture
+def timed_fixture_root(tmp_path):
+    root = tmp_path / "timed"
+    root.mkdir()
+    (root / "product.html").write_text("synthetic fixture")
+    (root / "manifest.json").write_text(
+        json.dumps(
+            {
+                "data_origin": "fixture",
+                "urls": {
+                    "https://fixture.example/p": {
+                        "file": "product.html",
+                        "content_type": "text/html",
+                    }
+                },
+            }
+        )
+    )
+    return tmp_path
+
+
+async def test_fixture_default_timestamp_is_current_fetch_time(timed_fixture_root):
+    fetcher = FixtureFetcher("timed", fixtures_root=timed_fixture_root)
+    before = datetime.now(UTC)
+    result = await fetcher.fetch("https://fixture.example/p")
+    assert before <= result.fetched_at <= datetime.now(UTC)
+    assert result.fetched_at.tzinfo == UTC
+
+
+async def test_fixture_clock_advances_per_fetch(timed_fixture_root):
+    first = datetime(2026, 12, 9, tzinfo=UTC)
+    clock = Mock(side_effect=[first, first + timedelta(seconds=1)])
+    fetcher = FixtureFetcher("timed", fixtures_root=timed_fixture_root, clock=clock)
+    results = [await fetcher.fetch("https://fixture.example/p") for _ in range(2)]
+    assert results[0].fetched_at == first
+    assert results[1].fetched_at > results[0].fetched_at
+    assert clock.call_count == 2
+
+
+async def test_explicit_fixture_timestamp_overrides_clock():
+    clock = Mock(side_effect=AssertionError("manifest timestamp must win"))
+    result = await FixtureFetcher("foundation", clock=clock).fetch("https://source.example/product")
+    assert result.fetched_at == datetime(2026, 1, 1, tzinfo=UTC)
+    clock.assert_not_called()
+
+
+async def test_fixture_rejects_naive_clock(timed_fixture_root):
+    fetcher = FixtureFetcher(
+        "timed", fixtures_root=timed_fixture_root, clock=lambda: datetime(2026, 1, 1)
+    )
+    with pytest.raises(ValueError, match="must include timezone"):
+        await fetcher.fetch("https://fixture.example/p")
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        None,
+        "title",
+        "market_signals.price",
+        "physical_spec.diameter_mm",
+        "images[0]",
+        "personalization.fields[person.name]",
+    ],
+)
+def test_adapter_evidence_identity_and_field_paths(path):
+    context = ExtractionContext(
+        source_id=uuid4(),
+        crawl_run_id=uuid4(),
+        data_origin=DataOrigin.FIXTURE,
+        parser_version="parser-1",
+        selector_version="selectors-2",
+    )
+    kwargs = dict(
+        url="https://fixture.example/p",
+        captured_at=datetime.now(UTC),
+        method=EvidenceMethod.FIXTURE,
+        field_path=path,
+    )
+    evidence = context.new_evidence(**kwargs)
+    assert evidence.id.version == 4
+    assert evidence.id != context.new_evidence(**kwargs).id
+    assert (
+        evidence.source_id,
+        evidence.crawl_run_id,
+        evidence.data_origin,
+        evidence.parser_version,
+    ) == (
+        context.source_id,
+        context.crawl_run_id,
+        context.data_origin,
+        context.parser_version,
+    )
+    restored = EvidenceItem.model_validate_json(evidence.model_dump_json())
+    assert restored.id == evidence.id
+    assert restored.field_path == path
+    assert (
+        ImageMeta(source_url="https://fixture.example/image", evidence_id=evidence.id).evidence_id
+        == evidence.id
+    )
+    assert (
+        SalesSignal(type="sold", raw_text="10 sold", evidence_id=evidence.id).evidence_id
+        == evidence.id
+    )
+
+
+@pytest.mark.parametrize(
+    "field,enum",
+    [
+        ("product_type", ProductType),
+        ("material", Material),
+        ("shape", Shape),
+    ],
+)
+def test_physical_vocabulary_distinguishes_unobserved_and_unknown(field, enum):
+    assert PhysicalSpec().model_dump(mode="json")[field] is None
+    for member in enum:
+        spec = PhysicalSpec.model_validate({field: member.value})
+        assert getattr(spec, field) is member
+        assert spec.model_dump(mode="json")[field] == member.value
+    assert (
+        PhysicalSpec.model_validate({field: "unknown"}).model_dump(mode="json")[field] == "unknown"
+    )
+    with pytest.raises(ValidationError):
+        PhysicalSpec.model_validate({field: "unrecognized-free-text"})
 
 
 @pytest.mark.parametrize("name", ["../escape", "foo/bar", "C:\\secret", ""])

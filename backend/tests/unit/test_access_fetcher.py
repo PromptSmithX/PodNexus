@@ -244,6 +244,7 @@ async def test_oversize_response_aborted(declared):
         (403, b"", "access_restricted", False),
         (404, b"", "not_found", False),
         (200, b"verify you are human", "captcha_suspected", False),
+        (200, b'<div id="cf-chl-widget">Challenge</div>', "captcha_suspected", False),
     ],
 )
 async def test_error_classification(status, content, code, retry):
@@ -261,6 +262,18 @@ async def test_error_classification(status, content, code, retry):
     assert caught.value.retryable is retry
     if status == 429:
         assert caught.value.retry_after == "60"
+
+
+async def test_storefront_with_recaptcha_script_is_not_a_challenge():
+    content = b'<html><h1>Personalized mug</h1><script src="https://www.google.com/recaptcha/api.js"></script></html>'
+    fetcher = HttpFetcher(
+        Settings(crawl_live_enabled=True),
+        approved,
+        guard=UrlGuard(public_dns),
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, content=content)),
+    )
+    result = await fetcher.fetch("https://source.example/product")
+    assert result.status == 200 and result.content == content
 
 
 async def test_timeout_classification():

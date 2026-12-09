@@ -90,3 +90,28 @@ class EvidenceMethod(StrEnum):
     AUTHORIZED_IMPORT = "authorized_import"
     FIXTURE = "fixture"
     DERIVED_RULE = "derived_rule"
+
+
+class ProductType(StrEnum):
+    ORNAMENT = "ornament"
+    MUG = "mug"
+    PLAQUE = "plaque"
+    BLANKET = "blanket"
+    T_SHIRT = "t_shirt"
+    UNKNOWN = "unknown"
+
+
+class Material(StrEnum):
+    CERAMIC = "ceramic"
+    ACRYLIC = "acrylic"
+    WOOD = "wood"
+    FABRIC = "fabric"
+    UNKNOWN = "unknown"
+
+
+class Shape(StrEnum):
+    CIRCLE = "circle"
+    RECTANGLE = "rectangle"
+    HEART = "heart"
+    CUSTOM = "custom"
+    UNKNOWN = "unknown"

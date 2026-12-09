@@ -24,7 +24,9 @@ curl.exe http://localhost:8000/api/v1/health
 
 API: http://localhost:8000, OpenAPI UI: http://localhost:8000/docs,
 frontend: http://localhost:3000. DB is exposed on localhost:5432 with local credentials
-pod/pod, DB pod. These are local development services; admin authentication/SSO is
+pod/pod, DB pod. Set `POSTGRES_HOST_PORT` (default 5432) in root `.env` to change
+the exposed DB port, and update local database URLs to match. These are local
+development services; admin authentication/SSO is
 not implemented in M0 and mutations are 501. Do not expose this stack publicly.
 API runs `alembic upgrade head` on start. Worker logs “no job handlers registered yet”
 and exits successfully; W1B will replace that entrypoint. Data uses named volumes.
@@ -73,7 +75,21 @@ uv run alembic upgrade head
 Seed inserts one pending pawfecthouse.com source and five reference collection URLs
 as configuration only; repeated seed does not modify existing permissions or fetch.
 The foundation fixture set is `foundation`; see its manifest and the ResearchExport
-example in `backend/tests/fixtures/`. No pipeline run command exists until W1B.
+example in `backend/tests/fixtures/`. W1A owns and creates fixture_set `pawfecthouse`
+for extraction and demo runs; API/UI demo defaults must use `pawfecthouse`.
+`pawfecthouse-demo` is only an example identifier, not the demo default or a provided
+fixture set. No pipeline run command exists until W1B.
+
+### Parallel workers
+
+Workers must NOT start their own Compose stack. Use the shared PostgreSQL already
+running on localhost:5432, started by the coordinator from main, with a distinct
+`TEST_DATABASE_URL=postgresql+psycopg://pod:pod@localhost:5432/pod_test_<worker>`
+for each worker. `tests/conftest.py` creates that database automatically. The
+`docker compose up -d db` command above is for standalone development or the
+coordinator only. `POSTGRES_HOST_PORT` makes standalone stacks configurable; it
+does not change the shared worker convention. W0 stops its stack after validation
+with `docker compose down`, preserving volumes and freeing port 5432 for main.
 
 ## Frontend development and generated contracts
 

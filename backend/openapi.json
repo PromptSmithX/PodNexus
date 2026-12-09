@@ -2356,7 +2356,7 @@
             }
           },
           {
-            "name": "field",
+            "name": "field_path",
             "in": "query",
             "required": false,
             "schema": {
@@ -2368,7 +2368,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Field"
+              "title": "Field Path"
             }
           },
           {
@@ -3330,6 +3330,17 @@
           },
           "method": {
             "$ref": "#/components/schemas/EvidenceMethod"
+          },
+          "field_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field Path"
           },
           "selector_or_json_path": {
             "anyOf": [
@@ -4422,6 +4433,17 @@
         "type": "object",
         "title": "MarketSignals"
       },
+      "Material": {
+        "type": "string",
+        "enum": [
+          "ceramic",
+          "acrylic",
+          "wood",
+          "fabric",
+          "unknown"
+        ],
+        "title": "Material"
+      },
       "OriginSummary": {
         "properties": {
           "data_origin": {
@@ -5223,35 +5245,32 @@
           "product_type": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/ProductType"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Product Type"
+            ]
           },
           "material": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/Material"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Material"
+            ]
           },
           "shape": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/Shape"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Shape"
+            ]
           },
           "shape_mode": {
             "type": "string",
@@ -5864,6 +5883,18 @@
         ],
         "title": "ProductListItem"
       },
+      "ProductType": {
+        "type": "string",
+        "enum": [
+          "ornament",
+          "mug",
+          "plaque",
+          "blanket",
+          "t_shirt",
+          "unknown"
+        ],
+        "title": "ProductType"
+      },
       "RateLimit": {
         "properties": {
           "requests_per_second": {
@@ -6342,6 +6373,17 @@
           "raw_text"
         ],
         "title": "SalesSignal"
+      },
+      "Shape": {
+        "type": "string",
+        "enum": [
+          "circle",
+          "rectangle",
+          "heart",
+          "custom",
+          "unknown"
+        ],
+        "title": "Shape"
       },
       "SizeVariant": {
         "properties": {

@@ -13,7 +13,10 @@ from app.schemas.enums import (
     EvidenceMethod,
     ExtractionStatus,
     ImageRole,
+    Material,
+    ProductType,
     RatingScope,
+    Shape,
 )
 
 DecimalString = Annotated[Decimal, PlainSerializer(str, return_type=str, when_used="json")]
@@ -103,9 +106,9 @@ class SizeVariant(Contract):
 
 
 class PhysicalSpec(Contract):
-    product_type: str | None = None
-    material: str | None = None
-    shape: str | None = None
+    product_type: ProductType | None = None
+    material: Material | None = None
+    shape: Shape | None = None
     shape_mode: Literal["fixed", "custom", "unknown"] = "unknown"
     width_mm: DecimalString | None = None
     height_mm: DecimalString | None = None
@@ -189,6 +192,7 @@ class EvidenceItem(Contract):
     url: str
     captured_at: datetime
     method: EvidenceMethod
+    field_path: str | None = None
     selector_or_json_path: str | None = None
     raw_excerpt: str | None = Field(None, max_length=2000)
     raw_document_id: UUID | None = None

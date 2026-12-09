@@ -168,13 +168,23 @@ class CrawlRun(Entity, Base):
 
 class CollectionObservation(Entity, Base):
     __tablename__ = "collection_observations"
+    __table_args__ = (
+        UniqueConstraint(
+            "crawl_run_id",
+            "collection_id",
+            "product_id",
+            "page",
+            name="uq_observation_run_collection_product_page",
+        ),
+    )
     product_id: Mapped[UUID] = mapped_column(ForeignKey("market_products.id"), index=True)
     collection_id: Mapped[UUID] = mapped_column(ForeignKey("collections.id"))
     crawl_run_id: Mapped[UUID] = mapped_column(ForeignKey("crawl_runs.id"))
     position: Mapped[int | None] = mapped_column(Integer)
-    page: Mapped[int | None] = mapped_column(Integer)
+    page: Mapped[int] = mapped_column(Integer, default=1, server_default=text("1"))
     cursor: Mapped[str | None] = mapped_column(Text)
     sort_order: Mapped[str | None] = mapped_column(Text)
+    context_key: Mapped[str] = mapped_column(Text)
     market_context: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     badges: Mapped[list[str]] = mapped_column(JSONB, default=list)
     captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -268,12 +278,14 @@ class RawDocument(Entity, Base):
 
 class SourceEvidence(Entity, Base):
     __tablename__ = "source_evidence"
+    __table_args__ = (Index("ix_evidence_product_field", "product_id", "field_path"),)
     source_id: Mapped[UUID] = mapped_column(ForeignKey("sources.id"))
     product_id: Mapped[UUID | None] = mapped_column(ForeignKey("market_products.id"), index=True)
     crawl_run_id: Mapped[UUID] = mapped_column(ForeignKey("crawl_runs.id"))
     raw_document_id: Mapped[UUID | None] = mapped_column(ForeignKey("raw_documents.id"))
     url: Mapped[str] = mapped_column(Text)
     method: Mapped[EvidenceMethod] = mapped_column(enum_type(EvidenceMethod))
+    field_path: Mapped[str | None] = mapped_column(Text)
     selector_or_json_path: Mapped[str | None] = mapped_column(Text)
     raw_excerpt: Mapped[str | None] = mapped_column(String(2000))
     parser_version: Mapped[str] = mapped_column(Text)

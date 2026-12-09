@@ -1,5 +1,6 @@
 import json
 import re
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -12,7 +13,14 @@ from app.schemas.enums import CrawlLevel
 class FixtureFetcher:
     """Offline URL map; construction and fetch never create an HTTP client."""
 
-    def __init__(self, fixture_set: str, *, fixtures_root: Path | None = None) -> None:
+    def __init__(
+        self,
+        fixture_set: str,
+        *,
+        fixtures_root: Path | None = None,
+        clock: Callable[[], datetime] | None = None,
+    ) -> None:
+        self._clock = clock or (lambda: datetime.now(UTC))
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", fixture_set):
             raise PolicyBlocked("invalid fixture set")
         root = (
@@ -34,13 +42,16 @@ class FixtureFetcher:
         path = (self._root / entry["file"]).resolve()
         if not path.is_relative_to(self._root):
             raise PolicyBlocked("fixture path escapes root")
+        fetched_at = (
+            datetime.fromisoformat(entry["fetched_at"]) if "fetched_at" in entry else self._clock()
+        )
+        if fetched_at.tzinfo is None:
+            raise ValueError("fixture fetched_at must include timezone")
         return FetchResult(
             entry.get("status", 200),
             {"content-type": entry["content_type"]},
             path.read_bytes(),
             entry["content_type"],
             url,
-            datetime.fromisoformat(entry.get("fetched_at", "2026-01-01T00:00:00+00:00")).astimezone(
-                UTC
-            ),
+            fetched_at.astimezone(UTC),
         )

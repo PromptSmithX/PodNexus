@@ -125,7 +125,7 @@ class HttpFetcher:
                         content = b"".join(chunks)
                         if any(
                             marker in content[:100000].lower()
-                            for marker in (b"verify you are human", b"captcha", b"cf-chl-")
+                            for marker in (b"verify you are human", b"cf-chl-")
                         ):
                             raise FetchError("captcha_suspected", status=status)
                         headers = {

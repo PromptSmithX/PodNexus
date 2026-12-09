@@ -165,7 +165,7 @@ def personalization(id: UUID) -> NoReturn:
 
 @router.get("/products/{id}/evidence", response_model=Page[EvidenceItem])
 def evidence(
-    id: UUID, field: str | None = None, limit: Limit = 25, cursor: str | None = None
+    id: UUID, field_path: str | None = None, limit: Limit = 25, cursor: str | None = None
 ) -> NoReturn:
     foundation_only()
 

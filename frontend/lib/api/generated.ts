@@ -512,6 +512,8 @@ export interface components {
              */
             captured_at: string;
             method: components["schemas"]["EvidenceMethod"];
+            /** Field Path */
+            field_path?: string | null;
             /** Selector Or Json Path */
             selector_or_json_path?: string | null;
             /** Raw Excerpt */
@@ -812,6 +814,11 @@ export interface components {
             /** Evidence Ids */
             evidence_ids?: string[];
         };
+        /**
+         * Material
+         * @enum {string}
+         */
+        Material: "ceramic" | "acrylic" | "wood" | "fabric" | "unknown";
         /** OriginSummary */
         OriginSummary: {
             data_origin: components["schemas"]["DataOrigin"];
@@ -1063,12 +1070,9 @@ export interface components {
         };
         /** PhysicalSpec */
         PhysicalSpec: {
-            /** Product Type */
-            product_type?: string | null;
-            /** Material */
-            material?: string | null;
-            /** Shape */
-            shape?: string | null;
+            product_type?: components["schemas"]["ProductType"] | null;
+            material?: components["schemas"]["Material"] | null;
+            shape?: components["schemas"]["Shape"] | null;
             /**
              * Shape Mode
              * @default unknown
@@ -1226,6 +1230,11 @@ export interface components {
             /** Merge Conflict */
             merge_conflict: boolean;
         };
+        /**
+         * ProductType
+         * @enum {string}
+         */
+        ProductType: "ornament" | "mug" | "plaque" | "blanket" | "t_shirt" | "unknown";
         /** RateLimit */
         RateLimit: {
             /** Requests Per Second */
@@ -1416,6 +1425,11 @@ export interface components {
             /** Evidence Id */
             evidence_id?: string | null;
         };
+        /**
+         * Shape
+         * @enum {string}
+         */
+        Shape: "circle" | "rectangle" | "heart" | "custom" | "unknown";
         /** SizeVariant */
         SizeVariant: {
             /** Label Raw */
@@ -3178,7 +3192,7 @@ export interface operations {
     evidence_api_v1_products__id__evidence_get: {
         parameters: {
             query?: {
-                field?: string | null;
+                field_path?: string | null;
                 limit?: number;
                 cursor?: string | null;
             };

@@ -81,3 +81,13 @@ def test_openapi_has_all_endpoint_contracts():
     assert sum(len(operations) for operations in schema["paths"].values()) == 18
     assert schema["paths"]["/api/v1/crawl-runs"]["post"]["responses"]["202"]
     assert "ResearchExport" in schema["components"]["schemas"]
+
+
+def test_evidence_contract_exposes_field_path_filter_and_nullable_path():
+    schema = create_app().openapi()
+    operation = schema["paths"]["/api/v1/products/{id}/evidence"]["get"]
+    parameter = next(p for p in operation["parameters"] if p["name"] == "field_path")
+    assert parameter["in"] == "query" and parameter["required"] is False
+    assert {"type": "string"} in parameter["schema"]["anyOf"]
+    item = schema["components"]["schemas"]["EvidenceItem"]
+    assert {"type": "null"} in item["properties"]["field_path"]["anyOf"]

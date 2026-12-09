@@ -24,7 +24,8 @@ worker's scope. Do not add production AI, supplier, vector, or creative modules.
 `SourceAdapter → pipeline → PostgreSQL/ObjectStore → query services → API → UI`.
 
 - `app/schemas/enums.py`: shared string enums. SQLAlchemy uses text + CHECK constraints
-  with these exact values, not the Python member names.
+  with these exact values, not the Python member names, except the extensible physical
+  spec vocabulary columns, which remain TEXT without vocabulary CHECK constraints.
 - `app/schemas/extraction.py`: DB-independent adapter outputs and `ResearchExport`.
   Pydantic v2, extra fields forbidden, explicit nulls. All Decimal values serialize as
   strings. Timestamps require a timezone and normalize to UTC.
@@ -46,14 +47,28 @@ async def extract_product(product_url: str) -> ExtractedProduct: ...
 async def extract_personalization(product_url: str, budget: DeepCrawlBudget) -> PersonalizationSchema: ...
 ```
 
-Construct an adapter with its Fetcher, source ID/run ID and parser context as needed;
-constructor details belong to W1A. Do not put persistence, retries or queue logic in it.
+Construct an adapter as `Adapter(fetcher: Fetcher, context: ExtractionContext)`.
+`app.crawlers.base.ExtractionContext` is a frozen dataclass containing `source_id`,
+`crawl_run_id`, `data_origin`, `parser_version` and `selector_version`; W1B supplies
+it before parsing and W1A keeps it as `adapter.context`. Do not put persistence,
+retries or queue logic in the adapter.
 `ExtractedProduct.market_signals` becomes a snapshot. Identity uses `source_url`,
 `canonical_url`, optional `external_product_id`; title may be null for discovery-only
 records. `description_raw` is transient and can only be persisted if raw scope allows.
 `field_diagnostics` in the DB corresponds to `diagnostics` in extraction/API contracts.
 
-Physical fields with no evidence remain null. `FieldEvidence.observation` is `observed`
+Physical fields with no evidence remain null. PhysicalSpec uses these StrEnums:
+
+| Enum | Values |
+| --- | --- |
+| ProductType | ornament, mug, plaque, blanket, t_shirt, unknown |
+| Material | ceramic, acrylic, wood, fabric, unknown |
+| Shape | circle, rectangle, heart, custom, unknown |
+
+For these fields, null means not observed; `unknown` means observed but unclassifiable
+within the vocabulary. Preserve the observed raw value and evidence when using
+`unknown`. The DB columns remain TEXT for future vocabulary expansion, while Pydantic
+rejects values outside the current enums. `FieldEvidence.observation` is `observed`
 or `inferred`, with evidence UUIDs, nullable confidence and raw value. Size variants
 preserve original unit/label/value alongside mm. Unknown option lists are null; an
 observed empty list is `[]`. The production option object is `PersonalizationOption`;
@@ -83,9 +98,19 @@ is unique; the external ID index is unique only where the ID is non-null. Lock a
 resolve conflicting ID/URL matches transactionally; set `merge_conflict=true` and
 surface ambiguity rather than silently overwriting. Membership is many-to-many;
 collection observations retain run, rank, page/cursor, sort order, context and time.
+Collection observation retries are idempotent on
+`(crawl_run_id, collection_id, product_id, page)`. `page` is NOT NULL with Python
+and DB default 1; W1B normalizes missing discovery page to 1 (pages are 1-based),
+including cursor-based pagination. A retry upserts this key rather than appending.
+Every observation must supply `context_key` using the same helper as snapshots;
+context is retained as data and is not an extra component of the observation key.
 
 Snapshot retries are idempotent on `(product_id, crawl_run_id, context_key)`. Distinct
-runs keep history. Do not replace previously observed values with null after a parser
+runs keep history. `ProductSnapshot.captured_at` and observation `captured_at` come
+from the corresponding `FetchResult.fetched_at`, not a fixed fixture timestamp or
+the persistence time; propagate that value through extraction outputs. Query latest
+snapshots by captured_at descending with a stable ID tie-break. Do not replace
+previously observed values with null after a parser
 failure. Variants are unique by `(product_id, variant_key)`; a stable external variant
 ID is preferred, otherwise derive a deterministic key from observed options. Images
 are unique by product + original source URL; blobs may share content-addressed keys.
@@ -99,6 +124,27 @@ evidence. Methods: `json_ld`, `html`, `rendered_dom`, `authorized_import`, `fixt
 `derived_rule`. Every item records source, run, URL, captured time, parser version and
 origin; raw document FK is optional. Excerpts are capped at 2,000 characters.
 `EVIDENCE_MAX_EXCERPT_CHARS` can reduce the policy limit but cannot increase this cap.
+
+The adapter generates evidence UUIDs with uuid4 before persistence, preferably via
+`context.new_evidence(...)`. It uses the context's source/run/origin/parser version
+and FetchResult.fetched_at for captured_at. All `evidence_ids`, `FieldEvidence`
+references, `SalesSignal.evidence_id`, `ImageMeta.evidence_id` and personalization
+references point to those same EvidenceItem IDs. W1B persists each SourceEvidence
+with exactly `EvidenceItem.id` (never allocate a replacement), attaches the resolved
+product_id, and persists evidence before dependent image/FK records in the same
+transaction. Retried jobs must preserve references to the evidence they persist.
+
+`field_path: str | None` identifies the product field explained by an evidence item;
+null means general/document-level evidence. Use product-root dotted paths for object
+properties: `title`, `market_signals.price`, `physical_spec.diameter_mm`. Use zero-based
+array indices (`images[0]`) and stable personalization field keys in brackets
+(`personalization.fields[person.name]`); dots inside brackets belong to the literal
+key. Escape `%`, `[` and `]` inside keys as `%25`, `%5B` and `%5D` respectively.
+PhysicalSpec.field_evidence may use local keys such as `diameter_mm`; its linked
+EvidenceItem uses the full `physical_spec.diameter_mm` path. This is a product field
+path, separate from the source `selector_or_json_path`. The evidence endpoint accepts
+optional `field_path` for exact equality filtering, with no wildcard/prefix expansion;
+omit it for all product evidence. DB index: `(product_id, field_path)`.
 
 RawDocument records type, SHA256, opaque storage key, status/content type, captured
 time, retention and origin. Never store auth headers/cookies, customer data, tokens or
@@ -139,6 +185,9 @@ connection/read/write/pool timeouts.
 The HTTP client is created per hop to avoid cookie replay. No generic browser fetch
 is provided: any later browser implementation must enforce equivalent policy on
 every page/subresource request, including redirects, and abort on revocation.
+Challenge detection uses challenge-specific `cf-chl-` or `verify you are human`
+markers. An otherwise normal 200 storefront page loading a captcha/reCAPTCHA script
+is not a challenge. Existing 403/429/503 classifications still stop or bound retries.
 
 Errors: `AccessDenied` / `PolicyBlocked` are terminal policy denials; `FetchError`
 has `code`, `status`, `retryable`, `retry_after`. Codes include timeout,
@@ -175,10 +224,15 @@ Fixture root: `backend/tests/fixtures/<fixture_set>/manifest.json`. Convention:
 
 URL keys are exact and may include meaningful query strings. `file` is relative to
 the fixture set. Traversal/symlink escapes are rejected. `status` defaults 200 and
-`fetched_at` defaults to the deterministic fixture instant 2026-01-01 UTC. Foundation
-smoke set is `foundation`; W1A owns `pawfecthouse` for extraction fixtures. If an API
-fixture_set such as `pawfecthouse-demo` is desired, create that directory/manifest
-explicitly and coordinate its ownership; do not silently alias fixture identifiers.
+`fetched_at` defaults to the actual fetch time in UTC on every fetch. Only an explicit
+manifest value freezes it; omit fetched_at in demo manifests so successive runs have
+distinct capture times. `FixtureFetcher(..., clock=callable)` injects an aware clock
+for deterministic tests; explicit manifest timestamps override the clock. Naive
+timestamps are rejected. Foundation smoke set is `foundation` and explicitly freezes
+its timestamp. W1A owns and creates fixture_set `pawfecthouse` for extraction and
+demo runs; API/UI demo defaults must use `pawfecthouse`. The request still explicitly
+supplies fixture_set in fixture mode. `pawfecthouse-demo` is only an example of a
+separate identifier, not a provided fixture set or the demo default.
 
 ## Jobs and lifecycle
 
@@ -256,6 +310,16 @@ hand-edit generated types. `ResearchExport` and money use serialization schemas.
 OpenAPI export is offline and does not connect to the database or any source.
 
 ## Test and migration conventions
+
+### Parallel workers
+
+Workers must NOT start their own Compose stack. The coordinator runs the shared
+PostgreSQL on localhost:5432 from main; every worker sets TEST_DATABASE_URL to its
+own `pod_test_<worker>` database (conftest creates it). Compose exposes the DB on
+`${POSTGRES_HOST_PORT:-5432}`; configure POSTGRES_HOST_PORT only when intentionally
+running a separate standalone stack, and update DATABASE_URL/TEST_DATABASE_URL to
+match. The container port remains 5432. Stop W0's stack with `docker compose down`
+after validation, leaving named volumes so main can own the shared host port.
 
 Use PostgreSQL 16 from Compose. `tests/conftest.py` creates the worker's
 `TEST_DATABASE_URL` if missing, upgrades migrations once per session and gives
