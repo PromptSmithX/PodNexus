@@ -232,3 +232,44 @@ See [.env.example](.env.example) for defaults:
    a run with `"mode":"live"` from the UI (**Chạy live crawl**) or `POST /api/v1/crawl-runs`.
 4. **Local demo mode**: `DEV_DEMO_ROLE=admin` is for local Compose demos only; never deploy
    `APP_ENV=development` or unauthenticated admin endpoints to a public network.
+
+---
+
+## Phase 2 - PodNexus R&D workflow
+
+Phase 2 extends the workspace with market opportunity scoring, vision analysis, supplier blank catalog & rule matching, AI creative ideation & validation, Muse concept/mockup generation, visual QA, and approval-gated designer briefs.
+
+### Vietnamese UI Screens
+
+- **Cơ hội sản phẩm** (`/opportunities`, `/opportunities/[id]`): Opportunity list with score/coverage, pinned manifest snapshot, evidence drawer, AI vision analysis (`observed` / `inferred` / `conflict`), supplier blank matches, and admin **Phân tích** / **Ghép phôi** actions.
+- **Ý tưởng AI** (`/ideas`, `/ideas/[id]`): Review feed, 3-column market/blank/visual comparison, 7 detail tabs (`Tổng quan`, `Thị trường`, `Phôi`, `Artwork`, `Cá nhân hóa`, `QA`, `Brief`), approval/rejection workflow, and `.md` designer brief download.
+- **Catalog phôi & nhà cung cấp** (`/suppliers`, `/suppliers/[id]`, `/blanks/[id]`): Supplier registry, CSV/JSON 2-step import (`preview` → `commit`), blank revisions, print templates, and sourcing requests.
+- **Tiến độ phát triển** (`/development-runs`, `/development-runs/[id]`): Workflow run center with `RunCountersV2`, spend summary, per-stage timeline, event log, cancel, and ambiguous stage retry.
+- **Cài đặt AI** (`/settings/ai`): Provider readiness diagnostics (no secrets exposed) and AI usage/cost history.
+
+### Offline Fixture Demo (`demo-phase2`)
+
+**No paid call happens until live Gemini/Muse gates are explicitly configured.** By default, all AI and image providers run in offline `mock` mode on `fixture` data:
+
+```powershell
+cd backend
+uv run alembic upgrade head
+uv run python -m app.cli demo-phase2 --target-ideas 5
+```
+
+`demo-phase2` idempotently crawls the offline fixture sets (`pawfecthouse`, `pawfecthouse_dynamic`, `pawfecthouse_p2`), seeds the `DEMO-SUPPLIER` synthetic catalog (`DEMO-CERAMIC-CIRCLE`, etc.), creates a `fixture` / `mock` development run, drains the workflow & image queues in-process, and prints `RunCountersV2`, `idea_ids`, and any `blocked_reasons`.
+
+The shared worker gives queued product analyses one tick per round alongside image, workflow, and crawl jobs. Matching runs synchronously through the registry; visual requests enter the existing image queue. A run-specific drain processes only images linked to that run, so the offline demo leaves unrelated image work untouched. Repeating the demo may create new crawl/workflow history but reuses ideas, visuals and reviews; the target is a planning value, and the printed counts are actual persisted outcomes.
+
+### Enabling Live Gemini & Muse Later
+
+No paid call happens until **all** of these are set in `.env` (and only on `authorized_live` / `authorized_import` data — `fixture` origin never triggers paid calls):
+
+- `AI_LIVE_ENABLED=true`
+- `AI_WORKFLOW_ENABLED=true`
+- `GEMINI_API_KEY=<your-key>`
+- `AI_VISION_PROVIDER=gemini` and `AI_VISION_MODEL=<model-id>`
+- `AI_REASONING_PROVIDER=gemini` and `AI_REASONING_MODEL=<model-id>`
+- `AI_DAILY_BUDGET_USD=<positive-usd>` and `AI_RUN_BUDGET_USD=<positive-usd>`
+- `AI_GEMINI_MAX_COST_PER_CALL_USD=<positive-usd>` (mandatory conservative per-call cap; optional token prices `AI_GEMINI_PRICE_INPUT_PER_MTOK_USD`, `AI_GEMINI_PRICE_OUTPUT_PER_MTOK_USD`)
+- `AI_IMAGE_PROVIDER=muse` (with `MUSE_PROVIDER=host` for local Muse W6; no cloud image provider is used)

@@ -291,3 +291,71 @@ Addressed all review items in a new commit without changing behaviour:
 3. Removed stray `0.26.0` file from the worktree root.
 4. Kept the honest `Chi phí theo bước: chưa rõ` placeholder in `RunEventItem` (`development-run-parts.tsx`) without faking stage totals or spend.
 5. Re-ran in `frontend/`: `npm run lint` (0 errors, 0 warnings), `npm run typecheck` (exit 0), `npm test` (10 files, 67 passed), `npm run build` (18 routes built).
+
+## Milestones E/F / P2G — integrated offline vertical slice (2026-12-10)
+
+Base: `e5a423c642af07e3ec2fc705ffc4df16b1d47994`; branch `PromptSmithX/p2g-integration`. Verified `git merge-base --is-ancestor e5a423c HEAD` exited 0 before work. Resumed the previous worker's uncommitted integration changes, reviewed them, removed its stray untracked `0.26.0`, and completed the remaining acceptance work.
+
+Completed functionality and decisions:
+
+- Intelligence/ideas routes now use the shared real service registry while retaining FastAPI dependency overrides. Matching is synchronous; image requests use the existing W6 queue.
+- Vision and creative proposal use `app.ai.budget` with the same configured Asia/Ho_Chi_Minh daily cap and workflow run cap. Async stage context reuses the first reservation; a repair reserves additional budget on the same run. Mock reservations are zero. Invalid/content-blocked output retains conservative consumed cost; timeouts/network/unknown outcomes retain uncertain cost. Explicit refusals release unused reservations. External calls stay outside transactions; failed analyses cannot advance as successful enrichment.
+- The shared worker gives pending product analyses one tick per round alongside image/workflow/crawl work. Queued mock and configured rows remain provider/model separated; configured processing requires live readiness. The acceptance test forces a new manifest policy and asserts `queued` before draining, then `succeeded` afterward.
+- Registry mock QA returns a schema-valid labeled rubric. Intelligence and creative services register context-bound fixture factories, producing six distinct original labeled concepts grounded in the demo circle blank. Five new SYNTHETIC ceramic products supply distinct niches; no quota padding or invented business observations were added. The canonical ceramic fixture URL now resolves its second snapshot instead of producing a missing-fixture error.
+- Rule matching normalizes observed print-technology spelling and equivalent circle diameter/width/height comparisons. Market filtering may use the observed locale region when country is absent, rejecting conflicting US currency; it does not rewrite observed specs.
+- `demo-phase2 --target-ideas 5` runs fixture crawls, seeds the synthetic catalog, creates a fixture/mock workflow, drains it in-process, and prints actual counters, run-scoped idea IDs, and blocked reasons. It restores temporary source seed URLs. Repetition creates crawl/workflow history but reuses products, ideas, visuals and reviews; all budget reservations are zero. Run counters describe outcomes, including reused artifacts; run spend/image-request totals describe work charged/created in that run, so replay can report twelve reused successful images with zero new image requests.
+- Run-scoped drains filter image ticks by the linked workflow, leaving unrelated image work untouched. A regression test proves that an unrelated queued Muse image is not claimed.
+- Run detail renders real stage counts/timestamps/spend and total reservations/consumption/uncertainty. Event rows use available stage spend and retain unknown text where absent. Existing opportunity and idea actions work against the real API.
+- Browser acceptance covers fixture labels, market/blank/artwork tabs, loaded stored image bytes, approval and reload, actual Markdown download contents, supplier SKU, opportunity score/coverage, and run stages/spend. Every browser request outside localhost/127.0.0.1 (apart from local blob/data URLs) is aborted. Eight PNG screenshots at 1440px desktop and 390px mobile are saved under `docs/architecture/screenshots/`; mobile captures scroll to the main page content. Screenshots were visually inspected; mock image bytes are deterministic color placeholders, not a live artwork-quality claim.
+- Test isolation now clears the validated worker-specific test DB at session start and around tests using independently committed sessions. Transaction/savepoint tests retain their original rollback isolation and assertions. No application DB, migration, model, frozen schema, generated API client or OpenAPI file changed. Playwright transient output directories are ignored.
+
+Validation environment (PowerShell): every pytest command explicitly set `$env:TEST_DATABASE_URL='postgresql+psycopg://pod:pod@localhost:5432/pod_test_p2g'`; pytest was serial throughout. Demo and API commands explicitly set `$env:DATABASE_URL` to that same URL, `MUSE_PROVIDER=mock`, `AI_IMAGE_PROVIDER=mock`, `AI_VISION_PROVIDER=mock`, `AI_REASONING_PROVIDER=mock`, `AI_LIVE_ENABLED=false`, `AI_WORKFLOW_ENABLED=false`, and `CRAWL_LIVE_ENABLED=false`.
+
+| Directory | Exact command | Result |
+| --- | --- | --- |
+| backend | `uv run pytest -q --tb=short` | Final exit 0: **575 passed, 2 skipped in 188.77s (0:03:08)**; preceding successful full run: 575 passed, 2 skipped in 179.84s |
+| backend | `uv run pytest tests/integration/e2e/test_vertical_slice.py -q --tb=short` | Final exit 0: **8 passed in 30.66s**, including the strengthened queued-analysis assertion; earlier focused run: 8 passed in 31.95s |
+| backend | `uv run ruff check .` | Exit 0: All checks passed |
+| backend | `uv run mypy app` | Exit 0: Success, no issues in 130 source files |
+| backend | `uv run python -` with `assert create_app().openapi() == json.loads(Path('openapi.json').read_text(encoding='utf-8'))` | Exit 0: True; frozen contract unchanged |
+| frontend | `npx --no-install prettier --write components/development-runs.tsx components/development-run-parts.tsx e2e/phase2.spec.ts` | Exit 0; final E2E formatting rerun also exit 0 |
+| frontend | `npm run lint` | Exit 0, no errors/warnings |
+| frontend | `npm run typecheck` | Exit 0 |
+| frontend | `npm test` | Exit 0: **10 test files, 67 passed** |
+| frontend | `$env:NEXT_PUBLIC_API_BASE_URL='http://localhost:8010/api/v1'; npm run build` | Exit 0; optimized production build, existing and Phase 2 routes |
+| backend | `uv run python -m app.cli demo-phase2 --target-ideas 5` | Exit 0 twice; both succeeded, identical six idea IDs, six ready ideas, twelve images, five sourcing-required, zero budget dollars |
+| backend | `uv run uvicorn app.api.main:create_app --factory --host 127.0.0.1 --port 8010` | Ready against pod_test_p2g; `DEV_DEMO_ROLE=admin`, `APP_ENV=development`, empty API_KEYS, `FRONTEND_ORIGIN=http://localhost:3010`, mock-only flags above |
+| frontend | `npm run start -- --port 3010` | Ready; production build points to port 8010 |
+| frontend | `$env:E2E_PHASE2='1'; $env:E2E_BASE_URL='http://localhost:3010'; npm run e2e -- e2e/phase2.spec.ts` | Exit 0: **1 passed (6.9s)**; preceding browser run: 1 passed (5.7s) |
+| root | `git diff --check` | Exit 0 |
+
+Final Playwright result line: `1 passed (6.9s)`.
+
+Earlier diagnostics, all resolved: the first full run returned 28 failed/542 passed/2 skipped because one new assertion still expected two matches after expansion to six, and committed E2E rows leaked into later tests; the existing tests were not weakened. An overly broad truncate-before-every-test run was interrupted and replaced with the narrower committed-session isolation above. Temporary mypy errors from the SQL filter/type narrowing and a frontend optional-stage TypeScript error were fixed and checks rerun. An ad-hoc OpenAPI comparison initially omitted explicit UTF-8 on Windows; the explicit UTF-8 comparison passes, and there is no OpenAPI diff.
+
+Modified paths:
+
+- `.env.example`, `.gitignore`, `README.md`
+- `backend/app/ai/{budget,registry}.py`
+- `backend/app/api/{ideas,intelligence}.py`
+- `backend/app/cli.py`
+- `backend/app/creative/{mock_fixtures,service}.py`
+- `backend/app/imagegen/worker.py`
+- `backend/app/intelligence/{manifests,mock_fixtures,runner,vision}.py`
+- `backend/app/jobs/worker.py`
+- `backend/app/suppliers/matching.py`
+- `backend/app/workflows/engine.py`, `backend/app/workflows/stages/handlers.py`
+- `backend/tests/conftest.py`, `backend/tests/integration/e2e/test_vertical_slice.py`
+- `backend/tests/fixtures/pawfecthouse_p2/{manifest.json,collection-dup-a.html,coastal-ceramic-circle-ornament.html,family-ceramic-circle-ornament.html,memorial-ceramic-circle-ornament.html,pet-ceramic-circle-ornament.html,winter-ceramic-circle-ornament.html}`
+- `frontend/components/{development-runs,development-run-parts}.tsx`, `frontend/e2e/phase2.spec.ts`
+- `docs/modules/p2e-workflow.md`, this log, and the eight PNGs in `docs/architecture/screenshots/`
+
+Remaining limitations: no offline acceptance blockers. Live Gemini/Muse pilot was not run and requires owner approval/keys; a real supplier catalog is absent; live crawl remains paused. No paid provider calls, external network, compose stack, applied migration edits, merge into main, or push occurred. The dedicated test DB is left seeded for review; test app servers are stopped after acceptance.
+
+Final demo stdout (first execution and replay):
+```json
+{"run_id": "d185bb8c-a91c-4700-a1f4-7c8cd600ae57", "status": "succeeded", "data_origin": "fixture", "counters": {"matched": 6, "analyzed": 11, "eligible": 11, "qa_failed": 0, "review_ready": 6, "ideas_proposed": 6, "images_succeeded": 12, "sourcing_required": 5, "validation_failed": 0, "duplicate_rejected": 0}, "idea_ids": ["d0447b2b-137e-4516-ab0c-90544b4771d4", "c228b98d-9f67-4d4f-9f5b-5a453c3dbaa3", "e891fa94-12bc-4195-9e80-fb489aa47372", "2f815dc5-21b5-4500-a29a-77e32bec96c3", "ec158d40-1caf-4ce1-b591-904ce5f5b282", "78ad265b-3312-468d-9838-bcf61d5f997d"], "blocked_reasons": []}
+{"run_id": "6e9e87d5-f086-4704-aa06-0a1b7d052305", "status": "succeeded", "data_origin": "fixture", "counters": {"matched": 6, "analyzed": 11, "eligible": 11, "qa_failed": 0, "review_ready": 6, "ideas_proposed": 6, "images_succeeded": 12, "sourcing_required": 5, "validation_failed": 0, "duplicate_rejected": 0}, "idea_ids": ["d0447b2b-137e-4516-ab0c-90544b4771d4", "c228b98d-9f67-4d4f-9f5b-5a453c3dbaa3", "e891fa94-12bc-4195-9e80-fb489aa47372", "2f815dc5-21b5-4500-a29a-77e32bec96c3", "ec158d40-1caf-4ce1-b591-904ce5f5b282", "78ad265b-3312-468d-9838-bcf61d5f997d"], "blocked_reasons": []}
+```
+
+Post-browser database verification (`uv run python -` with SQLAlchemy count queries against the explicit DATABASE_URL): 12 market products, 6 product ideas, 12 idea visuals, 12 image generations, 1 persisted review, and total reservation amount USD 0.000000.
