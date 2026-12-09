@@ -82,6 +82,14 @@ function renderOption(option: Option | string | number, index: number) {
   );
 }
 
+function resolveFieldLabel(field: Field): string {
+  const raw = field.label_raw?.trim();
+  if (!raw || /^\d+$/.test(raw)) {
+    return field.key;
+  }
+  return raw;
+}
+
 function FieldCard({
   field,
   onField,
@@ -105,10 +113,10 @@ function FieldCard({
               onClick={() => onField(fieldPath)}
               title={`Xem bằng chứng: ${fieldPath}`}
             >
-              {field.label_raw ?? field.key}
+              {resolveFieldLabel(field)}
             </button>
           ) : (
-            (field.label_raw ?? field.key)
+            resolveFieldLabel(field)
           )}
         </h3>
         {onField && (
