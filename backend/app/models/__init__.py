@@ -74,6 +74,8 @@ class ImageGeneration(Entity, Base):
     status: Mapped[str] = mapped_column(Text, default="queued")
     idempotency_key: Mapped[str] = mapped_column(Text, unique=True)
     muse_job_ids: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    muse_results: Mapped[dict[str, list[str]]] = mapped_column(JSONB, default=dict)
+    poll_deadline_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     outputs: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
     error: Mapped[dict[str, str] | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

@@ -81,3 +81,41 @@ def test_helper_url_restricted(url):
 def test_reference_must_be_real_image():
     with pytest.raises(ValueError):
         validate_image(b"not an image", "image/png")
+
+
+async def test_only_explicit_bridge_unreachable_can_retry_submit(tmp_path):
+    client = provider(tmp_path, lambda r: httpx.Response(503, json={"code": "bridge_unreachable"}))
+    with pytest.raises(ProviderError) as caught:
+        await client.submit({"kind": "image"}, "id")
+    assert caught.value.code == "bridge_unreachable"
+    assert caught.value.retryable
+
+
+@pytest.mark.parametrize(
+    "status,body",
+    [
+        (401, b"unauthorized"),
+        (429, b"throttled"),
+        (400, b"bad request"),
+        (502, b"proxy error"),
+        (504, b"timeout"),
+        (503, b'{"code":"bridge_unavailable"}'),
+        (400, b'{"code":"unknown_helper_error"}'),
+    ],
+)
+async def test_non_muse_problem_submit_response_is_ambiguous(tmp_path, status, body):
+    client = provider(tmp_path, lambda r: httpx.Response(status, content=body))
+    with pytest.raises(ProviderError) as caught:
+        await client.submit({"kind": "image"}, "id")
+    assert caught.value.code == "submit_ambiguous"
+    assert not caught.value.retryable
+
+
+async def test_connect_error_is_definite_pre_send_failure(tmp_path):
+    def disconnected(request):
+        raise httpx.ConnectError("refused", request=request)
+
+    with pytest.raises(ProviderError) as caught:
+        await provider(tmp_path, disconnected).submit({"kind": "image"}, "id")
+    assert caught.value.code == "bridge_unreachable"
+    assert caught.value.retryable

@@ -9,6 +9,7 @@ from app.core.settings import Settings, get_settings
 from app.db import get_session
 from app.imagegen.provider import MockProvider, ProviderError
 from app.imagegen.worker import process_next
+from app.jobs.worker import Worker
 from app.models import ImageGeneration, utcnow
 from app.storage import LocalObjectStore
 
@@ -56,6 +57,8 @@ async def test_mock_full_flow_and_stored_output(db_session, rig):
     assert response.status_code == 202
     generation_id = response.json()["id"]
     assert await run(db_session, rig)
+    for _ in range(4):  # two status checks and two individual output downloads
+        assert await run(db_session, rig)
     item = client.get(f"/api/v1/image-generations/{generation_id}").json()
     assert item["status"] == "succeeded"
     assert len(item["outputs"]) == 2
@@ -113,6 +116,7 @@ async def test_crashed_submit_is_ambiguous_and_running_resumes(db_session, rig, 
     item.muse_job_ids = ["existing-job"]
     item_id = item.id
     await run(db_session, rig, NeverSubmit())
+    await run(db_session, rig, NeverSubmit())
     item = db_session.get(ImageGeneration, item_id)
     assert item.status == "succeeded"
 
@@ -156,3 +160,108 @@ def test_validation_paging_and_auth(rig, monkeypatch):
     monkeypatch.setenv("DEV_DEMO_ROLE", "researcher")
     assert client.post("/api/v1/muse/login").status_code == 403
     assert client.post("/api/v1/image-generations", data={"prompt": "example"}).status_code == 403
+
+
+async def test_crawl_runs_between_two_polls_of_same_generation(db_session, rig, monkeypatch):
+    from types import SimpleNamespace
+
+    events = []
+    deadline = utcnow() + timedelta(seconds=120)
+    item = ImageGeneration(
+        id=uuid4(),
+        prompt="example",
+        mode="text",
+        repeat=1,
+        status="running",
+        idempotency_key=str(uuid4()),
+        muse_job_ids=["job-1"],
+        poll_deadline_at=deadline,
+    )
+    db_session.add(item)
+    db_session.commit()
+    generation_id = item.id
+
+    class Bridge(MockProvider):
+        polls = 0
+
+        async def job(self, job_id):
+            events.append("poll")
+            self.polls += 1
+            return {"status": "running"} if self.polls == 1 else await super().job(job_id)
+
+        async def asset(self, asset_id):
+            events.append("download")
+            return await super().asset(asset_id)
+
+    bridge = Bridge()
+
+    def sessions():
+        return BorrowSession(db_session)
+
+    async def tick(*args):
+        return await process_next(
+            sessions, rig[1], rig[2], "owner", provider=bridge, poll_interval=0
+        )
+
+    monkeypatch.setattr("app.jobs.worker.process_image", tick)
+    monkeypatch.setattr("app.jobs.worker.recover_expired", lambda *a, **kw: None)
+    claims = iter([SimpleNamespace(id=uuid4()), None, None, None])
+    monkeypatch.setattr("app.jobs.worker.claim", lambda *a, **kw: next(claims))
+    worker = Worker(sessions=sessions, settings=rig[1], store=rig[2])
+
+    async def crawl(job_id):
+        events.append("crawl")
+        current = db_session.get(ImageGeneration, generation_id)
+        assert current.lease_owner is None and current.lease_until is None
+        assert current.status == "running" and current.poll_deadline_at == deadline
+        db_session.commit()
+
+    monkeypatch.setattr(worker, "execute", crawl)
+    await worker.drain()
+    assert events == ["poll", "crawl", "poll", "download"]
+
+
+async def test_poll_backoff_releases_lease_and_keeps_deadline(db_session, rig):
+    class Temporary(MockProvider):
+        async def job(self, job_id):
+            raise ProviderError("bridge_unavailable", retryable=True)
+
+    deadline = utcnow() + timedelta(seconds=120)
+    item = ImageGeneration(
+        id=uuid4(),
+        prompt="example",
+        mode="text",
+        repeat=1,
+        status="running",
+        idempotency_key=str(uuid4()),
+        muse_job_ids=["job-1"],
+        poll_deadline_at=deadline,
+    )
+    db_session.add(item)
+    generation_id = item.id
+    await run(db_session, rig, Temporary())
+    current = db_session.get(ImageGeneration, generation_id)
+    assert current.status == "running" and current.attempt == 1
+    assert current.available_at > utcnow()
+    assert current.lease_owner is None and current.lease_until is None
+    assert current.poll_deadline_at == deadline
+    current.poll_deadline_at = utcnow() - timedelta(seconds=1)
+    current.available_at = utcnow()
+    await run(db_session, rig, Temporary())
+    current = db_session.get(ImageGeneration, generation_id)
+    assert current.status == "failed"
+    assert current.error["code"] == "deadline_exceeded"
+
+
+@pytest.mark.parametrize(
+    "code,expected", [("bridge_unreachable", "queued"), ("bridge_unavailable", "ambiguous")]
+)
+async def test_submit_requeues_only_definite_pre_send_failure(db_session, rig, code, expected):
+    class Bridge(MockProvider):
+        async def submit(self, body, key):
+            raise ProviderError(code, retryable=True)
+
+    created = rig[0].post("/api/v1/image-generations", data={"prompt": "example"}).json()
+    await run(db_session, rig, Bridge())
+    result = rig[0].get(f"/api/v1/image-generations/{created['id']}").json()
+    assert result["status"] == expected

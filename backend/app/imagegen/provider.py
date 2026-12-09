@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import io
+import json
 import re
 from typing import Any, Protocol
 from urllib.parse import urlsplit
@@ -17,6 +18,7 @@ MESSAGES = {
     "content_refused": "Muse từ chối nội dung này.",
     "submit_ambiguous": "Chưa rõ Muse đã nhận yêu cầu hay chưa. Kiểm tra trong Muse trước khi thử lại để tránh tạo trùng.",
     "bridge_unavailable": "Không kết nối được Muse4AI. Kiểm tra ứng dụng trên máy chủ.",
+    "bridge_unreachable": "Không kết nối được Muse4AI. Kiểm tra ứng dụng trên máy chủ.",
     "provider_error": "Muse không thể hoàn tất yêu cầu.",
     "output_missing": "Muse hoàn tất nhưng không trả về ảnh tải được.",
     "deadline_exceeded": "Quá thời gian chờ Muse. Kiểm tra công việc trong Muse.",
@@ -139,16 +141,43 @@ class HostProvider:
                         chunks.append(chunk)
                     data = b"".join(chunks)
                     if not 200 <= response.status_code < 300:
+                        try:
+                            problem = json.loads(data)
+                            raw_code = problem.get("code") if isinstance(problem, dict) else None
+                        except ValueError:
+                            raw_code = None
+                        if (
+                            submit
+                            and response.status_code == 503
+                            and raw_code == "bridge_unreachable"
+                        ):
+                            raise ProviderError("bridge_unreachable", retryable=True)
                         if submit and (
                             response.status_code >= 500
                             or response.status_code in {408, 409}
                             or 300 <= response.status_code < 400
                         ):
                             raise ProviderError("submit_ambiguous")
-                        try:
-                            code = map_error(str(__import__("json").loads(data).get("code", "")))
-                        except (ValueError, AttributeError):
-                            code = "provider_error"
+                        code = map_error(raw_code if isinstance(raw_code, str) else None)
+                        if submit and code == "provider_error":
+                            muse_problem = (
+                                isinstance(raw_code, str)
+                                and bool(raw_code)
+                                and (
+                                    response.headers.get("content-type", "").split(";")[0]
+                                    == "application/problem+json"
+                                    or raw_code
+                                    in {
+                                        "invalid_api_key",
+                                        "invalid_request",
+                                        "capability_unavailable",
+                                        "body_too_large",
+                                        "insufficient_scope",
+                                    }
+                                )
+                            )
+                            if not muse_problem:
+                                raise ProviderError("submit_ambiguous")
                         if code == "provider_error":
                             code = {
                                 401: "needs_login",
@@ -160,7 +189,7 @@ class HostProvider:
                         )
                     return data, response.headers.get("content-type", "").split(";")[0]
         except httpx.ConnectError:
-            raise ProviderError("bridge_unavailable", retryable=True) from None
+            raise ProviderError("bridge_unreachable", retryable=True) from None
         except (httpx.HTTPError, TimeoutError):
             raise ProviderError(
                 "submit_ambiguous" if submit else "bridge_unavailable", retryable=not submit

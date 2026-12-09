@@ -26,6 +26,8 @@ def upgrade() -> None:
         sa.Column("status", sa.Text(), nullable=False),
         sa.Column("idempotency_key", sa.Text(), nullable=False, unique=True),
         sa.Column("muse_job_ids", JSONB(), nullable=False),
+        sa.Column("muse_results", JSONB(), nullable=False),
+        sa.Column("poll_deadline_at", sa.DateTime(timezone=True)),
         sa.Column("outputs", JSONB(), nullable=False),
         sa.Column("error", JSONB()),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
