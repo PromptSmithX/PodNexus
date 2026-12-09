@@ -35,9 +35,12 @@ def templates_for(session: Session, revision: BlankRevision) -> list[PrintTempla
     ]
 
 
-def blank_item(session: Session, blank: SupplierBlank) -> BlankItem:
+def blank_item(
+    session: Session, blank: SupplierBlank, *, pinned: BlankRevision | None = None
+) -> BlankItem:
+    """Blank summary; `pinned` describes a historical revision (e.g. the one an idea used)."""
     owner = supplier(session, blank.supplier_id)
-    revision = (
+    revision = pinned or (
         session.get(BlankRevision, blank.current_revision_id) if blank.current_revision_id else None
     )
     templates = templates_for(session, revision) if revision else []

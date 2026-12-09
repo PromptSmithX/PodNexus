@@ -28,7 +28,6 @@ from app.models import (
     SupplierMatch,
 )
 from app.schemas.ai import (
-    BlankItem,
     IdeaBlankSummary,
     IdeaConceptVisual,
     IdeaDetail,
@@ -42,7 +41,7 @@ from app.schemas.ai import (
 from app.schemas.api import Page
 from app.schemas.creative import ProductIdeaSpecV1, ValidationReportV1
 from app.schemas.enums import IdeaReviewStatus, VisualRole
-from app.schemas.suppliers import BlankRevisionV1
+from app.suppliers.queries import blank_item
 
 
 def require_idea(session: Session, identity: UUID) -> ProductIdea:
@@ -139,16 +138,7 @@ def detail(session: Session, identity: UUID) -> IdeaDetail:
     blank_identity = session.get(SupplierBlank, blank_revision.blank_id) if blank_revision else None
     blank = None
     if blank_identity and blank_revision:
-        blank = BlankItem(
-            id=blank_identity.id,
-            supplier_id=blank_identity.supplier_id,
-            sku=blank_identity.sku,
-            variant_key=blank_identity.variant_key,
-            current_revision_id=blank_revision.id,
-            spec=BlankRevisionV1.model_validate(blank_revision.spec),
-            data_origin=blank_revision.data_origin,
-            created_at=blank_identity.created_at,
-        )
+        blank = blank_item(session, blank_identity, pinned=blank_revision)
     refs = []
     if current:
         for ref, manifest, product in session.execute(
