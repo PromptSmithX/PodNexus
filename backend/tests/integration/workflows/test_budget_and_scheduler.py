@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 
 from app.ai.base import AIProviderError
 from app.ai.budget import (
+    _advisory_lock_key,
     compute_gemini_cost,
     day_scope_key,
     mark_reservation_uncertain,
@@ -41,6 +42,7 @@ def test_budget_caps_release_reconcile_and_uncertain(pg_sessions, tmp_path: Path
     settings = _budget_settings(tmp_path, daily="0.70", run_cap="0.50")
     now = datetime(2026, 12, 10, 10, 0, tzinfo=UTC)
     assert day_scope_key(settings, now) == "day:2026-12-10"
+    assert _advisory_lock_key("day:2026-12-10") != _advisory_lock_key("day:2026-12-11")
 
     with pg_sessions() as session, session.begin():
         r1 = reserve_budget(

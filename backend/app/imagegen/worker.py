@@ -12,7 +12,14 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.core.settings import Settings
-from app.imagegen.provider import Provider, ProviderError, get_provider, map_error, validate_image
+from app.imagegen.provider import (
+    MockProvider,
+    Provider,
+    ProviderError,
+    get_provider,
+    map_error,
+    validate_image,
+)
 from app.models import ImageGeneration, utcnow
 from app.storage import ObjectStore, content_key
 
@@ -93,7 +100,13 @@ async def process_next(
     submission_started = False
     phase = "submit"
     try:
-        bridge = provider or get_provider(settings)
+        bridge = (
+            provider
+            if provider is not None
+            else MockProvider()
+            if item.provider == "mock"
+            else get_provider(settings)
+        )
         if not item.muse_job_ids:
             body: dict[str, object] = {
                 "kind": "image",

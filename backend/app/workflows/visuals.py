@@ -20,7 +20,7 @@ from app.models import (
     WorkflowRun,
 )
 from app.schemas.creative import ProductIdeaSpecV1
-from app.schemas.enums import DataOrigin, ProviderProfile, VisualRole
+from app.schemas.enums import DataOrigin, ProviderProfile, VisualRole, WorkflowMode
 from app.schemas.extraction import Contract
 from app.storage import LocalObjectStore, ObjectStore
 
@@ -73,22 +73,6 @@ def build_visual_prompt(
         f"Keep physical blank shape and hole intact; no extra product features; "
         f"display {sample_label} only."
     )[:4000]
-
-
-def _authorized_blank_reference(
-    session: Session,
-    spec: ProductIdeaSpecV1,
-    blank: BlankRevision | None,
-) -> tuple[str | None, str | None]:
-    """Return an authorized supplier template/blank image key+mime if stored, never competitor."""
-    del session, spec
-    if blank is not None and isinstance(blank.spec, dict):
-        print_data = blank.spec.get("print")
-        if isinstance(print_data, dict):
-            for region in print_data.get("regions") or []:
-                if isinstance(region, dict) and isinstance(region.get("safe_mask_ref"), str):
-                    return region["safe_mask_ref"], "image/png"
-    return None, None
 
 
 def _concept_artwork_output_reference(
@@ -185,15 +169,15 @@ class VisualServiceImpl:
                 or 0
             )
 
-        provider_name = (
-            "mock"
-            if (
-                (run is not None and run.provider_profile == ProviderProfile.MOCK)
-                or self.settings.ai_image_provider == "mock"
-                or self.settings.muse_provider == "mock"
-            )
-            else "muse"
-        )
+        if data_origin == DataOrigin.FIXTURE or (
+            run is not None
+            and (run.mode == WorkflowMode.FIXTURE or run.provider_profile == ProviderProfile.MOCK)
+        ):
+            provider_name = "mock"
+        elif self.settings.ai_image_provider == "muse":
+            provider_name = "muse"
+        else:
+            provider_name = "mock"
 
         generation_ids: list[UUID] = []
         for role in roles:
@@ -217,13 +201,9 @@ class VisualServiceImpl:
                 reference_key, reference_mime = _concept_artwork_output_reference(
                     session, idea_revision_id
                 )
-                if reference_key is None:
-                    reference_key, reference_mime = _authorized_blank_reference(
-                        session, spec, blank
-                    )
-                # Ensure the key actually exists in ObjectStore before referencing it.
-                if reference_key is not None and not self.store.exists(reference_key):
-                    reference_key, reference_mime = None, None
+                if reference_key is None or not self.store.exists(reference_key):
+                    # Mockup requires a succeeded concept-artwork output; never fall back to masks.
+                    continue
 
             mode = "reference" if reference_key else "text"
             request_hash = _sha256_hex(

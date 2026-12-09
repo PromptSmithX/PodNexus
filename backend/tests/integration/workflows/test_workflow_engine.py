@@ -9,13 +9,19 @@ import pytest
 from sqlalchemy import func, select
 
 from app.ai.base import AIProviderError
+from app.core.settings import Settings
+from app.imagegen import worker as imagegen_worker
 from app.jobs.queue import enqueue as enqueue_crawl_job
 from app.jobs.worker import Worker
 from app.models import (
+    BlankRevision,
+    ConceptFamily,
     CrawlJob,
     CrawlRun,
+    IdeaRevision,
     IdeaVisual,
     ImageGeneration,
+    ProductIdea,
     WorkflowRun,
     WorkflowStageJob,
     utcnow,
@@ -23,6 +29,7 @@ from app.models import (
 from app.schemas.api import DiscoverCollectionPayload
 from app.schemas.enums import (
     DataOrigin,
+    IdeaPipelineStatus,
     JobState,
     JobType,
     ProviderProfile,
@@ -50,6 +57,7 @@ from .conftest import (
     FakeIntelligenceService,
     FakeRegistry,
     FakeSupplierMatchingService,
+    load_sample_idea_spec,
     make_settings,
     make_store,
     seed_fixture_world,
@@ -380,3 +388,220 @@ async def test_worker_round_robin_crawl_and_workflow(pg_sessions, tmp_path: Path
         finished_crawl = session.get(CrawlJob, crawl_job_id)
         assert finished_crawl is not None
         assert finished_crawl.state != JobState.QUEUED
+
+
+async def test_image_worker_mock_row_never_calls_host_provider(pg_sessions, tmp_path: Path, monkeypatch):
+    settings = Settings(
+        object_storage_path=tmp_path / "objects",
+        muse_provider="host",
+        ai_image_provider="muse",
+    )
+    store = make_store(settings)
+
+    def fail_get_provider(*_args, **_kwargs):
+        raise AssertionError("get_provider must not be called for provider='mock' rows")
+
+    monkeypatch.setattr(imagegen_worker, "get_provider", fail_get_provider)
+
+    gen_id = uuid4()
+    with pg_sessions() as session, session.begin():
+        session.add(
+            ImageGeneration(
+                id=gen_id,
+                provider="mock",
+                model=None,
+                request_hash="a" * 64,
+                data_origin=DataOrigin.FIXTURE,
+                prompt="[concept_only] mock prompt",
+                mode="text",
+                repeat=1,
+                status="queued",
+                idempotency_key=str(gen_id),
+            )
+        )
+
+    for _ in range(5):
+        if not await imagegen_worker.process_next(
+            pg_sessions, settings, store, "owner-1", poll_interval=0.0
+        ):
+            break
+
+    with pg_sessions() as session:
+        gen = session.get(ImageGeneration, gen_id)
+        assert gen is not None
+        assert gen.status == "succeeded"
+        assert len(gen.outputs) == 1
+        assert store.exists(gen.outputs[0]["key"])
+
+
+def test_visual_service_provider_selection_and_mockup_requires_artwork(pg_sessions, tmp_path: Path):
+    store = make_store(make_settings(tmp_path))
+    mask_key = "masks/safe-mask.png"
+    store.put(mask_key, b"fake-mask-bytes")
+
+    with pg_sessions() as session, session.begin():
+        world = seed_fixture_world(session, num_manifests=1)
+        blank_rev = session.get(BlankRevision, world["blank_revision_id"])
+        assert blank_rev is not None
+        blank_rev.spec = {
+            "shape": "circle",
+            "print": {"regions": [{"key": "front", "safe_mask_ref": mask_key}]},
+        }
+        fp = "f" * 64
+        fam = ConceptFamily(
+            product_type="ornament",
+            fingerprint=fp,
+            label="SYNTHETIC Family",
+            data_origin=DataOrigin.FIXTURE,
+        )
+        session.add(fam)
+        session.flush()
+        fix_run = create_run(
+            session,
+            _run_body(world["source_id"], world["supplier_id"]),
+            actor="tester",
+            settings=make_settings(tmp_path),
+        )
+        idea = ProductIdea(
+            concept_family_id=fam.id,
+            fingerprint=fp,
+            pipeline_status=IdeaPipelineStatus.DRAFT,
+            workflow_run_id=fix_run.id,
+            data_origin=DataOrigin.FIXTURE,
+        )
+        session.add(idea)
+        session.flush()
+        rev = IdeaRevision(
+            idea_id=idea.id,
+            revision=1,
+            spec=load_sample_idea_spec(blank_rev.id).model_dump(mode="json"),
+            spec_hash=fp,
+            blank_revision_id=blank_rev.id,
+            validation_status="passed",
+            validation={"checks": []},
+            provider="mock",
+            model=None,
+            prompt_version="creative.v1",
+            created_by="tester",
+        )
+        session.add(rev)
+        session.flush()
+
+        # Even with ai_image_provider='muse' and muse_provider='host', fixture run MUST use 'mock'.
+        host_settings = Settings(
+            object_storage_path=tmp_path / "objects",
+            ai_image_provider="muse",
+            muse_provider="host",
+        )
+        vis_svc = VisualServiceImpl(settings=host_settings, store=store)
+
+        # Product mockup without succeeded concept_artwork must NOT fall back to mask.
+        mockup_ids = vis_svc.request_visuals(
+            session, rev.id, roles=[VisualRole.PRODUCT_MOCKUP], run_id=fix_run.id
+        )
+        assert mockup_ids == []
+
+        art_ids = vis_svc.request_visuals(
+            session, rev.id, roles=[VisualRole.CONCEPT_ARTWORK], run_id=fix_run.id
+        )
+        assert len(art_ids) == 1
+        art_gen = session.get(ImageGeneration, art_ids[0])
+        assert art_gen is not None
+        assert art_gen.provider == "mock"
+
+        # Configured live run uses 'muse' ONLY when ai_image_provider=='muse'.
+        live_run = WorkflowRun(
+            mode=WorkflowMode.LIVE,
+            provider_profile=ProviderProfile.CONFIGURED,
+            status=WorkflowStatus.RUNNING,
+            data_origin=DataOrigin.AUTHORIZED_LIVE,
+            params=_run_body(world["source_id"], world["supplier_id"]).model_dump(mode="json"),
+            counters={},
+            budget_usd=Decimal("1.00"),
+            requested_by="tester",
+        )
+        session.add(live_run)
+        session.flush()
+        live_fp = "e" * 64
+        live_fam = ConceptFamily(
+            product_type="ornament",
+            fingerprint=live_fp,
+            label="Live Family",
+            data_origin=DataOrigin.AUTHORIZED_LIVE,
+        )
+        session.add(live_fam)
+        session.flush()
+        live_idea = ProductIdea(
+            concept_family_id=live_fam.id,
+            fingerprint=live_fp,
+            pipeline_status=IdeaPipelineStatus.DRAFT,
+            workflow_run_id=live_run.id,
+            data_origin=DataOrigin.AUTHORIZED_LIVE,
+        )
+        session.add(live_idea)
+        session.flush()
+        live_rev = IdeaRevision(
+            idea_id=live_idea.id,
+            revision=1,
+            spec=load_sample_idea_spec(blank_rev.id).model_dump(mode="json"),
+            spec_hash=live_fp,
+            blank_revision_id=None,
+            validation_status="passed",
+            validation={"checks": []},
+            provider="gemini",
+            model="gemini-2.5-pro",
+            prompt_version="creative.v1",
+            created_by="tester",
+        )
+        session.add(live_rev)
+        session.flush()
+
+        muse_ids = vis_svc.request_visuals(
+            session, live_rev.id, roles=[VisualRole.CONCEPT_ARTWORK], run_id=live_run.id
+        )
+        assert len(muse_ids) == 1
+        assert session.get(ImageGeneration, muse_ids[0]).provider == "muse"
+
+
+async def test_workflow_tick_skips_live_when_disabled(pg_sessions, tmp_path: Path):
+    disabled_settings = Settings(
+        object_storage_path=tmp_path / "objects",
+        ai_workflow_enabled=False,
+        muse_provider="mock",
+        ai_image_provider="mock",
+    )
+    store = make_store(disabled_settings)
+    with pg_sessions() as session, session.begin():
+        world = seed_fixture_world(session, num_manifests=1)
+        live_run = WorkflowRun(
+            mode=WorkflowMode.LIVE,
+            provider_profile=ProviderProfile.CONFIGURED,
+            status=WorkflowStatus.QUEUED,
+            data_origin=DataOrigin.AUTHORIZED_LIVE,
+            params=_run_body(world["source_id"], world["supplier_id"]).model_dump(mode="json"),
+            counters={},
+            budget_usd=Decimal("1.00"),
+            requested_by="tester",
+        )
+        session.add(live_run)
+        session.flush()
+        job = enqueue_stage_job(
+            session,
+            live_run,
+            StageName.SELECT_CANDIDATES,
+            entity_type="run",
+            entity_id=live_run.id,
+        )
+        job_id = job.id
+
+    processed = await process_next_workflow_job(
+        pg_sessions, disabled_settings, store, "worker-1"
+    )
+    assert processed is False
+    worker = Worker(pg_sessions, settings=disabled_settings, store=store)
+    assert await worker.drain() == 0
+
+    with pg_sessions() as session:
+        refreshed = session.get(WorkflowStageJob, job_id)
+        assert refreshed is not None
+        assert refreshed.state == StageState.QUEUED

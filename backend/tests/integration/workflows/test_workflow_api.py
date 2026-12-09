@@ -72,6 +72,7 @@ def test_development_runs_validation_and_lifecycle(db_session, tmp_path: Path, m
             headers=admin_hdr,
         )
         assert bad_fix.status_code == 422
+        assert bad_fix.json()["code"] == "fixture_configured_forbidden"
 
         # Live without AI_WORKFLOW_ENABLED rejected (403)
         bad_live = client.post(
@@ -80,6 +81,7 @@ def test_development_runs_validation_and_lifecycle(db_session, tmp_path: Path, m
             headers=admin_hdr,
         )
         assert bad_live.status_code == 403
+        assert bad_live.json()["code"] == "workflow_disabled"
 
         # Create 202 + Idempotency-Key
         r1 = client.post(
@@ -102,10 +104,12 @@ def test_development_runs_validation_and_lifecycle(db_session, tmp_path: Path, m
         listed = client.get("/api/v1/development-runs", headers=read_hdr)
         assert listed.status_code == 200
         assert len(listed.json()["items"]) == 1
+        assert "AIza-SECRET" not in listed.text
 
         detail = client.get(f"/api/v1/development-runs/{run_id}", headers=read_hdr)
         assert detail.status_code == 200
         assert detail.json()["id"] == run_id
+        assert "AIza-SECRET" not in detail.text
 
         events = client.get(f"/api/v1/development-runs/{run_id}/events", headers=read_hdr)
         assert events.status_code == 200
@@ -173,6 +177,7 @@ def test_ai_status_no_secrets_and_usage_pagination(db_session, tmp_path: Path, m
 
         p1 = client.get("/api/v1/ai/usage?limit=2", headers=read_hdr)
         assert p1.status_code == 200
+        assert "AIza-TOP-SECRET-KEY" not in p1.text
         b1 = p1.json()
         assert len(b1["items"]) == 2
         assert b1["has_more"] is True

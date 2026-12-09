@@ -1,5 +1,6 @@
 """Atomic AI budget reservation, release, and reconciliation."""
 
+import hashlib
 from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID
@@ -64,8 +65,10 @@ def _reserved_total(rows: list[AIBudgetReservation]) -> Decimal:
 
 
 def _advisory_lock_key(scope_key: str) -> int:
-    # Deterministic signed 64-bit integer from scope_key for pg_advisory_xact_lock.
-    return int.from_bytes(scope_key.encode("utf-8")[:8].ljust(8, b"\0"), "big", signed=True)
+    # Deterministic signed 64-bit integer from sha256(scope_key) for pg_advisory_xact_lock.
+    return int.from_bytes(
+        hashlib.sha256(scope_key.encode("utf-8")).digest()[:8], "big", signed=True
+    )
 
 
 def reserve_budget(
