@@ -445,10 +445,22 @@ async def extract_dynamic_personalization(
 
     discovered_fields: dict[str, _ObservedControl] = {c.key: c for c in initial_collapsed}
     initial_keys = set(discovered_fields.keys())
-    visible_when_map: dict[str, dict[str, str]] = {}
     observed_in_path_map: dict[str, str] = {k: "initial" for k in initial_keys}
     observed_paths: list[str] = ["initial"]
     unexplored_paths: list[str] = []
+
+    sibling_snapshots: dict[tuple[tuple[tuple[str, str], ...], str], dict[str, set[str]]] = {}
+    control_option_order: dict[str, list[str]] = {}
+    for ctrl in initial_collapsed:
+        b_key = ctrl.branch_control or ctrl.key
+        if b_key in ALLOWLISTED_BRANCH_CONTROLS and ctrl.options:
+            control_option_order.setdefault(
+                ctrl.key, [str(opt["value_raw"]) for opt in ctrl.options]
+            )
+            if ctrl.default_value is not None:
+                sibling_snapshots.setdefault(((), ctrl.key), {})[
+                    str(ctrl.default_value)
+                ] = set(initial_keys)
 
     seen_signatures: set[tuple[tuple[str, str, tuple[str, ...]], ...]] = {
         _signature(initial_collapsed)
@@ -529,12 +541,17 @@ async def extract_dynamic_personalization(
         is_new_sig = sig not in seen_signatures
         seen_signatures.add(sig)
 
+        branch_key_set = {c.key for c in branch_collapsed}
+        parent_prefix = tuple(path[:-1])
+        branch_ctrl_key, branch_val = path[-1]
+        sibling_snapshots.setdefault((parent_prefix, branch_ctrl_key), {})[
+            branch_val
+        ] = branch_key_set
+
         for ctrl in branch_collapsed:
             if ctrl.key not in discovered_fields:
                 discovered_fields[ctrl.key] = ctrl
                 observed_in_path_map[ctrl.key] = path_str
-            if ctrl.key not in initial_keys and ctrl.key not in visible_when_map:
-                visible_when_map[ctrl.key] = dict(path)
 
             # Enqueue newly revealed allowlisted branch controls only.
             b_key = ctrl.branch_control or ctrl.key
@@ -545,12 +562,37 @@ async def extract_dynamic_personalization(
                 and ctrl.options
                 and all(step_k != ctrl.key for step_k, _ in path)
             ):
+                control_option_order.setdefault(
+                    ctrl.key, [str(opt["value_raw"]) for opt in ctrl.options]
+                )
+                if ctrl.default_value is not None:
+                    sibling_snapshots.setdefault((tuple(path), ctrl.key), {})[
+                        str(ctrl.default_value)
+                    ] = branch_key_set
                 for val in _branch_options(ctrl):
                     if ctrl.default_value is not None and str(ctrl.default_value) == val:
                         continue
                     next_path = [*path, (ctrl.key, val)]
                     if tuple(next_path) not in explored_path_keys:
                         pending_paths.append(next_path)
+
+    # Derive visible_when by comparing field sets across explored sibling branches of each control.
+    visible_when_map: dict[str, dict[str, list[str]]] = {}
+    for (p_prefix, ctrl_key), by_val in sibling_snapshots.items():
+        if len(by_val) < 2:
+            continue
+        ordered_vals = [
+            v for v in control_option_order.get(ctrl_key, []) if v in by_val
+        ] or list(by_val.keys())
+        union_keys = set().union(*by_val.values())
+        for fkey in union_keys:
+            present_in = [v for v in ordered_vals if fkey in by_val[v]]
+            if 0 < len(present_in) < len(ordered_vals):
+                conds = visible_when_map.setdefault(fkey, {})
+                for pk, pv in p_prefix:
+                    if pk not in conds:
+                        conds[pk] = [pv]
+                conds[ctrl_key] = present_in
 
     evidence_items: list[EvidenceItem] = [root_ev]
     schema_evidence_ids: list[UUID] = [root_ev.id]

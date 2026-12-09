@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from app.core.settings import Settings
 from app.crawlers.base.context import ExtractionContext
 from app.crawlers.base.fixture import FixtureFetcher
-from app.crawlers.browser import PlaywrightBrowserRunner
+from app.crawlers.sources.pawfecthouse import build_adapter
 from app.crawlers.sources.pawfecthouse.adapter import Adapter
 from app.jobs.handlers import extract, persist
 from app.models import (
@@ -33,7 +33,6 @@ CAPTURED = datetime(2026, 2, 1, 12, 0, 0, tzinfo=UTC)
 
 def _make_adapter(fixture_set: str, source_id, run_id) -> Adapter:
     fetcher = FixtureFetcher(fixture_set, clock=lambda: CAPTURED)
-    runner = PlaywrightBrowserRunner(fixture_fetcher=fetcher)
     context = ExtractionContext(
         source_id=source_id,
         crawl_run_id=run_id,
@@ -41,7 +40,7 @@ def _make_adapter(fixture_set: str, source_id, run_id) -> Adapter:
         parser_version="0.2.0",
         selector_version="0.1.0",
     )
-    return Adapter(fetcher, context, browser_runner=runner)
+    return build_adapter(fetcher, context)
 
 
 @pytest.mark.database

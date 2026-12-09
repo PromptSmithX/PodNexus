@@ -40,4 +40,76 @@ uv run playwright install chromium
    - Extracts native and custom controls, labels, required flags, defaults/selected, `maxlength`, option lists (`value_raw`, `label_raw`, `position`, `selected`), `parent_group`, `index`, `repeat_by`, and observed `visible_when`.
    - Explores only allowlisted branch controls (`people_count` min & max, `member_type`, `gender`, `quote_mode`) using `session.fresh_page()` per branch within `DeepCrawlBudget` (`max_depth=3`, `max_interactions=15`, `max_branches=10`, `timeout_seconds=60`).
    - Collapses repeated `#N` fields and uses field-signature fingerprinting to avoid enumerating combinations.
+   - Derives `visible_when` by comparing field sets across explored sibling branches of each control (`{control_key: [observed_values]}`); fields present in all explored branches remain `null`.
    - Emits `EvidenceItem` (`method="rendered_dom"`, `field_path="personalization.fields[<key>]"`) for every field and optional screenshot storage via `ObjectStore`.
+
+## Production Wiring (for W2A Registration)
+
+`app/crawlers/sources/pawfecthouse/__init__.py` exports `build_adapter(fetcher, context) -> Adapter`, matching the `AdapterFactory` signature (`Callable[[Fetcher, ExtractionContext], SourceAdapter]`).
+
+W2A should register `build_adapter` in the pipeline registry bootstrap instead of `Adapter`:
+
+```python
+from app.crawlers.pipeline.registry import register
+from app.crawlers.sources.pawfecthouse import build_adapter
+
+register("pawfecthouse.com", build_adapter)
+```
+
+How `build_adapter` configures the runner:
+- `Worker.execute` wraps the underlying fetcher in `GuardedFetcher(inner, before)`. `build_adapter` unwraps `getattr(fetcher, "inner", fetcher)` and forwards `getattr(fetcher, "before", None)` as `before_request`.
+- If `inner` is a `FixtureFetcher`, it attaches `PlaywrightBrowserRunner(fixture_fetcher=inner, before_request=before)`.
+- If `inner` is an `HttpFetcher`, it attaches `PlaywrightBrowserRunner(settings=inner.settings, policy_provider=inner.policy_provider, guard=inner.guard, transport=inner.transport, before_request=before)`. It does **not** invoke `policy_provider()` during adapter construction so rate-limit budget is only consumed during actual fetches.
+- Screenshots remain off by default (`allow_screenshots=False`, `capture_screenshot=False`); in live mode `PlaywrightBrowserRunner` also requires `policy.permission_scope.screenshots=True` via `AccessGate(..., resource="screenshot")`.
+
+## Demo Personalization Run Against `pawfecthouse_dynamic`
+
+`tests/fixtures/pawfecthouse_dynamic/manifest.json` only maps dynamic product URLs (`/products/best-friends-ceramic-ornament`, `/products/family-with-pets-2026`, `/products/loading-stuck`, `/products/no-personalization`); collection pages live in `tests/fixtures/pawfecthouse/`.
+
+**Current `create_run` behavior (`app/jobs/service.py`)**:
+- `create_run` requires `collection_ids` or `source.config["seed_collection_urls"]` and always seeds `JobType.DISCOVER_COLLECTION` jobs (it does not yet query existing `MarketProduct` rows to seed `JobType.EXTRACT_PERSONALIZATION` directly).
+- `app/jobs/handlers.py` already supports `levels=["personalization"]` once `EXTRACT_PERSONALIZATION` jobs exist (or via `DiscoveryPage` when `"detail"` is omitted from `run.levels`), and persists `PersonalizationResult.evidence` + `PersonalizationConfig` versions.
+
+**Running a personalization-only demo run against already-known products**:
+1. Ensure the source (`pawfecthouse.com`) and target `MarketProduct` rows exist (e.g., created by an initial `pawfecthouse` `["discovery", "detail"]` fixture run).
+2. Create a `CrawlRun` with `mode="fixture"`, `fixture_set="pawfecthouse_dynamic"`, `levels=["personalization"]`, `data_origin=DataOrigin.FIXTURE`, and enqueue `JobType.EXTRACT_PERSONALIZATION` per product URL:
+
+```python
+from app.jobs.queue import enqueue
+from app.jobs.runs import refresh_run
+from app.jobs.worker import Worker
+from app.models import CrawlRun
+from app.schemas.api import ExtractPersonalizationPayload
+from app.schemas.enums import DataOrigin, JobType, RunState
+from app.schemas.extraction import DeepCrawlBudget
+
+run = CrawlRun(
+    source_id=source.id,
+    mode="fixture",
+    fixture_set="pawfecthouse_dynamic",
+    levels=["personalization"],
+    data_origin=DataOrigin.FIXTURE,
+    limits={},
+    status=RunState.QUEUED,
+)
+session.add(run)
+session.flush()
+
+for product in products:
+    enqueue(
+        session,
+        run,
+        JobType.EXTRACT_PERSONALIZATION,
+        product.source_url,
+        ExtractPersonalizationPayload(
+            product_url=product.source_url,
+            product_id=product.id,
+            budget=DeepCrawlBudget(),
+        ),
+    )
+refresh_run(session, run)
+# Then drain with Worker(sessions).drain(run_id=run.id)
+```
+
+If W2A/W1B exposes personalization-only runs through `POST /api/v1/crawl-runs`, `create_run` should check `body.levels == [CrawlLevel.PERSONALIZATION]` and enqueue `JobType.EXTRACT_PERSONALIZATION` for matching `MarketProduct` rows (filtered by `body.collection_ids` when supplied) instead of requiring a collection fixture in `pawfecthouse_dynamic`.
+

@@ -82,6 +82,10 @@ async def test_best_friends_matches_handoff_schema_and_evidence():
     assert fields["person.name"].repeat_by == "people_count"
     assert fields["person.name"].required is True
 
+    # All fields are present across all explored people_count branches; visible_when stays None.
+    for f in result.fields:
+        assert f.visible_when is None
+
     # people_count only explored min & max (2 and 6), not 3/4/5.
     assert "people_count=2" in result.observed_paths
     assert "people_count=6" in result.observed_paths
@@ -105,17 +109,34 @@ async def test_family_with_pets_branches_hidden_fields_and_file_input():
     assert result.coverage == Coverage.COMPLETE_FOR_OBSERVED_SCOPE
     fields = {f.key: f for f in result.fields}
 
-    # Branch-revealed fields have observed visible_when conditions.
+    # Branch-revealed and branch-hidden fields have observed visible_when list conditions.
+    assert "gender" in fields
+    assert fields["gender"].visible_when == {"member_type": ["Human"]}
+
+    assert "beard_style" in fields
+    assert fields["beard_style"].visible_when == {"member_type": ["Human"], "gender": ["Man"]}
+
     assert "pet_breed" in fields
-    assert fields["pet_breed"].visible_when == {"member_type": "Pet"}
+    assert fields["pet_breed"].visible_when == {"member_type": ["Pet"]}
 
     assert "hairstyle" in fields
-    assert fields["hairstyle"].visible_when == {"gender": "Woman"}
+    assert fields["hairstyle"].visible_when == {"gender": ["Woman"]}
 
     # Hidden-until-selected field revealed when quote_mode=custom.
     assert "custom_quote_text" in fields
     assert fields["custom_quote_text"].max_length == 40
-    assert fields["custom_quote_text"].visible_when == {"quote_mode": "custom"}
+    assert fields["custom_quote_text"].visible_when == {"quote_mode": ["custom"]}
+
+    # Fields present in all explored branches stay visible_when=None.
+    for shared_key in (
+        "people_count",
+        "member_type",
+        "quote_mode",
+        "member.skin_color",
+        "member.name",
+        "reference_photo",
+    ):
+        assert fields[shared_key].visible_when is None
 
     # File input recorded but never used.
     assert "reference_photo" in fields
@@ -176,3 +197,72 @@ async def test_screenshot_stored_in_object_store_when_allowed_and_requested(tmp_
     key = shot_ev[0].raw_excerpt.removeprefix("screenshot:")
     assert store.exists(key)
     assert store.get(key).startswith(b"\x89PNG")
+
+
+@pytest.mark.playwright
+async def test_build_adapter_fixture_and_guarded_wrapper():
+    from app.crawlers.base.errors import PolicyBlocked
+    from app.crawlers.sources.pawfecthouse import build_adapter
+    from app.jobs.worker import GuardedFetcher
+
+    fetcher = FixtureFetcher("pawfecthouse_dynamic", clock=lambda: CAPTURED)
+    adapter = build_adapter(fetcher, _context())
+    assert isinstance(adapter.browser_runner, PlaywrightBrowserRunner)
+    assert adapter.allow_screenshots is False
+
+    result = await adapter.extract_personalization(
+        "https://pawfecthouse.com/products/best-friends-ceramic-ornament",
+        DeepCrawlBudget(max_depth=2, max_interactions=5, max_branches=5, timeout_seconds=15),
+    )
+    assert result.coverage == Coverage.COMPLETE_FOR_OBSERVED_SCOPE
+
+    def stopped() -> None:
+        raise PolicyBlocked("run stopped")
+
+    guarded = GuardedFetcher(fetcher, stopped)
+    guarded_adapter = build_adapter(guarded, _context())
+    with pytest.raises(PolicyBlocked, match="run stopped"):
+        await guarded_adapter.extract_personalization(
+            "https://pawfecthouse.com/products/best-friends-ceramic-ornament",
+            DeepCrawlBudget(),
+        )
+
+
+async def test_build_adapter_live_inherits_policy_without_eager_call(monkeypatch):
+    from app.core.settings import Settings
+    from app.crawlers.base.access import SourcePolicy
+    from app.crawlers.base.errors import AccessDenied
+    from app.crawlers.base.fetcher import HttpFetcher
+    from app.crawlers.sources.pawfecthouse import build_adapter
+    from app.schemas.enums import AccessStatus
+
+    def fail_launch(*args, **kwargs):
+        raise AssertionError("Browser must not be launched for pending source")
+
+    monkeypatch.setattr("app.crawlers.browser.runner.async_playwright", fail_launch)
+
+    calls = 0
+
+    def policy_provider() -> SourcePolicy:
+        nonlocal calls
+        calls += 1
+        return SourcePolicy(access_status=AccessStatus.PENDING)
+
+    http = HttpFetcher(Settings(crawl_live_enabled=True), policy_provider)
+    live_ctx = ExtractionContext(
+        source_id=UUID(int=10),
+        crawl_run_id=UUID(int=20),
+        data_origin=DataOrigin.AUTHORIZED_LIVE,
+        parser_version="0.2.0",
+        selector_version="0.1.0",
+    )
+    adapter = build_adapter(http, live_ctx)
+    assert calls == 0
+    assert isinstance(adapter.browser_runner, PlaywrightBrowserRunner)
+    assert adapter.allow_screenshots is False
+    with pytest.raises(AccessDenied, match="not approved"):
+        await adapter.extract_personalization(
+            "https://pawfecthouse.com/products/best-friends-ceramic-ornament",
+            DeepCrawlBudget(),
+        )
+    assert calls == 1

@@ -96,6 +96,7 @@ class PlaywrightBrowserRunner:
         guard: UrlGuard | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
         context_config: BrowserContextConfig | None = None,
+        before_request: Callable[[], None] | None = None,
     ) -> None:
         self.fixture_fetcher = fixture_fetcher
         self.settings = settings
@@ -103,6 +104,7 @@ class PlaywrightBrowserRunner:
         self.guard = guard or UrlGuard()
         self.transport = transport
         self.context_config = context_config or BrowserContextConfig()
+        self.before_request = before_request
 
     async def run(
         self,
@@ -114,6 +116,8 @@ class PlaywrightBrowserRunner:
     ) -> T:
         if is_blocked_path(url):
             raise PolicyBlocked("blocked path is not permitted in browser runner")
+        if self.before_request is not None:
+            self.before_request()
 
         live_fetcher: HttpFetcher | None = None
         if self.fixture_fetcher is None:
@@ -152,6 +156,15 @@ class PlaywrightBrowserRunner:
                 blocked_requests.append(BlockedRequest(method, req_url, "path_blocked"))
                 await route.abort("blockedbyclient")
                 return
+
+            if self.before_request is not None:
+                try:
+                    self.before_request()
+                except CrawlError as exc:
+                    policy_failure = exc
+                    blocked_requests.append(BlockedRequest(method, req_url, exc.code))
+                    await route.abort("blockedbyclient")
+                    return
 
             resource_kind: ResourceKind = "image" if request.resource_type == "image" else "page"
 
