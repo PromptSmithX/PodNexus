@@ -1,0 +1,11 @@
+{
+  "data_origin": "fixture",
+  "description": "Synthetic local-only pipeline contracts, no storefront data",
+  "urls": {
+    "https://fake.example/collection": {"file": "collection.json", "content_type": "application/json"},
+    "https://fake.example/page2": {"file": "page2.json", "content_type": "application/json"},
+    "https://fake.example/other": {"file": "other.json", "content_type": "application/json"},
+    "https://fake.example/product/1": {"file": "product1.json", "content_type": "application/json"},
+    "https://fake.example/product/2": {"file": "product2.json", "content_type": "application/json"}
+  }
+}
