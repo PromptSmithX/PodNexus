@@ -86,7 +86,7 @@ class HttpFetcher:
                         "GET",
                         pinned,
                         headers={"Host": host, "Accept": "*/*"},
-                        extensions={"sni_hostname": host.encode("ascii")},
+                        extensions={"sni_hostname": host},
                     ) as response:
                         status = response.status_code
                         if status in {301, 302, 303, 307, 308}:

@@ -173,7 +173,7 @@ async def test_pinned_ip_no_credentials_or_cookies_and_header_subset():
         calls.append(request)
         assert request.url.host == "93.184.216.34"
         assert request.headers["host"] == "source.example"
-        assert request.extensions["sni_hostname"] == b"source.example"
+        assert request.extensions["sni_hostname"] == "source.example"  # anyio TLS needs str
         assert "cookie" not in request.headers and "authorization" not in request.headers
         if len(calls) == 1:
             return httpx.Response(302, headers={"location": "/next", "set-cookie": "secret=yes"})
