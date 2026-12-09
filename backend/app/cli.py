@@ -52,7 +52,7 @@ def seed(session: Session) -> None:
                 "raw_storage": True,
                 "screenshots": False,
             },
-            rate_limit={"requests_per_second": 1.0, "max_requests_per_run": 1000},
+            rate_limit={"requests_per_second": 0.5, "max_requests_per_run": 1000},
             retention_policy=DEFAULT_RETENTION_POLICY,
         )
         .on_conflict_do_nothing(index_elements=[Source.domain])

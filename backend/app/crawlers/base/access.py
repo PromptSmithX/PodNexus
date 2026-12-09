@@ -23,7 +23,7 @@ class SourcePolicy(Contract):
         )
     )
     rate_limit: RateLimit | None = Field(
-        default_factory=lambda: RateLimit(requests_per_second=1.0, max_requests_per_run=1000)
+        default_factory=lambda: RateLimit(requests_per_second=0.5, max_requests_per_run=1000)
     )
     allowed_hosts: list[str] = Field(default_factory=list)
     image_cdn_hosts: list[str] = Field(default_factory=list)
