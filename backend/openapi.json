@@ -3123,6 +3123,167 @@
               ],
               "title": "Cursor"
             }
+          },
+          {
+            "name": "data_origin",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/DataOrigin"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Data Origin"
+            }
+          },
+          {
+            "name": "source_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Id"
+            }
+          },
+          {
+            "name": "market",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Market"
+            }
+          },
+          {
+            "name": "product_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Product Type"
+            }
+          },
+          {
+            "name": "material",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Material"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/OpportunityStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "analysis_status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/AnalysisStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Analysis Status"
+            }
+          },
+          {
+            "name": "has_eligible_match",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Has Eligible Match"
+            }
+          },
+          {
+            "name": "min_coverage",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "maximum": 1,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Coverage"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "score",
+                "created_at"
+              ],
+              "type": "string",
+              "default": "score",
+              "title": "Sort"
+            }
           }
         ],
         "responses": {
@@ -3292,7 +3453,7 @@
           }
         },
         "responses": {
-          "200": {
+          "202": {
             "description": "Successful Response",
             "content": {
               "application/json": {
@@ -3512,7 +3673,7 @@
           }
         },
         "responses": {
-          "200": {
+          "202": {
             "description": "Successful Response",
             "content": {
               "application/json": {
@@ -10072,8 +10233,164 @@
             "format": "date-time",
             "title": "Created At"
           },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "source_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Source Id"
+          },
+          "source_domain": {
+            "type": "string",
+            "title": "Source Domain"
+          },
+          "source_url": {
+            "type": "string",
+            "title": "Source Url"
+          },
+          "hero_image": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImageMeta"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "product_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Type"
+          },
+          "material": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Material"
+          },
+          "shape": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shape"
+          },
+          "latest_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Price"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "review_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Count"
+          },
+          "rating_scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating Scope"
+          },
+          "merchant_claims": {
+            "items": {
+              "$ref": "#/components/schemas/SalesSignal"
+            },
+            "type": "array",
+            "title": "Merchant Claims"
+          },
+          "analysis_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalysisStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "match_summary": {
+            "$ref": "#/components/schemas/OpportunityMatchSummary"
+          },
           "manifest": {
             "$ref": "#/components/schemas/AnalysisInputManifestV1"
+          },
+          "latest_analysis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalysisItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "matches": {
+            "items": {
+              "$ref": "#/components/schemas/MatchItem"
+            },
+            "type": "array",
+            "title": "Matches"
+          },
+          "related_idea_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Related Idea Ids"
           }
         },
         "additionalProperties": false,
@@ -10084,7 +10401,25 @@
           "data_origin",
           "score",
           "created_at",
-          "manifest"
+          "title",
+          "source_id",
+          "source_domain",
+          "source_url",
+          "hero_image",
+          "product_type",
+          "material",
+          "shape",
+          "latest_price",
+          "currency",
+          "review_count",
+          "rating_scope",
+          "merchant_claims",
+          "analysis_status",
+          "match_summary",
+          "manifest",
+          "latest_analysis",
+          "matches",
+          "related_idea_ids"
         ],
         "title": "OpportunityDetail"
       },
@@ -10117,6 +10452,137 @@
             "type": "string",
             "format": "date-time",
             "title": "Created At"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "source_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Source Id"
+          },
+          "source_domain": {
+            "type": "string",
+            "title": "Source Domain"
+          },
+          "source_url": {
+            "type": "string",
+            "title": "Source Url"
+          },
+          "hero_image": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImageMeta"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "product_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Type"
+          },
+          "material": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Material"
+          },
+          "shape": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shape"
+          },
+          "latest_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Price"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "review_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Count"
+          },
+          "rating_scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating Scope"
+          },
+          "merchant_claims": {
+            "items": {
+              "$ref": "#/components/schemas/SalesSignal"
+            },
+            "type": "array",
+            "title": "Merchant Claims"
+          },
+          "analysis_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalysisStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "match_summary": {
+            "$ref": "#/components/schemas/OpportunityMatchSummary"
           }
         },
         "additionalProperties": false,
@@ -10126,9 +10592,55 @@
           "product_id",
           "data_origin",
           "score",
-          "created_at"
+          "created_at",
+          "title",
+          "source_id",
+          "source_domain",
+          "source_url",
+          "hero_image",
+          "product_type",
+          "material",
+          "shape",
+          "latest_price",
+          "currency",
+          "review_count",
+          "rating_scope",
+          "merchant_claims",
+          "analysis_status",
+          "match_summary"
         ],
         "title": "OpportunityListItem"
+      },
+      "OpportunityMatchSummary": {
+        "properties": {
+          "best_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatchStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "eligible_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Eligible Count"
+          },
+          "sourcing_required": {
+            "type": "boolean",
+            "title": "Sourcing Required"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "best_status",
+          "eligible_count",
+          "sourcing_required"
+        ],
+        "title": "OpportunityMatchSummary"
       },
       "OpportunityScoreV1": {
         "properties": {
