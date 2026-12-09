@@ -3,7 +3,7 @@ from uuid import UUID
 
 from pydantic import Field, JsonValue, model_validator
 
-from app.schemas.enums import Availability, MatchStatus, SupplierApproval
+from app.schemas.enums import Availability, MatchStatus, SupplierApproval, TemplateStatus
 from app.schemas.extraction import Contract, DecimalString
 from app.schemas.intelligence import ScoreComponentV1
 
@@ -54,6 +54,18 @@ class BlankPrintV1(Contract):
     regions: list[PrintRegionV1]
 
 
+class PrintTemplateV1(Contract):
+    region_key: str = Field(min_length=1)
+    status: TemplateStatus
+    geometry: PrintRegionGeometryV1 | None
+    source_ref: str | None
+
+
+class SupplierTolerancesV1(Contract):
+    size_mm: DecimalString | None = Field(None, ge=0)
+    notes: str | None = None
+
+
 class BlankRevisionV1(Contract):
     schema_version: Literal["1.0"] = "1.0"
     supplier_id: UUID
@@ -73,6 +85,7 @@ class BlankRevisionV1(Contract):
     availability: Availability
     approval_status: SupplierApproval
     source_evidence_refs: list[str]
+    tolerances: SupplierTolerancesV1 | None = None
 
     @model_validator(mode="after")
     def cost_currency(self) -> "BlankRevisionV1":
@@ -86,6 +99,8 @@ class BlankRevisionV1(Contract):
 
 class CatalogImportRowV1(BlankRevisionV1):
     """JSON uses nested fields; CSV serializes nested objects/arrays as JSON cells."""
+
+    templates: list[PrintTemplateV1] = Field(default_factory=list)
 
 
 class MatchComparisonV1(Contract):

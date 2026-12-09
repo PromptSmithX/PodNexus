@@ -1006,6 +1006,42 @@ export interface components {
      * @enum {string}
      */
     Availability: "available" | "limited" | "unavailable" | "unknown";
+    /** BlankDetail */
+    BlankDetail: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Supplier Id
+       * Format: uuid
+       */
+      supplier_id: string;
+      /** Sku */
+      sku: string;
+      /** Variant Key */
+      variant_key: string;
+      /** Current Revision Id */
+      current_revision_id: string | null;
+      /** Supplier Code */
+      supplier_code: string;
+      /** Revision */
+      revision: number | null;
+      approval_status: components["schemas"]["SupplierApproval"];
+      availability: components["schemas"]["Availability"];
+      /** Template Readiness */
+      template_readiness: components["schemas"]["TemplateReadinessV1"][];
+      spec: components["schemas"]["BlankRevisionV1"] | null;
+      data_origin: components["schemas"]["DataOrigin"];
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Revisions */
+      revisions: components["schemas"]["BlankRevisionItem"][];
+    };
     /** BlankItem */
     BlankItem: {
       /**
@@ -1024,6 +1060,14 @@ export interface components {
       variant_key: string;
       /** Current Revision Id */
       current_revision_id: string | null;
+      /** Supplier Code */
+      supplier_code: string;
+      /** Revision */
+      revision: number | null;
+      approval_status: components["schemas"]["SupplierApproval"];
+      availability: components["schemas"]["Availability"];
+      /** Template Readiness */
+      template_readiness: components["schemas"]["TemplateReadinessV1"][];
       spec: components["schemas"]["BlankRevisionV1"] | null;
       data_origin: components["schemas"]["DataOrigin"];
       /**
@@ -1040,6 +1084,33 @@ export interface components {
       sides: number | null;
       /** Regions */
       regions: components["schemas"]["PrintRegionV1"][];
+    };
+    /** BlankRevisionItem */
+    BlankRevisionItem: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Revision */
+      revision: number;
+      spec: components["schemas"]["BlankRevisionV1"];
+      /** Content Hash */
+      content_hash: string;
+      /** Import Id */
+      import_id: string | null;
+      /**
+       * Effective At
+       * Format: date-time
+       */
+      effective_at: string;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Templates */
+      templates: components["schemas"]["PrintTemplateV1"][];
     };
     /** BlankRevisionV1 */
     BlankRevisionV1: {
@@ -1085,6 +1156,7 @@ export interface components {
       approval_status: components["schemas"]["SupplierApproval"];
       /** Source Evidence Refs */
       source_evidence_refs: string[];
+      tolerances?: components["schemas"]["SupplierTolerancesV1"] | null;
     };
     /** Body_create_generation_api_v1_image_generations_post */
     Body_create_generation_api_v1_image_generations_post: {
@@ -1674,6 +1746,13 @@ export interface components {
       created_at: string;
       /** Finished At */
       finished_at: string | null;
+    };
+    /** GeometryShapeV1 */
+    GeometryShapeV1: {
+      /** Rect */
+      rect?: [number, number, number, number] | null;
+      /** Polygon */
+      polygon?: [number, number][] | null;
     };
     /** HTTPValidationError */
     HTTPValidationError: {
@@ -2969,6 +3048,29 @@ export interface components {
       /** Warnings */
       warnings?: string[];
     };
+    /** PrintRegionGeometryV1 */
+    PrintRegionGeometryV1: {
+      /**
+       * Coordinate System
+       * @enum {string}
+       */
+      coordinate_system: "normalized_0_1" | "mm";
+      /** Canvas W */
+      canvas_w: number;
+      /** Canvas H */
+      canvas_h: number;
+      /** Safe */
+      safe: components["schemas"]["GeometryShapeV1"][];
+      /** Bleed */
+      bleed: components["schemas"]["GeometryShapeV1"][];
+      /** Exclusion */
+      exclusion: components["schemas"]["GeometryShapeV1"][];
+      /**
+       * Side
+       * @enum {string}
+       */
+      side: "front" | "back";
+    };
     /** PrintRegionV1 */
     PrintRegionV1: {
       /** Key */
@@ -2985,6 +3087,15 @@ export interface components {
       exclusion_mask_ref: string | null;
       /** Allowed Formats */
       allowed_formats: string[];
+    };
+    /** PrintTemplateV1 */
+    PrintTemplateV1: {
+      /** Region Key */
+      region_key: string;
+      status: components["schemas"]["TemplateStatus"];
+      geometry: components["schemas"]["PrintRegionGeometryV1"] | null;
+      /** Source Ref */
+      source_ref: string | null;
     };
     /** ProductAnalysisV1 */
     ProductAnalysisV1: {
@@ -3769,6 +3880,24 @@ export interface components {
        */
       updated_at: string;
     };
+    /** SupplierTolerancesV1 */
+    SupplierTolerancesV1: {
+      /** Size Mm */
+      size_mm?: string | null;
+      /** Notes */
+      notes?: string | null;
+    };
+    /** TemplateReadinessV1 */
+    TemplateReadinessV1: {
+      /** Region Key */
+      region_key: string;
+      status: components["schemas"]["TemplateStatus"];
+    };
+    /**
+     * TemplateStatus
+     * @enum {string}
+     */
+    TemplateStatus: "verified" | "unverified" | "template_unknown";
     /** ValidationCheckV1 */
     ValidationCheckV1: {
       /** Code */
@@ -6550,6 +6679,14 @@ export interface operations {
   get_suppliers_id_blanks_api_v1_suppliers__id__blanks_get: {
     parameters: {
       query?: {
+        product_type?: string | null;
+        material?: string | null;
+        shape?: string | null;
+        market?: string | null;
+        approval_status?: components["schemas"]["SupplierApproval"] | null;
+        availability?: components["schemas"]["Availability"] | null;
+        template_status?: components["schemas"]["TemplateStatus"] | null;
+        q?: string | null;
         limit?: number;
         cursor?: string | null;
       };
@@ -6754,7 +6891,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["BlankItem"];
+          "application/json": components["schemas"]["BlankDetail"];
         };
       };
       /** @description Unauthorized */
