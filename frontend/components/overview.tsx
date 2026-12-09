@@ -15,6 +15,7 @@ import {
 import { Button } from "./ui/button";
 import { Counters, RunsTable } from "./runs";
 import { SourcesTable } from "./sources";
+import { DevelopmentOverview } from "./development-overview";
 
 function OriginMetrics({ group }: { group: Schema<"OriginSummary"> }) {
   const origin = `data_origin=${group.data_origin}`;
@@ -194,6 +195,7 @@ export function Overview() {
           </section>
         </div>
       )}
+      <DevelopmentOverview />
     </>
   );
 }
