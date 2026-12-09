@@ -1,0 +1,38 @@
+{
+  "data_origin": "fixture",
+  "description": "Real Pawfect House pages captured 2026-12-09 (owner has permission) for offline selector development; served offline only.",
+  "urls": {
+    "https://pawfecthouse.com/collections": {
+      "file": "collections.html",
+      "content_type": "text/html"
+    },
+    "https://pawfecthouse.com/collections/trending-products": {
+      "file": "trending-1.html",
+      "content_type": "text/html"
+    },
+    "https://pawfecthouse.com/collections/trending-products?page=2": {
+      "file": "trending-2.html",
+      "content_type": "text/html"
+    },
+    "https://pawfecthouse.com/collections/friendship-gifts": {
+      "file": "friendship-1.html",
+      "content_type": "text/html"
+    },
+    "https://pawfecthouse.com/products/custom-long-distance-acrylic-ornament-personalized-christmas-birthday-gifts-for-mom-dad-brother-sister-connected-by-heart-never-apart": {
+      "file": "p-long-distance-acrylic.html",
+      "content_type": "text/html"
+    },
+    "https://pawfecthouse.com/products/custom-photo-acrylic-ornament-personalized-christmas-birthday-gifts-for-kids-christmas-wonder-in-tiny-hands": {
+      "file": "p-photo-acrylic.html",
+      "content_type": "text/html"
+    },
+    "https://pawfecthouse.com/products/custom-blanket-personalized-birthday-gifts-for-mom-dad-brother-sister-wrapped-in-lots-of-love": {
+      "file": "p-blanket.html",
+      "content_type": "text/html"
+    },
+    "https://pawfecthouse.com/products/custom-ceramic-ornament-personalized-best-friend-christmas-birthday-gifts-for-women-besties-sisters-bff-good-vibes-great-memories": {
+      "file": "p-ceramic.html",
+      "content_type": "text/html"
+    }
+  }
+}
