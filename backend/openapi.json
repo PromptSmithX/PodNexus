@@ -4419,6 +4419,194 @@
               ],
               "title": "Cursor"
             }
+          },
+          {
+            "name": "pipeline_status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/IdeaPipelineStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Pipeline Status"
+            }
+          },
+          {
+            "name": "review_status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/IdeaReviewStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Review Status"
+            }
+          },
+          {
+            "name": "data_origin",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/DataOrigin"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Data Origin"
+            }
+          },
+          {
+            "name": "product_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Product Type"
+            }
+          },
+          {
+            "name": "niche",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Niche"
+            }
+          },
+          {
+            "name": "supplier_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Supplier Id"
+            }
+          },
+          {
+            "name": "created_from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Created From"
+            }
+          },
+          {
+            "name": "created_to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Created To"
+            }
+          },
+          {
+            "name": "match_status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/MatchStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Match Status"
+            }
+          },
+          {
+            "name": "concept_family_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Concept Family Id"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "score",
+                "created_at"
+              ],
+              "type": "string",
+              "default": "score",
+              "title": "Sort"
+            }
+          },
+          {
+            "name": "include_rejected",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Rejected"
+            }
           }
         ],
         "responses": {
@@ -8127,6 +8315,67 @@
         ],
         "title": "HealthResponse"
       },
+      "IdeaBlankSummary": {
+        "properties": {
+          "blank_revision_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Blank Revision Id"
+          },
+          "supplier_code": {
+            "type": "string",
+            "title": "Supplier Code"
+          },
+          "sku": {
+            "type": "string",
+            "title": "Sku"
+          },
+          "product_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Type"
+          },
+          "material": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Material"
+          },
+          "shape": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shape"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "blank_revision_id",
+          "supplier_code",
+          "sku",
+          "product_type",
+          "material",
+          "shape"
+        ],
+        "title": "IdeaBlankSummary"
+      },
       "IdeaConceptV1": {
         "properties": {
           "story": {
@@ -8151,6 +8400,42 @@
         ],
         "title": "IdeaConceptV1"
       },
+      "IdeaConceptVisual": {
+        "properties": {
+          "image_generation_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Image Generation Id"
+          },
+          "output_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Index"
+          },
+          "role": {
+            "$ref": "#/components/schemas/VisualRole"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "image_generation_id",
+          "output_index",
+          "role",
+          "status"
+        ],
+        "title": "IdeaConceptVisual"
+      },
       "IdeaDependencyV1": {
         "properties": {
           "field": {
@@ -8171,6 +8456,106 @@
       },
       "IdeaDetail": {
         "properties": {
+          "title_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title En"
+          },
+          "summary_vi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary Vi"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdeaTargetV1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "blank_summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdeaBlankSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "personalization_summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdeaPersonalizationSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "complexity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Complexity"
+          },
+          "qa_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "passed",
+                  "flagged",
+                  "failed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qa Status"
+          },
+          "match_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatchStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "concept_visual": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdeaConceptVisual"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "string",
             "format": "uuid",
@@ -8229,6 +8614,55 @@
             },
             "type": "array",
             "title": "Revisions"
+          },
+          "evidence_refs": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Evidence Refs"
+          },
+          "blank": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BlankItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "visuals": {
+            "items": {
+              "$ref": "#/components/schemas/IdeaVisualItem"
+            },
+            "type": "array",
+            "title": "Visuals"
+          },
+          "validation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValidationReportV1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reviews": {
+            "items": {
+              "$ref": "#/components/schemas/IdeaReviewItem"
+            },
+            "type": "array",
+            "title": "Reviews"
+          },
+          "market_references": {
+            "items": {
+              "$ref": "#/components/schemas/IdeaMarketReference"
+            },
+            "type": "array",
+            "title": "Market References"
           }
         },
         "additionalProperties": false,
@@ -8409,6 +8843,106 @@
       },
       "IdeaListItem": {
         "properties": {
+          "title_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title En"
+          },
+          "summary_vi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary Vi"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdeaTargetV1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "blank_summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdeaBlankSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "personalization_summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdeaPersonalizationSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "complexity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Complexity"
+          },
+          "qa_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "passed",
+                  "flagged",
+                  "failed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qa Status"
+          },
+          "match_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatchStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "concept_visual": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdeaConceptVisual"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "string",
             "format": "uuid",
@@ -8477,6 +9011,110 @@
         ],
         "title": "IdeaListItem"
       },
+      "IdeaMarketReference": {
+        "properties": {
+          "manifest_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Manifest Id"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Product Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "source_url": {
+            "type": "string",
+            "title": "Source Url"
+          },
+          "analysis_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Analysis Id"
+          },
+          "match_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Match Id"
+          },
+          "evidence_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Evidence Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "manifest_id",
+          "product_id",
+          "title",
+          "source_url",
+          "analysis_id",
+          "match_id",
+          "evidence_ids"
+        ],
+        "title": "IdeaMarketReference"
+      },
+      "IdeaPersonalizationSummary": {
+        "properties": {
+          "field_count": {
+            "type": "integer",
+            "title": "Field Count"
+          },
+          "repeatable": {
+            "type": "boolean",
+            "title": "Repeatable"
+          },
+          "max_repeat": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Repeat"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "field_count",
+          "repeatable",
+          "max_repeat"
+        ],
+        "title": "IdeaPersonalizationSummary"
+      },
       "IdeaPersonalizationV1": {
         "properties": {
           "fields": {
@@ -8537,6 +9175,18 @@
             "format": "uuid",
             "title": "Idea Revision Id"
           },
+          "expected_revision_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision Id"
+          },
           "decision": {
             "$ref": "#/components/schemas/IdeaReviewDecision"
           },
@@ -8587,6 +9237,18 @@
             "type": "string",
             "format": "uuid",
             "title": "Idea Revision Id"
+          },
+          "expected_revision_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision Id"
           },
           "decision": {
             "$ref": "#/components/schemas/IdeaReviewDecision"

@@ -1496,3 +1496,9 @@ backend/openapi.json is exported by `uv run python -m app.scripts.export_openapi
 | P2F Frontend | frontend/** except generated.ts |
 
 No service behavior is implied by a 501 stub. P2B–P2E implement these contracts without replacing the crawler, queue, Muse utility or existing pages. Current-state.md records the baseline; data-quality-report.md records actual fixture extraction and remaining cases.
+
+## P2D additive domain contract (coordinator standing approval)
+
+IdeaDetail additionally returns evidence_refs, pinned blank, visuals, validation, and reviews with backward-compatible defaults. IdeaReviewCreate adds optional expected_revision_id; absent means idea_revision_id is the optimistic revision token. Idea list adds optional pipeline_status, review_status, data_origin, product_type, niche, supplier_id, created_from, and created_to filters. Only ideas router is excluded from the obsolete 501 smoke matrix.
+
+P2D frontend additions: nullable title_en/summary_vi/target, blank_summary, personalization_summary, complexity, qa_status, match_status, concept_visual on IdeaListItem; reviews and market_references on IdeaDetail. Queries additionally accept match_status, concept_family_id, sort=score|created_at, and include_rejected=false. All values derive from persisted pinned rows.
