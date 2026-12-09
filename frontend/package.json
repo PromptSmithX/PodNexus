@@ -10,6 +10,7 @@
     "test": "vitest run",
     "build": "next build",
     "start": "next start --hostname 0.0.0.0",
+    "e2e": "playwright test",
     "gen:api": "openapi-typescript ../backend/openapi.json -o lib/api/generated.ts"
   },
   "dependencies": {
@@ -26,6 +27,7 @@
     "tailwind-merge": "^3.3.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@tailwindcss/postcss": "^4.1.17",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.0",

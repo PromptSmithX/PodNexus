@@ -18,7 +18,9 @@ services:
     build: ./backend
     command: ["sh", "-c", "alembic upgrade head && uvicorn app.api.main:app --host 0.0.0.0 --port 8000"]
     environment: &backend_env
-      APP_ENV: development
+      APP_ENV: ${APP_ENV:-development}
+      DEV_DEMO_ROLE: ${DEV_DEMO_ROLE:-admin}
+      FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:3000}
       DATABASE_URL: postgresql+psycopg://pod:pod@db:5432/pod
       OBJECT_STORAGE_BACKEND: local
       OBJECT_STORAGE_PATH: /data/objects
@@ -33,7 +35,7 @@ services:
       CRAWL_MAX_REDIRECTS: ${CRAWL_MAX_REDIRECTS:-5}
       EVIDENCE_MAX_EXCERPT_CHARS: ${EVIDENCE_MAX_EXCERPT_CHARS:-2000}
     ports:
-      - "8000:8000"
+      - "${API_HOST_PORT:-8000}:8000"
     volumes:
       - object_data:/data/objects
     depends_on:
@@ -51,9 +53,9 @@ services:
   frontend:
     build: ./frontend
     environment:
-      NEXT_PUBLIC_API_BASE_URL: http://localhost:8000/api/v1
+      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000/api/v1}
     ports:
-      - "3000:3000"
+      - "${FRONTEND_HOST_PORT:-3000}:3000"
     depends_on:
       - api
 volumes:

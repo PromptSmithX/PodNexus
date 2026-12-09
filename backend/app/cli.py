@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.crawlers.pipeline.registry import register_default_adapters
 from app.db import session_factory
 from app.jobs.errors import RunControlError
 from app.jobs.service import cancel_run, create_run, retry_job
@@ -49,6 +50,7 @@ def seed(session: Session) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
+    register_default_adapters()
     parser = argparse.ArgumentParser(description="POD Intelligence crawler")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("seed")
