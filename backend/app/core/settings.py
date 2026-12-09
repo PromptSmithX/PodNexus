@@ -13,6 +13,10 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://pod:pod@localhost:5432/pod"
     object_storage_backend: Literal["local"] = "local"
     object_storage_path: Path = Path("data/objects")
+    muse_host_url: str = "http://host.docker.internal:47830"
+    muse_host_token_file: Path = Path("/run/muse-host/token")
+    muse_provider: Literal["host", "mock"] = "host"
+    muse_poll_deadline_seconds: float = Field(900, gt=0)
     crawl_live_enabled: bool = False
     crawl_default_concurrency: int = Field(1, ge=1)
     crawl_scheduler_enabled: bool = False

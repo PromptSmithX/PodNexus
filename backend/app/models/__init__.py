@@ -58,6 +58,34 @@ class Entity:
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
 
 
+class ImageGeneration(Entity, Base):
+    __tablename__ = "image_generations"
+    __table_args__ = (
+        CheckConstraint("repeat BETWEEN 1 AND 4", name="ck_image_repeat"),
+        CheckConstraint("mode IN ('text','reference')", name="ck_image_mode"),
+        CheckConstraint("status IN ('queued','submitting','running','succeeded','failed','ambiguous','canceled')", name="ck_image_status"),
+        Index("ix_image_queue", "status", "available_at"),
+    )
+    prompt: Mapped[str] = mapped_column(Text)
+    mode: Mapped[str] = mapped_column(Text)
+    reference_key: Mapped[str | None] = mapped_column(Text)
+    reference_mime: Mapped[str | None] = mapped_column(Text)
+    repeat: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(Text, default="queued")
+    idempotency_key: Mapped[str] = mapped_column(Text, unique=True)
+    muse_job_ids: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    outputs: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    error: Mapped[dict[str, str] | None] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Source-independent jobs share the worker, without fabricating a crawl source/run.
+    job_type: Mapped[str] = mapped_column(Text, default="generate_image")
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    lease_owner: Mapped[str | None] = mapped_column(Text)
+    attempt: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class Source(Entity, Base):
     __tablename__ = "sources"
     domain: Mapped[str] = mapped_column(Text, unique=True)
