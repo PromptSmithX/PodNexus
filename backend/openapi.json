@@ -3123,6 +3123,167 @@
               ],
               "title": "Cursor"
             }
+          },
+          {
+            "name": "data_origin",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/DataOrigin"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Data Origin"
+            }
+          },
+          {
+            "name": "source_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Id"
+            }
+          },
+          {
+            "name": "market",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Market"
+            }
+          },
+          {
+            "name": "product_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Product Type"
+            }
+          },
+          {
+            "name": "material",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Material"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/OpportunityStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "analysis_status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/AnalysisStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Analysis Status"
+            }
+          },
+          {
+            "name": "has_eligible_match",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Has Eligible Match"
+            }
+          },
+          {
+            "name": "min_coverage",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "maximum": 1,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Coverage"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "score",
+                "created_at"
+              ],
+              "type": "string",
+              "default": "score",
+              "title": "Sort"
+            }
           }
         ],
         "responses": {
@@ -3292,7 +3453,7 @@
           }
         },
         "responses": {
-          "200": {
+          "202": {
             "description": "Successful Response",
             "content": {
               "application/json": {
@@ -3512,7 +3673,7 @@
           }
         },
         "responses": {
-          "200": {
+          "202": {
             "description": "Successful Response",
             "content": {
               "application/json": {
@@ -3849,6 +4010,134 @@
             }
           },
           {
+            "name": "product_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Product Type"
+            }
+          },
+          {
+            "name": "material",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Material"
+            }
+          },
+          {
+            "name": "shape",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Shape"
+            }
+          },
+          {
+            "name": "market",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Market"
+            }
+          },
+          {
+            "name": "approval_status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SupplierApproval"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Approval Status"
+            }
+          },
+          {
+            "name": "availability",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Availability"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Availability"
+            }
+          },
+          {
+            "name": "template_status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/TemplateStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Template Status"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
@@ -4155,7 +4444,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BlankItem"
+                  "$ref": "#/components/schemas/BlankDetail"
                 }
               }
             }
@@ -4418,6 +4707,194 @@
                 }
               ],
               "title": "Cursor"
+            }
+          },
+          {
+            "name": "pipeline_status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/IdeaPipelineStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Pipeline Status"
+            }
+          },
+          {
+            "name": "review_status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/IdeaReviewStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Review Status"
+            }
+          },
+          {
+            "name": "data_origin",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/DataOrigin"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Data Origin"
+            }
+          },
+          {
+            "name": "product_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Product Type"
+            }
+          },
+          {
+            "name": "niche",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Niche"
+            }
+          },
+          {
+            "name": "supplier_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Supplier Id"
+            }
+          },
+          {
+            "name": "created_from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Created From"
+            }
+          },
+          {
+            "name": "created_to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Created To"
+            }
+          },
+          {
+            "name": "match_status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/MatchStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Match Status"
+            }
+          },
+          {
+            "name": "concept_family_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Concept Family Id"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "score",
+                "created_at"
+              ],
+              "type": "string",
+              "default": "score",
+              "title": "Sort"
+            }
+          },
+          {
+            "name": "include_rejected",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Rejected"
             }
           }
         ],
@@ -5954,6 +6431,26 @@
             },
             "type": "array",
             "title": "Diagnostics"
+          },
+          "physical_spec": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhysicalSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "market_context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MarketContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -6161,6 +6658,112 @@
         ],
         "title": "Availability"
       },
+      "BlankDetail": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "supplier_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Supplier Id"
+          },
+          "sku": {
+            "type": "string",
+            "title": "Sku"
+          },
+          "variant_key": {
+            "type": "string",
+            "title": "Variant Key"
+          },
+          "current_revision_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Revision Id"
+          },
+          "supplier_code": {
+            "type": "string",
+            "title": "Supplier Code"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "approval_status": {
+            "$ref": "#/components/schemas/SupplierApproval"
+          },
+          "availability": {
+            "$ref": "#/components/schemas/Availability"
+          },
+          "template_readiness": {
+            "items": {
+              "$ref": "#/components/schemas/TemplateReadinessV1"
+            },
+            "type": "array",
+            "title": "Template Readiness"
+          },
+          "spec": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BlankRevisionV1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "data_origin": {
+            "$ref": "#/components/schemas/DataOrigin"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "revisions": {
+            "items": {
+              "$ref": "#/components/schemas/BlankRevisionItem"
+            },
+            "type": "array",
+            "title": "Revisions"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "supplier_id",
+          "sku",
+          "variant_key",
+          "current_revision_id",
+          "supplier_code",
+          "revision",
+          "approval_status",
+          "availability",
+          "template_readiness",
+          "spec",
+          "data_origin",
+          "created_at",
+          "revisions"
+        ],
+        "title": "BlankDetail"
+      },
       "BlankItem": {
         "properties": {
           "id": {
@@ -6193,6 +6796,34 @@
             ],
             "title": "Current Revision Id"
           },
+          "supplier_code": {
+            "type": "string",
+            "title": "Supplier Code"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "approval_status": {
+            "$ref": "#/components/schemas/SupplierApproval"
+          },
+          "availability": {
+            "$ref": "#/components/schemas/Availability"
+          },
+          "template_readiness": {
+            "items": {
+              "$ref": "#/components/schemas/TemplateReadinessV1"
+            },
+            "type": "array",
+            "title": "Template Readiness"
+          },
           "spec": {
             "anyOf": [
               {
@@ -6220,6 +6851,11 @@
           "sku",
           "variant_key",
           "current_revision_id",
+          "supplier_code",
+          "revision",
+          "approval_status",
+          "availability",
+          "template_readiness",
           "spec",
           "data_origin",
           "created_at"
@@ -6267,6 +6903,68 @@
           "regions"
         ],
         "title": "BlankPrintV1"
+      },
+      "BlankRevisionItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/BlankRevisionV1"
+          },
+          "content_hash": {
+            "type": "string",
+            "title": "Content Hash"
+          },
+          "import_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Import Id"
+          },
+          "effective_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Effective At"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/PrintTemplateV1"
+            },
+            "type": "array",
+            "title": "Templates"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "revision",
+          "spec",
+          "content_hash",
+          "import_id",
+          "effective_at",
+          "created_at",
+          "templates"
+        ],
+        "title": "BlankRevisionItem"
       },
       "BlankRevisionV1": {
         "properties": {
@@ -6400,6 +7098,16 @@
             },
             "type": "array",
             "title": "Source Evidence Refs"
+          },
+          "tolerances": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SupplierTolerancesV1"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -8081,6 +8789,65 @@
         ],
         "title": "GenerationItem"
       },
+      "GeometryShapeV1": {
+        "properties": {
+          "rect": {
+            "anyOf": [
+              {
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array",
+                "maxItems": 4,
+                "minItems": 4
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rect"
+          },
+          "polygon": {
+            "anyOf": [
+              {
+                "items": {
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array",
+                  "maxItems": 2,
+                  "minItems": 2
+                },
+                "type": "array",
+                "minItems": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Polygon"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "GeometryShapeV1"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -8127,6 +8894,67 @@
         ],
         "title": "HealthResponse"
       },
+      "IdeaBlankSummary": {
+        "properties": {
+          "blank_revision_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Blank Revision Id"
+          },
+          "supplier_code": {
+            "type": "string",
+            "title": "Supplier Code"
+          },
+          "sku": {
+            "type": "string",
+            "title": "Sku"
+          },
+          "product_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Type"
+          },
+          "material": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Material"
+          },
+          "shape": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shape"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "blank_revision_id",
+          "supplier_code",
+          "sku",
+          "product_type",
+          "material",
+          "shape"
+        ],
+        "title": "IdeaBlankSummary"
+      },
       "IdeaConceptV1": {
         "properties": {
           "story": {
@@ -8151,6 +8979,42 @@
         ],
         "title": "IdeaConceptV1"
       },
+      "IdeaConceptVisual": {
+        "properties": {
+          "image_generation_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Image Generation Id"
+          },
+          "output_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Index"
+          },
+          "role": {
+            "$ref": "#/components/schemas/VisualRole"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "image_generation_id",
+          "output_index",
+          "role",
+          "status"
+        ],
+        "title": "IdeaConceptVisual"
+      },
       "IdeaDependencyV1": {
         "properties": {
           "field": {
@@ -8171,6 +9035,106 @@
       },
       "IdeaDetail": {
         "properties": {
+          "title_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title En"
+          },
+          "summary_vi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary Vi"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdeaTargetV1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "blank_summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdeaBlankSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "personalization_summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdeaPersonalizationSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "complexity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Complexity"
+          },
+          "qa_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "passed",
+                  "flagged",
+                  "failed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qa Status"
+          },
+          "match_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatchStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "concept_visual": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdeaConceptVisual"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "string",
             "format": "uuid",
@@ -8229,6 +9193,55 @@
             },
             "type": "array",
             "title": "Revisions"
+          },
+          "evidence_refs": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Evidence Refs"
+          },
+          "blank": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BlankItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "visuals": {
+            "items": {
+              "$ref": "#/components/schemas/IdeaVisualItem"
+            },
+            "type": "array",
+            "title": "Visuals"
+          },
+          "validation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValidationReportV1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reviews": {
+            "items": {
+              "$ref": "#/components/schemas/IdeaReviewItem"
+            },
+            "type": "array",
+            "title": "Reviews"
+          },
+          "market_references": {
+            "items": {
+              "$ref": "#/components/schemas/IdeaMarketReference"
+            },
+            "type": "array",
+            "title": "Market References"
           }
         },
         "additionalProperties": false,
@@ -8409,6 +9422,106 @@
       },
       "IdeaListItem": {
         "properties": {
+          "title_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title En"
+          },
+          "summary_vi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary Vi"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdeaTargetV1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "blank_summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdeaBlankSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "personalization_summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdeaPersonalizationSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "complexity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Complexity"
+          },
+          "qa_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "passed",
+                  "flagged",
+                  "failed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qa Status"
+          },
+          "match_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatchStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "concept_visual": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdeaConceptVisual"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "string",
             "format": "uuid",
@@ -8477,6 +9590,110 @@
         ],
         "title": "IdeaListItem"
       },
+      "IdeaMarketReference": {
+        "properties": {
+          "manifest_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Manifest Id"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Product Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "source_url": {
+            "type": "string",
+            "title": "Source Url"
+          },
+          "analysis_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Analysis Id"
+          },
+          "match_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Match Id"
+          },
+          "evidence_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Evidence Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "manifest_id",
+          "product_id",
+          "title",
+          "source_url",
+          "analysis_id",
+          "match_id",
+          "evidence_ids"
+        ],
+        "title": "IdeaMarketReference"
+      },
+      "IdeaPersonalizationSummary": {
+        "properties": {
+          "field_count": {
+            "type": "integer",
+            "title": "Field Count"
+          },
+          "repeatable": {
+            "type": "boolean",
+            "title": "Repeatable"
+          },
+          "max_repeat": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Repeat"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "field_count",
+          "repeatable",
+          "max_repeat"
+        ],
+        "title": "IdeaPersonalizationSummary"
+      },
       "IdeaPersonalizationV1": {
         "properties": {
           "fields": {
@@ -8537,6 +9754,18 @@
             "format": "uuid",
             "title": "Idea Revision Id"
           },
+          "expected_revision_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision Id"
+          },
           "decision": {
             "$ref": "#/components/schemas/IdeaReviewDecision"
           },
@@ -8587,6 +9816,18 @@
             "type": "string",
             "format": "uuid",
             "title": "Idea Revision Id"
+          },
+          "expected_revision_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision Id"
           },
           "decision": {
             "$ref": "#/components/schemas/IdeaReviewDecision"
@@ -10072,8 +11313,164 @@
             "format": "date-time",
             "title": "Created At"
           },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "source_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Source Id"
+          },
+          "source_domain": {
+            "type": "string",
+            "title": "Source Domain"
+          },
+          "source_url": {
+            "type": "string",
+            "title": "Source Url"
+          },
+          "hero_image": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImageMeta"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "product_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Type"
+          },
+          "material": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Material"
+          },
+          "shape": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shape"
+          },
+          "latest_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Price"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "review_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Count"
+          },
+          "rating_scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating Scope"
+          },
+          "merchant_claims": {
+            "items": {
+              "$ref": "#/components/schemas/SalesSignal"
+            },
+            "type": "array",
+            "title": "Merchant Claims"
+          },
+          "analysis_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalysisStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "match_summary": {
+            "$ref": "#/components/schemas/OpportunityMatchSummary"
+          },
           "manifest": {
             "$ref": "#/components/schemas/AnalysisInputManifestV1"
+          },
+          "latest_analysis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalysisItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "matches": {
+            "items": {
+              "$ref": "#/components/schemas/MatchItem"
+            },
+            "type": "array",
+            "title": "Matches"
+          },
+          "related_idea_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Related Idea Ids"
           }
         },
         "additionalProperties": false,
@@ -10084,7 +11481,25 @@
           "data_origin",
           "score",
           "created_at",
-          "manifest"
+          "title",
+          "source_id",
+          "source_domain",
+          "source_url",
+          "hero_image",
+          "product_type",
+          "material",
+          "shape",
+          "latest_price",
+          "currency",
+          "review_count",
+          "rating_scope",
+          "merchant_claims",
+          "analysis_status",
+          "match_summary",
+          "manifest",
+          "latest_analysis",
+          "matches",
+          "related_idea_ids"
         ],
         "title": "OpportunityDetail"
       },
@@ -10117,6 +11532,137 @@
             "type": "string",
             "format": "date-time",
             "title": "Created At"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "source_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Source Id"
+          },
+          "source_domain": {
+            "type": "string",
+            "title": "Source Domain"
+          },
+          "source_url": {
+            "type": "string",
+            "title": "Source Url"
+          },
+          "hero_image": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImageMeta"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "product_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Type"
+          },
+          "material": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Material"
+          },
+          "shape": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shape"
+          },
+          "latest_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Price"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "review_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Count"
+          },
+          "rating_scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating Scope"
+          },
+          "merchant_claims": {
+            "items": {
+              "$ref": "#/components/schemas/SalesSignal"
+            },
+            "type": "array",
+            "title": "Merchant Claims"
+          },
+          "analysis_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalysisStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "match_summary": {
+            "$ref": "#/components/schemas/OpportunityMatchSummary"
           }
         },
         "additionalProperties": false,
@@ -10126,9 +11672,55 @@
           "product_id",
           "data_origin",
           "score",
-          "created_at"
+          "created_at",
+          "title",
+          "source_id",
+          "source_domain",
+          "source_url",
+          "hero_image",
+          "product_type",
+          "material",
+          "shape",
+          "latest_price",
+          "currency",
+          "review_count",
+          "rating_scope",
+          "merchant_claims",
+          "analysis_status",
+          "match_summary"
         ],
         "title": "OpportunityListItem"
+      },
+      "OpportunityMatchSummary": {
+        "properties": {
+          "best_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatchStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "eligible_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Eligible Count"
+          },
+          "sourcing_required": {
+            "type": "boolean",
+            "title": "Sourcing Required"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "best_status",
+          "eligible_count",
+          "sourcing_required"
+        ],
+        "title": "OpportunityMatchSummary"
       },
       "OpportunityScoreV1": {
         "properties": {
@@ -11688,6 +13280,69 @@
         "type": "object",
         "title": "PhysicalSpec"
       },
+      "PrintRegionGeometryV1": {
+        "properties": {
+          "coordinate_system": {
+            "type": "string",
+            "enum": [
+              "normalized_0_1",
+              "mm"
+            ],
+            "title": "Coordinate System"
+          },
+          "canvas_w": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Canvas W"
+          },
+          "canvas_h": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Canvas H"
+          },
+          "safe": {
+            "items": {
+              "$ref": "#/components/schemas/GeometryShapeV1"
+            },
+            "type": "array",
+            "title": "Safe"
+          },
+          "bleed": {
+            "items": {
+              "$ref": "#/components/schemas/GeometryShapeV1"
+            },
+            "type": "array",
+            "title": "Bleed"
+          },
+          "exclusion": {
+            "items": {
+              "$ref": "#/components/schemas/GeometryShapeV1"
+            },
+            "type": "array",
+            "title": "Exclusion"
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "front",
+              "back"
+            ],
+            "title": "Side"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "coordinate_system",
+          "canvas_w",
+          "canvas_h",
+          "safe",
+          "bleed",
+          "exclusion",
+          "side"
+        ],
+        "title": "PrintRegionGeometryV1"
+      },
       "PrintRegionV1": {
         "properties": {
           "key": {
@@ -11771,6 +13426,48 @@
           "allowed_formats"
         ],
         "title": "PrintRegionV1"
+      },
+      "PrintTemplateV1": {
+        "properties": {
+          "region_key": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Region Key"
+          },
+          "status": {
+            "$ref": "#/components/schemas/TemplateStatus"
+          },
+          "geometry": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrintRegionGeometryV1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Ref"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "region_key",
+          "status",
+          "geometry",
+          "source_ref"
+        ],
+        "title": "PrintTemplateV1"
       },
       "ProductAnalysisV1": {
         "properties": {
@@ -14040,6 +15737,62 @@
           "updated_at"
         ],
         "title": "SupplierItem"
+      },
+      "SupplierTolerancesV1": {
+        "properties": {
+          "size_mm": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Mm"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SupplierTolerancesV1"
+      },
+      "TemplateReadinessV1": {
+        "properties": {
+          "region_key": {
+            "type": "string",
+            "title": "Region Key"
+          },
+          "status": {
+            "$ref": "#/components/schemas/TemplateStatus"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "region_key",
+          "status"
+        ],
+        "title": "TemplateReadinessV1"
+      },
+      "TemplateStatus": {
+        "type": "string",
+        "enum": [
+          "verified",
+          "unverified",
+          "template_unknown"
+        ],
+        "title": "TemplateStatus"
       },
       "ValidationCheckV1": {
         "properties": {

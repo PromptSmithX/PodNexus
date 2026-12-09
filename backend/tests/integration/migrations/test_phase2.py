@@ -28,8 +28,8 @@ pytestmark = pytest.mark.database
 
 
 def test_phase1_rows_survive_upgrade_downgrade_upgrade(database_url, db_engine):
-    assert database_url.endswith("/pod_test_p2a"), (
-        "migration roundtrip must use the assigned database"
+    assert database_url.rsplit("/", 1)[-1].startswith("pod_test_"), (
+        "migration roundtrip must use a dedicated pod_test_ database"
     )
     config = migration_config(database_url)
     db_engine.dispose()

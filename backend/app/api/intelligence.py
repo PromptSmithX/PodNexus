@@ -1,6 +1,6 @@
 """Frozen Phase 2 routes; implemented by the assigned wave B owner."""
 
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
@@ -15,6 +15,7 @@ from app.schemas.ai import (
     OpportunityListItem,
 )
 from app.schemas.api import ErrorEnvelope, Page
+from app.schemas.enums import AnalysisStatus, DataOrigin, OpportunityStatus
 
 router = APIRouter(responses={s: {"model": ErrorEnvelope} for s in [401, 403, 422, 501]})
 
@@ -25,6 +26,16 @@ router = APIRouter(responses={s: {"model": ErrorEnvelope} for s in [401, 403, 42
 def get_opportunities(
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
     cursor: str | None = None,
+    data_origin: DataOrigin | None = None,
+    source_id: UUID | None = None,
+    market: str | None = None,
+    product_type: str | None = None,
+    material: str | None = None,
+    status: OpportunityStatus | None = None,
+    analysis_status: AnalysisStatus | None = None,
+    has_eligible_match: bool | None = None,
+    min_coverage: Annotated[float | None, Query(ge=0, le=1)] = None,
+    sort: Literal["score", "created_at"] = "score",
 ) -> Page[OpportunityListItem]:
     raise HTTPException(501, "Phase 2 endpoint is not implemented")
 
@@ -39,7 +50,7 @@ def get_opportunities_id(
 
 
 @router.post(
-    "/products/{id}/analyses", response_model=AnalysisItem, dependencies=[Depends(require_admin)]
+    "/products/{id}/analyses", response_model=AnalysisItem, status_code=202, dependencies=[Depends(require_admin)]
 )
 def post_products_id_analyses(
     id: UUID,
@@ -65,6 +76,7 @@ def get_products_id_analyses(
 @router.post(
     "/opportunities/{id}/matches",
     response_model=Page[MatchItem],
+    status_code=202,
     dependencies=[Depends(require_admin)],
 )
 def post_opportunities_id_matches(
