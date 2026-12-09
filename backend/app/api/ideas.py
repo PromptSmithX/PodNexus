@@ -1,6 +1,7 @@
 """Frozen Phase 2 routes; implemented by the assigned wave B owner."""
 
-from typing import Annotated
+from datetime import datetime
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
@@ -19,6 +20,7 @@ from app.schemas.ai import (
 )
 from app.schemas.api import ErrorEnvelope, Page
 from app.schemas.creative import DesignerBriefV1
+from app.schemas.enums import DataOrigin, IdeaPipelineStatus, IdeaReviewStatus, MatchStatus
 
 router = APIRouter(responses={s: {"model": ErrorEnvelope} for s in [401, 403, 422, 501]})
 
@@ -27,6 +29,18 @@ router = APIRouter(responses={s: {"model": ErrorEnvelope} for s in [401, 403, 42
 def get_ideas(
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
     cursor: str | None = None,
+    pipeline_status: IdeaPipelineStatus | None = None,
+    review_status: IdeaReviewStatus | None = None,
+    data_origin: DataOrigin | None = None,
+    product_type: str | None = None,
+    niche: str | None = None,
+    supplier_id: UUID | None = None,
+    created_from: datetime | None = None,
+    created_to: datetime | None = None,
+    match_status: MatchStatus | None = None,
+    concept_family_id: UUID | None = None,
+    sort: Literal["score", "created_at"] = "score",
+    include_rejected: bool = False,
 ) -> Page[IdeaListItem]:
     raise HTTPException(501, "Phase 2 endpoint is not implemented")
 

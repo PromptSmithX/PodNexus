@@ -8,7 +8,12 @@ from uuid import UUID
 
 from pydantic import Field, JsonValue
 
-from app.schemas.creative import DesignerBriefV1, ProductIdeaSpecV1, ValidationReportV1
+from app.schemas.creative import (
+    DesignerBriefV1,
+    IdeaTargetV1,
+    ProductIdeaSpecV1,
+    ValidationReportV1,
+)
 from app.schemas.enums import (
     AnalysisStatus,
     Availability,
@@ -254,7 +259,48 @@ class SourcingRequestItem(Contract):
     resolved_at: datetime | None
 
 
+class IdeaBlankSummary(Contract):
+    blank_revision_id: UUID
+    supplier_code: str
+    sku: str
+    product_type: str | None
+    material: str | None
+    shape: str | None
+
+
+class IdeaPersonalizationSummary(Contract):
+    field_count: int
+    repeatable: bool
+    max_repeat: int | None
+
+
+class IdeaConceptVisual(Contract):
+    image_generation_id: UUID
+    output_index: int | None
+    role: VisualRole
+    status: str
+
+
+class IdeaMarketReference(Contract):
+    manifest_id: UUID
+    product_id: UUID
+    title: str | None
+    source_url: str
+    analysis_id: UUID | None
+    match_id: UUID | None
+    evidence_ids: list[UUID]
+
+
 class IdeaListItem(Contract):
+    title_en: str | None = None
+    summary_vi: str | None = None
+    target: IdeaTargetV1 | None = None
+    blank_summary: IdeaBlankSummary | None = None
+    personalization_summary: IdeaPersonalizationSummary | None = None
+    complexity: str | None = None
+    qa_status: Literal["pending", "passed", "flagged", "failed"] | None = None
+    match_status: MatchStatus | None = None
+    concept_visual: IdeaConceptVisual | None = None
     id: UUID
     concept_family_id: UUID
     pipeline_status: IdeaPipelineStatus
@@ -281,12 +327,9 @@ class IdeaRevisionItem(Contract):
     created_at: datetime
 
 
-class IdeaDetail(IdeaListItem):
-    revisions: list[IdeaRevisionItem]
-
-
 class IdeaReviewCreate(Contract):
     idea_revision_id: UUID
+    expected_revision_id: UUID | None = None
     decision: IdeaReviewDecision
     reason_code: str | None = None
     reason_text: str | None = None
@@ -312,6 +355,16 @@ class IdeaVisualItem(Contract):
     qa_status: Literal["pending", "passed", "flagged", "failed"]
     data_origin: DataOrigin
     created_at: datetime
+
+
+class IdeaDetail(IdeaListItem):
+    revisions: list[IdeaRevisionItem]
+    evidence_refs: list[UUID] = Field(default_factory=list)
+    blank: BlankItem | None = None
+    visuals: list[IdeaVisualItem] = Field(default_factory=list)
+    validation: ValidationReportV1 | None = None
+    reviews: list[IdeaReviewItem] = Field(default_factory=list)
+    market_references: list[IdeaMarketReference] = Field(default_factory=list)
 
 
 class DevelopmentRunItem(Contract):
