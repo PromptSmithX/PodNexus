@@ -1,5 +1,6 @@
 """Static, DB-free product extraction against the unverified selector registry."""
 
+import json
 import re
 from collections.abc import Callable
 from decimal import Decimal
@@ -16,6 +17,7 @@ from app.crawlers.parsing.prices import currency_code, parse_count, parse_decima
 from app.crawlers.parsing.specs import parse_specs
 from app.crawlers.parsing.urls import normalize_url, product_handle
 from app.schemas.enums import (
+    Coverage,
     DownloadStatus,
     EvidenceMethod,
     ExtractionStatus,
@@ -34,14 +36,57 @@ from app.schemas.extraction import (
 T = TypeVar("T")
 
 
+def _detect_static_provider(document: Document) -> tuple[str, str] | None:
+    tpd = document.value("teeinblue_product_data")
+    if tpd and ("isTeeInBlueProduct: true" in tpd or '"isTeeInBlueProduct": true' in tpd):
+        return "teeinblue", "script#teeinblue-product-data"
+    for script in document.tree.css("script[src]"):
+        src = script.attributes.get("src") or ""
+        if "teeinblue.com" in src:
+            return "teeinblue", f"script[src*='teeinblue.com'] ({src[:120]})"
+        if "customily.com" in src:
+            return "customily", f"script[src*='customily.com'] ({src[:120]})"
+    if document.tree.css_first("[class*='customily'], [id*='customily']"):
+        return "customily", "[class*='customily'], [id*='customily']"
+    return None
+
+
 def personalization(document: Document, *, attach_evidence: bool = True) -> PersonalizationSchema:
     raw = document.value("form")
-    ids = (
-        [document.html_evidence("personalization.has_personalization", raw, "form")]
-        if raw and attach_evidence
-        else []
-    )
-    return PersonalizationSchema(has_personalization=True if raw else None, evidence_ids=ids)
+    if raw:
+        ids = (
+            [document.html_evidence("personalization.has_personalization", raw, "form")]
+            if attach_evidence
+            else []
+        )
+        return PersonalizationSchema(has_personalization=True, evidence_ids=ids)
+    detected = _detect_static_provider(document)
+    if detected:
+        provider, locator = detected
+        ids = (
+            [
+                document.add_evidence(
+                    "personalization.has_personalization",
+                    f"provider:{provider}",
+                    locator,
+                )
+            ]
+            if attach_evidence
+            else []
+        )
+        document.note(
+            "personalization",
+            f"dynamic_provider:{provider}",
+            f"Personalization options are rendered dynamically by {provider} JS; not embedded in static HTML",
+            locator,
+        )
+        return PersonalizationSchema(
+            has_personalization=True,
+            coverage=Coverage.NOT_ATTEMPTED,
+            unexplored_paths=[f"dynamic_provider:{provider}"],
+            evidence_ids=ids,
+        )
+    return PersonalizationSchema(has_personalization=None, evidence_ids=[])
 
 
 def gallery(document: Document) -> list[ImageMeta]:
@@ -79,6 +124,69 @@ def gallery(document: Document) -> list[ImageMeta]:
     return images
 
 
+_SIZE_RE = re.compile(r"\d+(?:[.,]\d+)?\s*(?:x\s*\d+(?:[.,]\d+)?\s*)?(?:mm|cm|in|inch|inches|\")\b", re.I)
+
+
+def _variants_from_teeinblue(
+    document: Document, currency: str | None
+) -> list[ExtractedVariant]:
+    tpd = document.value("teeinblue_product_data")
+    if not tpd:
+        return []
+    result: list[ExtractedVariant] = []
+    seen: set[str] = set()
+    for raw_obj in re.findall(r"\.\.\.\((\{.*?\})\),\s*\n", tpd):
+        try:
+            data = json.loads(raw_obj)
+        except ValueError:
+            continue
+        if not isinstance(data, dict) or "id" not in data:
+            continue
+        external_id = str(data["id"])
+        if external_id in seen:
+            continue
+        seen.add(external_id)
+        options: dict[str, str] = {}
+        size: str | None = None
+        for idx in (1, 2, 3):
+            opt_val = text_value(data.get(f"option{idx}"))
+            if opt_val:
+                options[f"option{idx}"] = opt_val
+                if size is None and _SIZE_RE.search(opt_val):
+                    size = opt_val
+        price_cents = data.get("price")
+        compare_cents = data.get("compare_at_price")
+        evidence_id = document.add_evidence(
+            f"variants[{len(result)}]",
+            raw_obj[:500],
+            "script#teeinblue-product-data",
+        )
+        result.append(
+            ExtractedVariant(
+                external_variant_id=external_id,
+                variant_key=external_id,
+                title=text_value(data.get("title")),
+                sku=text_value(data.get("sku")),
+                size=size,
+                options=options,
+                price=(Decimal(price_cents) / Decimal(100)).quantize(Decimal("0.01"))
+                if isinstance(price_cents, int) and not isinstance(price_cents, bool)
+                else None,
+                compare_at_price=(
+                    (Decimal(compare_cents) / Decimal(100)).quantize(Decimal("0.01"))
+                    if isinstance(compare_cents, int) and not isinstance(compare_cents, bool)
+                    else None
+                ),
+                currency=currency,
+                available=data.get("available")
+                if isinstance(data.get("available"), bool)
+                else None,
+                evidence_ids=[evidence_id],
+            )
+        )
+    return result
+
+
 def variants(
     document: Document, currency: str | None, locale: str | None
 ) -> list[ExtractedVariant]:
@@ -113,7 +221,7 @@ def variants(
                 evidence_ids=[evidence_id],
             )
         )
-    return result
+    return result or _variants_from_teeinblue(document, currency)
 
 
 def extract(document: Document, requested_url: str) -> ExtractedProduct:
@@ -277,15 +385,14 @@ def extract(document: Document, requested_url: str) -> ExtractedProduct:
         )
     aggregate = data.get("aggregateRating")
     rating = aggregate if isinstance(aggregate, dict) else {}
-    for key, json_key in (
-        ("rating_value", "ratingValue"),
-        ("review_count", "reviewCount"),
-        ("rating_count", "ratingCount"),
+    for key, json_key, html_keys in (
+        ("rating_value", "ratingValue", ("jdgm_rating", "rating")),
+        ("review_count", "reviewCount", ("jdgm_review_count", "review_count")),
+        ("rating_count", "ratingCount", ("rating_count",)),
     ):
-        html_key = "rating" if key == "rating_value" else key
         candidates = [
             json_candidate(rating.get(json_key), f"aggregateRating.{json_key}"),
-            html_candidate(html_key),
+            *(html_candidate(hk) for hk in html_keys),
         ]
         if key == "rating_value":
             signals.rating_value = merge(
@@ -332,22 +439,50 @@ def extract(document: Document, requested_url: str) -> ExtractedProduct:
                 evidence_id=evidence_id,
             )
         )
+    for node in document.nodes("social_proof_widget"):
+        min_val = node.attributes.get("data-min-value")
+        max_val = node.attributes.get("data-max-value")
+        document.note(
+            "market_signals.sales_signals",
+            f"social_proof_randomized(min={min_val},max={max_val})",
+            "Client-side randomized social-proof widget ignored; not a real sales claim",
+            ".social-proof-block[data-template-text]",
+        )
     observed_variants = variants(document, currency, locale)
-    # Parse specs from the selected description; split only at observed HTML blocks.
+    # Parse specs from the selected description; use full HTML description when JSON-LD/OG is shorter.
+    use_raw_html = bool(
+        description_raw
+        and (
+            clean_text(description_raw) == description_text
+            or len(clean_text(description_raw) or "") > len(description_text or "")
+        )
+    )
     spec_text = (
         HTMLParser(description_raw).text(separator="\n", strip=True)
-        if description_raw and clean_text(description_raw) == description_text
+        if use_raw_html and description_raw
         else description_text
+    )
+    spec_source = (
+        (document.registry.rules["description"].selector, EvidenceMethod.HTML)
+        if description_raw and clean_text(description_raw) != description_text and use_raw_html
+        else chosen_sources.get("description_text", ("description", EvidenceMethod.HTML))
+    )
+    highlights_text = "\n".join(
+        node.text(separator=" ", strip=True)
+        for node in document.nodes("product_highlights")
+        if node.text(strip=True)
     )
     spec = parse_specs(
         spec_text,
         document,
         [variant.size for variant in observed_variants if variant.size],
-        source_locator=chosen_sources.get("description_text", ("description", EvidenceMethod.HTML))[
-            0
-        ],
-        source_method=chosen_sources.get("description_text", ("description", EvidenceMethod.HTML))[
-            1
+        source_locator=spec_source[0],
+        source_method=spec_source[1],
+        extra_text="\n".join(part for part in (description_text, highlights_text) if part),
+        product_type_hints=[
+            title,
+            text_value(data.get("category")),
+            *(text_value(variant.options.get("option1")) for variant in observed_variants),
         ],
     )
     type_evidence = spec.field_evidence.get("product_type")
@@ -360,7 +495,15 @@ def extract(document: Document, requested_url: str) -> ExtractedProduct:
     images = gallery(document)
     schema = personalization(document)
     if schema.has_personalization:
-        document.html_evidence("has_personalization", True, "form")
+        if document.value("form"):
+            document.html_evidence("has_personalization", True, "form")
+        else:
+            detected = _detect_static_provider(document)
+            document.add_evidence(
+                "has_personalization",
+                True,
+                detected[1] if detected else "static provider detection",
+            )
     handle = product_handle(canonical)
     if handle:
         document.add_evidence("handle", canonical, "canonical URL /products/<handle>")

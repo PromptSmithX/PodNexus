@@ -22,6 +22,7 @@ class Rule(BaseModel):
     scope: str
     fallback: list[str]
     cardinality: Literal["one", "many", "zero_or_one"]
+    verified: bool = False
 
 
 class Registry(BaseModel):

@@ -12,6 +12,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.core.logging import redact
 from app.crawlers.base.errors import AccessDenied, FetchError, PolicyBlocked
 from app.crawlers.pipeline.normalize import canonical_url
 from app.jobs.runs import ACTIVE_RUNS, refresh_run
@@ -339,12 +340,24 @@ def fail(
                 "not_found",
                 "Source returned 404; previous observations and history retained",
             )
-    # Never include exception messages, URLs, response bodies or headers in logs/errors.
+    exc_type = type(error).__name__
+    exc_msg = " ".join(str(redact(str(error))).split())[:240]
+    details: dict[str, object] = {"error_type": exc_type}
+    if exc_msg:
+        details["error_message"] = exc_msg
+    if status:
+        details["status"] = status
     job.last_error = {
         "code": code,
-        "message": "Access restricted" if blocked else "Fetch or extraction failed",
+        "message": (
+            "Access restricted"
+            if blocked
+            else f"{exc_type}: {exc_msg}"
+            if exc_msg
+            else f"{exc_type}: Fetch or extraction failed"
+        ),
         "retryable": transient,
-        "details": {"status": status} if status else None,
+        "details": details,
     }
     job.lease_owner = None
     job.lease_until = None

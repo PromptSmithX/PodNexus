@@ -45,6 +45,11 @@ def select_product(
         urls = [candidate.data.get("url"), candidate.data.get("@id")]
         entity = candidate.data.get("mainEntityOfPage")
         urls.append(entity.get("@id") if isinstance(entity, dict) else entity)
+        offers = candidate.data.get("offers")
+        if isinstance(offers, dict):
+            urls.append(offers.get("url"))
+        elif isinstance(offers, list):
+            urls.extend(offer.get("url") for offer in offers if isinstance(offer, dict))
         score = 0
         for raw in urls:
             if isinstance(raw, str):
@@ -56,7 +61,11 @@ def select_product(
             matches.append((score, candidate))
     if matches:
         matches.sort(key=lambda item: item[0], reverse=True)
-        if sum(score == matches[0][0] for score, _ in matches) > 1:
+        top_score = matches[0][0]
+        top_matches = [candidate for score, candidate in matches if score == top_score]
+        if len(top_matches) > 1 and any(
+            candidate.data != top_matches[0].data for candidate in top_matches[1:]
+        ):
             warnings.append("ambiguous_json_ld: multiple matching Product nodes")
         return matches[0][1], warnings
     if candidates:

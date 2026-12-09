@@ -185,3 +185,70 @@ def test_personalization_only_run_requires_known_products(
         )
         assert resp.status_code == 422
 
+
+async def test_pawfecthouse_live_fixture_e2e_discovery_and_detail(
+    db_session: Session, monkeypatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("API_KEYS", "")
+    monkeypatch.setenv("DEV_DEMO_ROLE", "admin")
+    monkeypatch.setenv("FRONTEND_ORIGIN", "http://localhost:3000")
+
+    seed(db_session)
+    db_session.flush()
+
+    app = create_app()
+    app.dependency_overrides[get_session] = lambda: db_session
+
+    with TestClient(app) as client:
+        sources = client.get("/api/v1/sources").json()["items"]
+        pawfect = next(item for item in sources if item["domain"] == "pawfecthouse.com")
+
+        created = client.post(
+            "/api/v1/crawl-runs",
+            json={
+                "source_id": pawfect["id"],
+                "mode": "fixture",
+                "fixture_set": "pawfecthouse_live",
+                "levels": ["discovery", "detail"],
+                "limits": {"max_products": 30, "max_pages": 1},
+            },
+        )
+        assert created.status_code == 202
+        run_id = created.json()["id"]
+
+        sessions = sessionmaker(
+            bind=db_session.bind,
+            expire_on_commit=False,
+            join_transaction_mode="create_savepoint",
+        )
+        worker = Worker(sessions, settings=Settings(object_storage_path=tmp_path))
+        processed = await worker.drain(run_id=run_id)
+        assert processed > 0
+
+        run_body = client.get(f"/api/v1/crawl-runs/{run_id}").json()
+        # friendship-1 has p-ceramic (captured) plus other products not in pawfecthouse_live manifest.
+        assert run_body["status"] in {"succeeded", "partial"}
+        assert run_body["counters"]["succeeded"] >= 2
+
+        products = client.get("/api/v1/products?limit=50").json()["items"]
+        ceramic = next(
+            p
+            for p in products
+            if p["canonical_url"].endswith(
+                "custom-ceramic-ornament-personalized-best-friend-christmas-birthday-gifts-for-women-besties-sisters-bff-good-vibes-great-memories"
+            )
+        )
+        assert ceramic["has_personalization"] is True
+        snapshots = client.get(f"/api/v1/products/{ceramic['id']}/snapshots").json()["items"]
+        assert len(snapshots) >= 1
+        assert Decimal(str(snapshots[0]["price"])) == Decimal("22.99")
+        assert Decimal(str(snapshots[0]["rating_value"])) == Decimal("4.96")
+        assert snapshots[0]["review_count"] == 108
+
+        failed_jobs = [j for j in run_body["jobs"]["items"] if j["state"] == "failed"]
+        for job in failed_jobs:
+            assert job["last_error"]["details"]["error_type"] == "FetchError"
+            assert "FetchError:" in job["last_error"]["message"]
+
+
