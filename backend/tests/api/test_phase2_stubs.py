@@ -6,13 +6,10 @@ import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
-from app.api import ai_status, development_runs, ideas, intelligence, suppliers
+from app.api import ai_status, development_runs
 from app.api.main import create_app
 
 ROUTERS = [
-    intelligence.router,
-    suppliers.router,
-    ideas.router,
     development_runs.router,
     ai_status.router,
 ]

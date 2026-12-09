@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, Uplo
 
 from app.api.auth import authenticate, require_admin
 from app.schemas.ai import (
+    BlankDetail,
     BlankItem,
     ImportCommit,
     ImportPreview,
@@ -17,6 +18,7 @@ from app.schemas.ai import (
     SupplierItem,
 )
 from app.schemas.api import ErrorEnvelope, Page
+from app.schemas.enums import Availability, SupplierApproval, TemplateStatus
 
 router = APIRouter(responses={s: {"model": ErrorEnvelope} for s in [401, 403, 422, 501]})
 
@@ -42,6 +44,14 @@ def post_suppliers(
 )
 def get_suppliers_id_blanks(
     id: UUID,
+    product_type: str | None = None,
+    material: str | None = None,
+    shape: str | None = None,
+    market: str | None = None,
+    approval_status: SupplierApproval | None = None,
+    availability: Availability | None = None,
+    template_status: TemplateStatus | None = None,
+    q: str | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
     cursor: str | None = None,
 ) -> Page[BlankItem]:
@@ -75,10 +85,10 @@ def post_suppliers_id_imports_import_id_commit(
     raise HTTPException(501, "Phase 2 endpoint is not implemented")
 
 
-@router.get("/blanks/{id}", response_model=BlankItem, dependencies=[Depends(authenticate)])
+@router.get("/blanks/{id}", response_model=BlankDetail, dependencies=[Depends(authenticate)])
 def get_blanks_id(
     id: UUID,
-) -> BlankItem:
+) -> BlankDetail:
     raise HTTPException(501, "Phase 2 endpoint is not implemented")
 
 

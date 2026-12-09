@@ -1006,6 +1006,42 @@ export interface components {
      * @enum {string}
      */
     Availability: "available" | "limited" | "unavailable" | "unknown";
+    /** BlankDetail */
+    BlankDetail: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Supplier Id
+       * Format: uuid
+       */
+      supplier_id: string;
+      /** Sku */
+      sku: string;
+      /** Variant Key */
+      variant_key: string;
+      /** Current Revision Id */
+      current_revision_id: string | null;
+      /** Supplier Code */
+      supplier_code: string;
+      /** Revision */
+      revision: number | null;
+      approval_status: components["schemas"]["SupplierApproval"];
+      availability: components["schemas"]["Availability"];
+      /** Template Readiness */
+      template_readiness: components["schemas"]["TemplateReadinessV1"][];
+      spec: components["schemas"]["BlankRevisionV1"] | null;
+      data_origin: components["schemas"]["DataOrigin"];
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Revisions */
+      revisions: components["schemas"]["BlankRevisionItem"][];
+    };
     /** BlankItem */
     BlankItem: {
       /**
@@ -1024,6 +1060,14 @@ export interface components {
       variant_key: string;
       /** Current Revision Id */
       current_revision_id: string | null;
+      /** Supplier Code */
+      supplier_code: string;
+      /** Revision */
+      revision: number | null;
+      approval_status: components["schemas"]["SupplierApproval"];
+      availability: components["schemas"]["Availability"];
+      /** Template Readiness */
+      template_readiness: components["schemas"]["TemplateReadinessV1"][];
       spec: components["schemas"]["BlankRevisionV1"] | null;
       data_origin: components["schemas"]["DataOrigin"];
       /**
@@ -1040,6 +1084,33 @@ export interface components {
       sides: number | null;
       /** Regions */
       regions: components["schemas"]["PrintRegionV1"][];
+    };
+    /** BlankRevisionItem */
+    BlankRevisionItem: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Revision */
+      revision: number;
+      spec: components["schemas"]["BlankRevisionV1"];
+      /** Content Hash */
+      content_hash: string;
+      /** Import Id */
+      import_id: string | null;
+      /**
+       * Effective At
+       * Format: date-time
+       */
+      effective_at: string;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Templates */
+      templates: components["schemas"]["PrintTemplateV1"][];
     };
     /** BlankRevisionV1 */
     BlankRevisionV1: {
@@ -1085,6 +1156,7 @@ export interface components {
       approval_status: components["schemas"]["SupplierApproval"];
       /** Source Evidence Refs */
       source_evidence_refs: string[];
+      tolerances?: components["schemas"]["SupplierTolerancesV1"] | null;
     };
     /** Body_create_generation_api_v1_image_generations_post */
     Body_create_generation_api_v1_image_generations_post: {
@@ -1675,6 +1747,13 @@ export interface components {
       /** Finished At */
       finished_at: string | null;
     };
+    /** GeometryShapeV1 */
+    GeometryShapeV1: {
+      /** Rect */
+      rect?: [number, number, number, number] | null;
+      /** Polygon */
+      polygon?: [number, number][] | null;
+    };
     /** HTTPValidationError */
     HTTPValidationError: {
       /** Detail */
@@ -1699,6 +1778,24 @@ export interface components {
        */
       database: "ready" | "unavailable";
     };
+    /** IdeaBlankSummary */
+    IdeaBlankSummary: {
+      /**
+       * Blank Revision Id
+       * Format: uuid
+       */
+      blank_revision_id: string;
+      /** Supplier Code */
+      supplier_code: string;
+      /** Sku */
+      sku: string;
+      /** Product Type */
+      product_type: string | null;
+      /** Material */
+      material: string | null;
+      /** Shape */
+      shape: string | null;
+    };
     /** IdeaConceptV1 */
     IdeaConceptV1: {
       /** Story */
@@ -1708,6 +1805,19 @@ export interface components {
       /** Difference */
       difference: string;
     };
+    /** IdeaConceptVisual */
+    IdeaConceptVisual: {
+      /**
+       * Image Generation Id
+       * Format: uuid
+       */
+      image_generation_id: string;
+      /** Output Index */
+      output_index: number | null;
+      role: components["schemas"]["VisualRole"];
+      /** Status */
+      status: string;
+    };
     /** IdeaDependencyV1 */
     IdeaDependencyV1: {
       /** Field */
@@ -1716,6 +1826,21 @@ export interface components {
     };
     /** IdeaDetail */
     IdeaDetail: {
+      /** Title En */
+      title_en?: string | null;
+      /** Summary Vi */
+      summary_vi?: string | null;
+      target?: components["schemas"]["IdeaTargetV1"] | null;
+      blank_summary?: components["schemas"]["IdeaBlankSummary"] | null;
+      personalization_summary?:
+        | components["schemas"]["IdeaPersonalizationSummary"]
+        | null;
+      /** Complexity */
+      complexity?: string | null;
+      /** Qa Status */
+      qa_status?: ("pending" | "passed" | "flagged" | "failed") | null;
+      match_status?: components["schemas"]["MatchStatus"] | null;
+      concept_visual?: components["schemas"]["IdeaConceptVisual"] | null;
       /**
        * Id
        * Format: uuid
@@ -1745,6 +1870,16 @@ export interface components {
       updated_at: string;
       /** Revisions */
       revisions: components["schemas"]["IdeaRevisionItem"][];
+      /** Evidence Refs */
+      evidence_refs?: string[];
+      blank?: components["schemas"]["BlankItem"] | null;
+      /** Visuals */
+      visuals?: components["schemas"]["IdeaVisualItem"][];
+      validation?: components["schemas"]["ValidationReportV1"] | null;
+      /** Reviews */
+      reviews?: components["schemas"]["IdeaReviewItem"][];
+      /** Market References */
+      market_references?: components["schemas"]["IdeaMarketReference"][];
     };
     /** IdeaFieldV1 */
     IdeaFieldV1: {
@@ -1789,6 +1924,21 @@ export interface components {
     };
     /** IdeaListItem */
     IdeaListItem: {
+      /** Title En */
+      title_en?: string | null;
+      /** Summary Vi */
+      summary_vi?: string | null;
+      target?: components["schemas"]["IdeaTargetV1"] | null;
+      blank_summary?: components["schemas"]["IdeaBlankSummary"] | null;
+      personalization_summary?:
+        | components["schemas"]["IdeaPersonalizationSummary"]
+        | null;
+      /** Complexity */
+      complexity?: string | null;
+      /** Qa Status */
+      qa_status?: ("pending" | "passed" | "flagged" | "failed") | null;
+      match_status?: components["schemas"]["MatchStatus"] | null;
+      concept_visual?: components["schemas"]["IdeaConceptVisual"] | null;
       /**
        * Id
        * Format: uuid
@@ -1816,6 +1966,38 @@ export interface components {
        * Format: date-time
        */
       updated_at: string;
+    };
+    /** IdeaMarketReference */
+    IdeaMarketReference: {
+      /**
+       * Manifest Id
+       * Format: uuid
+       */
+      manifest_id: string;
+      /**
+       * Product Id
+       * Format: uuid
+       */
+      product_id: string;
+      /** Title */
+      title: string | null;
+      /** Source Url */
+      source_url: string;
+      /** Analysis Id */
+      analysis_id: string | null;
+      /** Match Id */
+      match_id: string | null;
+      /** Evidence Ids */
+      evidence_ids: string[];
+    };
+    /** IdeaPersonalizationSummary */
+    IdeaPersonalizationSummary: {
+      /** Field Count */
+      field_count: number;
+      /** Repeatable */
+      repeatable: boolean;
+      /** Max Repeat */
+      max_repeat: number | null;
     };
     /** IdeaPersonalizationV1 */
     IdeaPersonalizationV1: {
@@ -1850,6 +2032,8 @@ export interface components {
        * Format: uuid
        */
       idea_revision_id: string;
+      /** Expected Revision Id */
+      expected_revision_id?: string | null;
       decision: components["schemas"]["IdeaReviewDecision"];
       /** Reason Code */
       reason_code?: string | null;
@@ -1868,6 +2052,8 @@ export interface components {
        * Format: uuid
        */
       idea_revision_id: string;
+      /** Expected Revision Id */
+      expected_revision_id?: string | null;
       decision: components["schemas"]["IdeaReviewDecision"];
       /** Reason Code */
       reason_code?: string | null;
@@ -2384,7 +2570,42 @@ export interface components {
        * Format: date-time
        */
       created_at: string;
+      /** Title */
+      title: string | null;
+      /**
+       * Source Id
+       * Format: uuid
+       */
+      source_id: string;
+      /** Source Domain */
+      source_domain: string;
+      /** Source Url */
+      source_url: string;
+      hero_image: components["schemas"]["ImageMeta"] | null;
+      /** Product Type */
+      product_type: string | null;
+      /** Material */
+      material: string | null;
+      /** Shape */
+      shape: string | null;
+      /** Latest Price */
+      latest_price: string | null;
+      /** Currency */
+      currency: string | null;
+      /** Review Count */
+      review_count: number | null;
+      /** Rating Scope */
+      rating_scope: string | null;
+      /** Merchant Claims */
+      merchant_claims: components["schemas"]["SalesSignal"][];
+      analysis_status: components["schemas"]["AnalysisStatus"] | null;
+      match_summary: components["schemas"]["OpportunityMatchSummary"];
       manifest: components["schemas"]["AnalysisInputManifestV1"];
+      latest_analysis: components["schemas"]["AnalysisItem"] | null;
+      /** Matches */
+      matches: components["schemas"]["MatchItem"][];
+      /** Related Idea Ids */
+      related_idea_ids: string[];
     };
     /** OpportunityListItem */
     OpportunityListItem: {
@@ -2405,6 +2626,44 @@ export interface components {
        * Format: date-time
        */
       created_at: string;
+      /** Title */
+      title: string | null;
+      /**
+       * Source Id
+       * Format: uuid
+       */
+      source_id: string;
+      /** Source Domain */
+      source_domain: string;
+      /** Source Url */
+      source_url: string;
+      hero_image: components["schemas"]["ImageMeta"] | null;
+      /** Product Type */
+      product_type: string | null;
+      /** Material */
+      material: string | null;
+      /** Shape */
+      shape: string | null;
+      /** Latest Price */
+      latest_price: string | null;
+      /** Currency */
+      currency: string | null;
+      /** Review Count */
+      review_count: number | null;
+      /** Rating Scope */
+      rating_scope: string | null;
+      /** Merchant Claims */
+      merchant_claims: components["schemas"]["SalesSignal"][];
+      analysis_status: components["schemas"]["AnalysisStatus"] | null;
+      match_summary: components["schemas"]["OpportunityMatchSummary"];
+    };
+    /** OpportunityMatchSummary */
+    OpportunityMatchSummary: {
+      best_status: components["schemas"]["MatchStatus"] | null;
+      /** Eligible Count */
+      eligible_count: number;
+      /** Sourcing Required */
+      sourcing_required: boolean;
     };
     /** OpportunityScoreV1 */
     OpportunityScoreV1: {
@@ -2896,6 +3155,29 @@ export interface components {
       /** Warnings */
       warnings?: string[];
     };
+    /** PrintRegionGeometryV1 */
+    PrintRegionGeometryV1: {
+      /**
+       * Coordinate System
+       * @enum {string}
+       */
+      coordinate_system: "normalized_0_1" | "mm";
+      /** Canvas W */
+      canvas_w: number;
+      /** Canvas H */
+      canvas_h: number;
+      /** Safe */
+      safe: components["schemas"]["GeometryShapeV1"][];
+      /** Bleed */
+      bleed: components["schemas"]["GeometryShapeV1"][];
+      /** Exclusion */
+      exclusion: components["schemas"]["GeometryShapeV1"][];
+      /**
+       * Side
+       * @enum {string}
+       */
+      side: "front" | "back";
+    };
     /** PrintRegionV1 */
     PrintRegionV1: {
       /** Key */
@@ -2912,6 +3194,15 @@ export interface components {
       exclusion_mask_ref: string | null;
       /** Allowed Formats */
       allowed_formats: string[];
+    };
+    /** PrintTemplateV1 */
+    PrintTemplateV1: {
+      /** Region Key */
+      region_key: string;
+      status: components["schemas"]["TemplateStatus"];
+      geometry: components["schemas"]["PrintRegionGeometryV1"] | null;
+      /** Source Ref */
+      source_ref: string | null;
     };
     /** ProductAnalysisV1 */
     ProductAnalysisV1: {
@@ -3696,6 +3987,24 @@ export interface components {
        */
       updated_at: string;
     };
+    /** SupplierTolerancesV1 */
+    SupplierTolerancesV1: {
+      /** Size Mm */
+      size_mm?: string | null;
+      /** Notes */
+      notes?: string | null;
+    };
+    /** TemplateReadinessV1 */
+    TemplateReadinessV1: {
+      /** Region Key */
+      region_key: string;
+      status: components["schemas"]["TemplateStatus"];
+    };
+    /**
+     * TemplateStatus
+     * @enum {string}
+     */
+    TemplateStatus: "verified" | "unverified" | "template_unknown";
     /** ValidationCheckV1 */
     ValidationCheckV1: {
       /** Code */
@@ -5978,6 +6287,16 @@ export interface operations {
       query?: {
         limit?: number;
         cursor?: string | null;
+        data_origin?: components["schemas"]["DataOrigin"] | null;
+        source_id?: string | null;
+        market?: string | null;
+        product_type?: string | null;
+        material?: string | null;
+        status?: components["schemas"]["OpportunityStatus"] | null;
+        analysis_status?: components["schemas"]["AnalysisStatus"] | null;
+        has_eligible_match?: boolean | null;
+        min_coverage?: number | null;
+        sort?: "score" | "created_at";
       };
       header?: never;
       path?: never;
@@ -6169,7 +6488,7 @@ export interface operations {
     };
     responses: {
       /** @description Successful Response */
-      200: {
+      202: {
         headers: {
           [name: string]: unknown;
         };
@@ -6297,7 +6616,7 @@ export interface operations {
     };
     responses: {
       /** @description Successful Response */
-      200: {
+      202: {
         headers: {
           [name: string]: unknown;
         };
@@ -6467,6 +6786,14 @@ export interface operations {
   get_suppliers_id_blanks_api_v1_suppliers__id__blanks_get: {
     parameters: {
       query?: {
+        product_type?: string | null;
+        material?: string | null;
+        shape?: string | null;
+        market?: string | null;
+        approval_status?: components["schemas"]["SupplierApproval"] | null;
+        availability?: components["schemas"]["Availability"] | null;
+        template_status?: components["schemas"]["TemplateStatus"] | null;
+        q?: string | null;
         limit?: number;
         cursor?: string | null;
       };
@@ -6671,7 +6998,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["BlankItem"];
+          "application/json": components["schemas"]["BlankDetail"];
         };
       };
       /** @description Unauthorized */
@@ -6840,6 +7167,18 @@ export interface operations {
       query?: {
         limit?: number;
         cursor?: string | null;
+        pipeline_status?: components["schemas"]["IdeaPipelineStatus"] | null;
+        review_status?: components["schemas"]["IdeaReviewStatus"] | null;
+        data_origin?: components["schemas"]["DataOrigin"] | null;
+        product_type?: string | null;
+        niche?: string | null;
+        supplier_id?: string | null;
+        created_from?: string | null;
+        created_to?: string | null;
+        match_status?: components["schemas"]["MatchStatus"] | null;
+        concept_family_id?: string | null;
+        sort?: "score" | "created_at";
+        include_rejected?: boolean;
       };
       header?: never;
       path?: never;
