@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
@@ -380,10 +381,42 @@ class DevelopmentRunItem(Contract):
     finished_at: datetime | None
 
 
+class StageStateCounts(Contract):
+    queued: int = Field(0, ge=0)
+    running: int = Field(0, ge=0)
+    retry_wait: int = Field(0, ge=0)
+    succeeded: int = Field(0, ge=0)
+    skipped: int = Field(0, ge=0)
+    blocked: int = Field(0, ge=0)
+    failed: int = Field(0, ge=0)
+    canceled: int = Field(0, ge=0)
+    ambiguous: int = Field(0, ge=0)
+
+
+class WorkflowStageSummary(Contract):
+    stage: StageName
+    counts: StageStateCounts = Field(default_factory=StageStateCounts)
+    first_started_at: datetime | None = None
+    last_finished_at: datetime | None = None
+    reserved_usd: DecimalString = Decimal("0")
+    consumed_usd: DecimalString = Decimal("0")
+    uncertain_usd: DecimalString = Decimal("0")
+
+
+class WorkflowSpendSummary(Contract):
+    reserved_usd: DecimalString = Decimal("0")
+    consumed_usd: DecimalString = Decimal("0")
+    uncertain_usd: DecimalString = Decimal("0")
+    images_requested: int = Field(0, ge=0)
+    images_succeeded: int = Field(0, ge=0)
+
+
 class DevelopmentRunDetail(DevelopmentRunItem):
     params: DevelopmentRunCreate
     error: dict[str, JsonValue] | None
     cancel_requested_at: datetime | None
+    stages: list[WorkflowStageSummary] = Field(default_factory=list)
+    spend: WorkflowSpendSummary = Field(default_factory=WorkflowSpendSummary)
 
 
 class WorkflowEventItem(Contract):
