@@ -1,0 +1,271 @@
+{
+  "description": "SYNTHETIC architecture examples; data_origin=fixture; IDs adapted server-side",
+  "data_origin": "fixture",
+  "examples": [
+    {
+      "schema_version": "1.0",
+      "product_id": "00000000-0000-0000-0000-000000000001",
+      "input_manifest_id": "00000000-0000-0000-0000-000000000001",
+      "physical_hypotheses": [
+        {
+          "field": "shape",
+          "value": "circle",
+          "confidence": "high",
+          "evidence_refs": [
+            "00000000-0000-0000-0000-000000000001"
+          ],
+          "basis": "inferred"
+        }
+      ],
+      "creative_features": {
+        "niche": "friendship",
+        "recipients": [
+          "best_friend"
+        ],
+        "occasions": [
+          "birthday",
+          "christmas"
+        ],
+        "emotional_value": "shared_memories",
+        "art_style": "watercolor",
+        "pattern": "botanical_border",
+        "layout": "quote_top_subject_center_names_bottom",
+        "palette": [
+          "#E7B4BC",
+          "#748D78"
+        ],
+        "personalization_mechanisms": [
+          "repeatable_character_group",
+          "selectable_quote",
+          "name_text"
+        ],
+        "selling_angle_hypothesis": "commemorate shared experiences"
+      },
+      "uncertainties": [
+        "print technology cannot be established from image"
+      ],
+      "evidence_refs": [
+        "00000000-0000-0000-0000-000000000001"
+      ],
+      "prompt_version": "vision.v1"
+    },
+    {
+      "supplier_id": "00000000-0000-0000-0000-000000000001",
+      "sku": "<supplier sku>",
+      "variant_key": "<variant>",
+      "product_type": "ornament",
+      "material": "ceramic",
+      "shape": "circle",
+      "shape_mode": "fixed",
+      "dimensions_mm": {
+        "width": 72,
+        "height": 72,
+        "thickness": 3
+      },
+      "print": {
+        "technology": null,
+        "sides": 1,
+        "regions": [
+          {
+            "key": "front",
+            "template_id": null,
+            "required_dpi": null,
+            "bleed_mm": null,
+            "safe_mask_ref": null,
+            "exclusion_mask_ref": null,
+            "allowed_formats": []
+          }
+        ]
+      },
+      "market": "US",
+      "unit_cost": null,
+      "currency": null,
+      "shipping_cost": null,
+      "lead_time_days": null,
+      "availability": "unknown",
+      "approval_status": "candidate",
+      "source_evidence_refs": []
+    },
+    {
+      "schema_version": "1.0",
+      "title_en": "Coffee Constellations",
+      "summary_vi": "Mỗi người bạn là một tách cà phê trong chòm sao tình bạn.",
+      "market_reference_ids": [
+        "00000000-0000-0000-0000-000000000001"
+      ],
+      "evidence_refs": [
+        "00000000-0000-0000-0000-000000000001"
+      ],
+      "blank_revision_id": "00000000-0000-0000-0000-000000000001",
+      "target": {
+        "niche": "friendship",
+        "recipient": "best_friend",
+        "occasion": [
+          "birthday",
+          "christmas"
+        ],
+        "emotion": "shared_rituals"
+      },
+      "concept": {
+        "story": "Coffee cups arranged as a constellation",
+        "selling_angle": "Personalize a shared ritual",
+        "difference": "Radial constellation rather than back-view characters"
+      },
+      "art_direction": {
+        "style": "hand-drawn watercolor",
+        "pattern": "coffee stars and botanical accents",
+        "palette": [
+          "#F4E8D8",
+          "#815D49",
+          "#426A68"
+        ],
+        "typography": "licensed readable serif"
+      },
+      "layout": {
+        "coordinate_system": "normalized_0_1",
+        "print_region": "front",
+        "template_revision_id": "00000000-0000-0000-0000-000000000001",
+        "zones": [
+          {
+            "id": "title",
+            "rect": [
+              0.2,
+              0.21,
+              0.6,
+              0.12
+            ]
+          },
+          {
+            "id": "cups",
+            "rect": [
+              0.21,
+              0.36,
+              0.58,
+              0.37
+            ]
+          },
+          {
+            "id": "names",
+            "rect": [
+              0.26,
+              0.76,
+              0.48,
+              0.09
+            ]
+          }
+        ],
+        "layout_variants": [
+          {
+            "count_range": [
+              2,
+              3
+            ],
+            "strategy": "arc"
+          },
+          {
+            "count_range": [
+              4,
+              6
+            ],
+            "strategy": "two_rows"
+          }
+        ]
+      },
+      "personalization": {
+        "fields": [
+          {
+            "key": "friend_count",
+            "type": "integer_select",
+            "options": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ],
+            "required": true
+          },
+          {
+            "key": "cup_color",
+            "type": "enum",
+            "repeat_by": "friend_count",
+            "options": [
+              "cream",
+              "teal",
+              "rose"
+            ],
+            "required": true
+          },
+          {
+            "key": "name",
+            "type": "text",
+            "repeat_by": "friend_count",
+            "max_length": 12,
+            "required": true
+          }
+        ],
+        "dependencies": [],
+        "overflow_policy": "fit_then_reject",
+        "defaults": {
+          "friend_count": 3
+        }
+      },
+      "asset_plan": [
+        {
+          "key": "cup_body",
+          "kind": "illustration",
+          "variants": [
+            "cream",
+            "teal",
+            "rose"
+          ],
+          "anchor": "center",
+          "layer_order": 20
+        },
+        {
+          "key": "background",
+          "kind": "pattern",
+          "layer_order": 0
+        }
+      ],
+      "visual_requests": [
+        {
+          "role": "concept_artwork",
+          "reference_policy": "blank_geometry_only"
+        },
+        {
+          "role": "product_mockup",
+          "reference_policy": "original_artwork_plus_blank"
+        }
+      ],
+      "production": {
+        "status": "concept_only",
+        "complexity": "medium",
+        "risks": [
+          "Verify minimum type size at six names"
+        ],
+        "designer_checks": [
+          "font licensing",
+          "supplier template",
+          "layer alignment"
+        ]
+      }
+    },
+    {
+      "mode": "fixture",
+      "market_source_ids": [
+        "00000000-0000-0000-0000-000000000001"
+      ],
+      "supplier_ids": [
+        "00000000-0000-0000-0000-000000000001"
+      ],
+      "market": "US",
+      "target_ideas": 5,
+      "max_candidates": 10,
+      "max_images": 10,
+      "max_cost_usd": "0.00",
+      "snapshot_cutoff": null,
+      "reuse_existing_crawl": true
+    }
+  ]
+}

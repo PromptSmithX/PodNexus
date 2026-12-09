@@ -71,8 +71,36 @@ def test_server_error_and_permission_envelopes():
 
 def test_openapi_has_all_endpoint_contracts():
     schema = create_app().openapi()
-    assert len(schema["paths"]) == 24
-    assert sum(len(operations) for operations in schema["paths"].values()) == 27
+    original_operations = {
+        "/api/v1/health": ["get"],
+        "/api/v1/sources": ["get"],
+        "/api/v1/sources/{id}": ["get", "patch"],
+        "/api/v1/collections": ["get"],
+        "/api/v1/crawl-runs": ["post", "get"],
+        "/api/v1/crawl-runs/{id}": ["get"],
+        "/api/v1/crawl-runs/{id}/cancel": ["post"],
+        "/api/v1/crawl-jobs/{id}/retry": ["post"],
+        "/api/v1/products": ["get"],
+        "/api/v1/products/{id}": ["get"],
+        "/api/v1/products/{id}/snapshots": ["get"],
+        "/api/v1/products/{id}/images": ["get"],
+        "/api/v1/products/{id}/personalization": ["get"],
+        "/api/v1/products/{id}/evidence": ["get"],
+        "/api/v1/products/{id}/export": ["get"],
+        "/api/v1/dashboard/summary": ["get"],
+        "/api/v1/muse/status": ["get"],
+        "/api/v1/muse/login": ["post"],
+        "/api/v1/muse/signout": ["post"],
+        "/api/v1/muse/use-bundled": ["post"],
+        "/api/v1/image-generations": ["post", "get"],
+        "/api/v1/image-generations/{generation_id}": ["get"],
+        "/api/v1/image-generations/{generation_id}/outputs/{n}": ["get"],
+        "/api/v1/image-generations/{generation_id}/retry": ["post"],
+    }
+    for path, methods in original_operations.items():
+        assert set(methods).issubset(schema["paths"][path])
+    assert len(schema["paths"]) == 49
+    assert sum(len(operations) for operations in schema["paths"].values()) == 56
     assert schema["paths"]["/api/v1/crawl-runs"]["post"]["responses"]["202"]
     assert "ResearchExport" in schema["components"]["schemas"]
 

@@ -11,10 +11,15 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 from starlette.middleware.cors import CORSMiddleware
 
+from app.api.ai_status import router as ai_status_router
 from app.api.auth import APISettings, AuthenticationNotConfigured, require_auth_configuration
+from app.api.development_runs import router as development_runs_router
+from app.api.ideas import router as ideas_router
 from app.api.images import router as images_router
+from app.api.intelligence import router as intelligence_router
 from app.api.routes import router
 from app.api.run_control import RunControlFailure
+from app.api.suppliers import router as suppliers_router
 from app.core.logging import configure_logging
 from app.crawlers.base.errors import AccessDenied, CrawlError, PolicyBlocked
 from app.crawlers.pipeline.registry import register_default_adapters
@@ -81,7 +86,7 @@ def create_app() -> FastAPI:
         CORSMiddleware,
         allow_origins=[APISettings().frontend_origin],
         allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
-        allow_headers=["X-API-Key", "X-Request-ID", "Content-Type"],
+        allow_headers=["X-API-Key", "X-Request-ID", "Content-Type", "Idempotency-Key"],
         expose_headers=["X-Request-ID", "X-Demo-Mode"],
     )
 
@@ -131,6 +136,11 @@ def create_app() -> FastAPI:
 
     app.include_router(router, prefix="/api/v1")
     app.include_router(images_router, prefix="/api/v1")
+    app.include_router(intelligence_router, prefix="/api/v1")
+    app.include_router(suppliers_router, prefix="/api/v1")
+    app.include_router(ideas_router, prefix="/api/v1")
+    app.include_router(development_runs_router, prefix="/api/v1")
+    app.include_router(ai_status_router, prefix="/api/v1")
     return app
 
 

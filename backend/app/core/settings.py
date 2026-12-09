@@ -1,8 +1,9 @@
+from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -29,6 +30,41 @@ class Settings(BaseSettings):
     # Sent on every crawler request so the site can recognise (and allowlist) this crawler.
     crawl_user_agent: str = "POD-Market-Intelligence-Crawler/0.1"
     evidence_max_excerpt_chars: int = Field(2000, ge=1, le=2000)
+    ai_live_enabled: bool = False
+    ai_workflow_enabled: bool = False
+    ai_vision_provider: Literal["mock", "gemini"] = "mock"
+    ai_vision_model: str | None = None
+    ai_reasoning_provider: Literal["mock", "gemini"] = "mock"
+    ai_reasoning_model: str | None = None
+    ai_image_provider: Literal["mock", "muse"] = "mock"
+    gemini_api_key: SecretStr | None = None
+    ai_daily_budget_usd: Decimal = Field(Decimal(0), ge=0)
+    ai_run_budget_usd: Decimal = Field(Decimal(0), ge=0)
+    ai_gemini_max_cost_per_call_usd: Decimal | None = Field(None, gt=0)
+    ai_gemini_price_input_per_mtok_usd: Decimal | None = Field(None, ge=0)
+    ai_gemini_price_output_per_mtok_usd: Decimal | None = Field(None, ge=0)
+    ai_max_images_per_idea: int = Field(2, ge=0)
+    ai_max_attempts: int = Field(3, ge=1)
+    ai_request_timeout_seconds: float = Field(60, gt=0)
+    workflow_scheduler_enabled: bool = False
+    workflow_schedule_cron: str | None = None
+
+
+def ai_live_ready(settings: Settings) -> tuple[bool, list[str]]:
+    reasons: list[str] = []
+    if not settings.ai_live_enabled:
+        reasons.append("ai_live_disabled")
+    if not settings.gemini_api_key or not settings.gemini_api_key.get_secret_value().strip():
+        reasons.append("gemini_key_missing")
+    if not settings.ai_vision_model or not settings.ai_vision_model.strip():
+        reasons.append("vision_model_missing")
+    if not settings.ai_reasoning_model or not settings.ai_reasoning_model.strip():
+        reasons.append("reasoning_model_missing")
+    if settings.ai_daily_budget_usd <= 0 or settings.ai_run_budget_usd <= 0:
+        reasons.append("budget_zero")
+    if settings.ai_gemini_max_cost_per_call_usd is None:
+        reasons.append("price_cap_missing")
+    return not reasons, reasons
 
 
 @lru_cache

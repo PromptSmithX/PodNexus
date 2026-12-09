@@ -1,0 +1,335 @@
+"""Provider transport and public Phase 2 API DTOs; secrets never belong here."""
+
+from datetime import datetime
+from typing import Literal
+from uuid import UUID
+
+from pydantic import Field, JsonValue
+
+from app.schemas.creative import DesignerBriefV1, ProductIdeaSpecV1, ValidationReportV1
+from app.schemas.enums import (
+    AnalysisStatus,
+    CostStatus,
+    DataOrigin,
+    IdeaPipelineStatus,
+    IdeaReviewDecision,
+    IdeaReviewStatus,
+    ImportStatus,
+    MatchReviewStatus,
+    ProviderProfile,
+    SourcingStatus,
+    StageName,
+    SupplierApproval,
+    VisualRole,
+    WorkflowMode,
+    WorkflowStatus,
+)
+from app.schemas.extraction import Contract, DecimalString
+from app.schemas.intelligence import AnalysisInputManifestV1, OpportunityScoreV1, ProductAnalysisV1
+from app.schemas.suppliers import BlankRevisionV1, MatchResultV1
+from app.schemas.workflow import DevelopmentRunCreate, RunCountersV2
+
+
+class ProviderImage(Contract):
+    data: bytes = Field(exclude=True)
+    mime: Literal["image/png", "image/jpeg", "image/webp"]
+
+
+class StructuredRequest(Contract):
+    system_instruction: str
+    untrusted_data_blocks: list[str]
+    response_json_schema: dict[str, JsonValue]
+    max_output_tokens: int = Field(ge=1)
+
+
+class VisionRequest(StructuredRequest):
+    images: list[ProviderImage] = Field(max_length=4)
+
+
+class ProviderUsage(Contract):
+    input_tokens: int | None = Field(None, ge=0)
+    output_tokens: int | None = Field(None, ge=0)
+
+
+class StructuredResult(Contract):
+    parsed_json: dict[str, JsonValue]
+    raw_text: str
+    usage: ProviderUsage
+    provider: str
+    model: str | None
+    latency_ms: int = Field(ge=0)
+    finish_reason: str | None
+
+
+class ProviderCapabilities(Contract):
+    references: bool
+    aspect_ratio: bool
+    size: bool
+    transparent_background: bool
+    structured_json: bool
+    idempotency: bool
+    usage: bool
+    supported_inputs: list[str]
+
+
+class ImageRequest(Contract):
+    prompt: str
+    repeat: int = Field(1, ge=1, le=4)
+    reference: ProviderImage | None = None
+    idempotency_key: str
+
+
+class ProviderHandle(Contract):
+    job_ids: list[str]
+
+
+class ProviderOutput(Contract):
+    asset_id: str
+
+
+class GenerationState(Contract):
+    status: str
+    outputs: list[ProviderOutput]
+
+
+class VerifiedImage(Contract):
+    data: bytes = Field(exclude=True)
+    mime: str
+
+
+class OpportunityListItem(Contract):
+    id: UUID
+    product_id: UUID
+    data_origin: DataOrigin
+    score: OpportunityScoreV1 | None
+    created_at: datetime
+
+
+class OpportunityDetail(OpportunityListItem):
+    manifest: AnalysisInputManifestV1
+
+
+class AnalysisCreate(Contract):
+    provider_profile: ProviderProfile = ProviderProfile.MOCK
+    policy_version: str = "manifest.v1"
+
+
+class AnalysisItem(Contract):
+    id: UUID
+    manifest_id: UUID
+    status: AnalysisStatus
+    provider: str
+    model: str | None
+    result: ProductAnalysisV1 | None
+    error: dict[str, JsonValue] | None
+    cost_usd: DecimalString | None
+    cost_status: CostStatus
+    data_origin: DataOrigin
+    created_at: datetime
+
+
+class MatchCreate(Contract):
+    analysis_id: UUID | None = None
+
+
+class MatchItem(Contract):
+    id: UUID
+    manifest_id: UUID
+    analysis_id: UUID | None
+    blank_revision_id: UUID
+    matcher_version: str
+    result: MatchResultV1
+    review_status: MatchReviewStatus
+    data_origin: DataOrigin
+    created_at: datetime
+
+
+class SupplierCreate(Contract):
+    code: str = Field(min_length=1)
+    name: str = Field(min_length=1)
+    approval_status: SupplierApproval = SupplierApproval.CANDIDATE
+    data_origin: DataOrigin
+    source_ref: str | None = None
+    notes: str | None = None
+
+
+class SupplierItem(SupplierCreate):
+    id: UUID
+    created_at: datetime
+    updated_at: datetime
+
+
+class BlankItem(Contract):
+    id: UUID
+    supplier_id: UUID
+    sku: str
+    variant_key: str
+    current_revision_id: UUID | None
+    spec: BlankRevisionV1 | None
+    data_origin: DataOrigin
+    created_at: datetime
+
+
+class ImportPreview(Contract):
+    id: UUID
+    supplier_id: UUID
+    status: ImportStatus
+    row_count: int
+    report: dict[str, JsonValue]
+    data_origin: DataOrigin
+    created_at: datetime
+
+
+class ImportCommit(Contract):
+    confirm: bool
+
+
+class MatchReview(Contract):
+    review_status: MatchReviewStatus
+    reason: str = Field(min_length=1)
+
+
+class SourcingRequestItem(Contract):
+    id: UUID
+    manifest_id: UUID
+    status: SourcingStatus
+    matcher_version: str
+    reason_codes: list[str]
+    data_origin: DataOrigin
+    created_at: datetime
+    resolved_at: datetime | None
+
+
+class IdeaListItem(Contract):
+    id: UUID
+    concept_family_id: UUID
+    pipeline_status: IdeaPipelineStatus
+    review_status: IdeaReviewStatus
+    current_revision_id: UUID | None
+    score: DecimalString | None
+    data_origin: DataOrigin
+    created_at: datetime
+    updated_at: datetime
+
+
+class IdeaRevisionCreate(Contract):
+    parent_revision_id: UUID
+    spec: ProductIdeaSpecV1
+
+
+class IdeaRevisionItem(Contract):
+    id: UUID
+    idea_id: UUID
+    revision: int
+    parent_revision_id: UUID | None
+    spec: ProductIdeaSpecV1
+    validation: ValidationReportV1
+    created_at: datetime
+
+
+class IdeaDetail(IdeaListItem):
+    revisions: list[IdeaRevisionItem]
+
+
+class IdeaReviewCreate(Contract):
+    idea_revision_id: UUID
+    decision: IdeaReviewDecision
+    reason_code: str | None = None
+    reason_text: str | None = None
+
+
+class IdeaReviewItem(IdeaReviewCreate):
+    id: UUID
+    idea_id: UUID
+    actor: str
+    created_at: datetime
+
+
+class IdeaVisualCreate(Contract):
+    idea_revision_id: UUID
+    roles: list[VisualRole] = Field(min_length=1, max_length=2)
+
+
+class IdeaVisualItem(Contract):
+    id: UUID
+    idea_revision_id: UUID
+    image_generation_id: UUID
+    role: VisualRole
+    qa_status: Literal["pending", "passed", "flagged", "failed"]
+    data_origin: DataOrigin
+    created_at: datetime
+
+
+class DevelopmentRunItem(Contract):
+    id: UUID
+    mode: WorkflowMode
+    provider_profile: ProviderProfile
+    status: WorkflowStatus
+    data_origin: DataOrigin
+    counters: RunCountersV2
+    budget_usd: DecimalString
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+
+
+class DevelopmentRunDetail(DevelopmentRunItem):
+    params: DevelopmentRunCreate
+    error: dict[str, JsonValue] | None
+    cancel_requested_at: datetime | None
+
+
+class WorkflowEventItem(Contract):
+    id: UUID
+    run_id: UUID
+    stage_job_id: UUID | None
+    stage: StageName | None
+    event_type: str
+    entity_id: UUID | None
+    reason_code: str | None
+    duration_ms: int | None
+    provider: str | None
+    model: str | None
+    usage: ProviderUsage | None
+    created_at: datetime
+
+
+class RunCancel(Contract):
+    reason: str | None = None
+
+
+class StageRetry(Contract):
+    confirm_ambiguous: bool = False
+
+
+class StageRetryResult(Contract):
+    id: UUID
+    run_id: UUID
+    state: str
+
+
+class AIProviderStatus(Contract):
+    operation: Literal["vision", "reasoning", "image"]
+    provider: str
+    model: str | None
+    ready: bool
+    reason_codes: list[str]
+
+
+class AIUsageItem(Contract):
+    id: UUID
+    operation: str
+    provider: str
+    model: str | None
+    workflow_run_id: UUID | None
+    stage_job_id: UUID | None
+    usage: ProviderUsage
+    images: int | None
+    cost_usd: DecimalString | None
+    cost_status: CostStatus
+    data_origin: DataOrigin
+    created_at: datetime
+
+
+# Brief is imported here as a public API DTO for generated clients.
+BriefResponse = DesignerBriefV1
