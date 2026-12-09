@@ -17,6 +17,7 @@ AIErrorCode = Literal[
     "quota",
     "rate_limited",
     "content_blocked",
+    "invalid_request",
     "invalid_output",
     "timeout",
     "network",

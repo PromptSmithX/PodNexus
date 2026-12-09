@@ -96,3 +96,11 @@ Modified files:
 - `frontend/lib/api/generated.ts`
 
 Remaining work / limitations: P2B-P2F implement business services, budgets/workflow execution and employee UI using these frozen contracts. Live crawl and paid Gemini/Muse validation were not run; live count is 0. Supplier approval/licensing, commercial pricing and production readiness remain owner decisions. No pending P2A blockers, no live calls, no merge and no push. The copied root architecture spec is an untracked reference from main and intentionally excluded from the commit.
+
+## P2A coordinator review: Gemini JSON Schema and bad requests
+
+Addressed review items 1 and 2 in a new commit (the foundation commit is not amended). Offline inspection of installed google-genai 3.8.0 via `types.GenerateContentConfig.model_fields` confirmed `response_json_schema` exists and accepts raw JSON Schema, including `$defs`, `$ref` and nullable `anyOf`; `response_schema` is the separate SDK OpenAPI-subset field. Gemini now sets `response_json_schema` and leaves `response_schema` unset. The injected-client request test uses a nested Pydantic schema with definitions, a reference and a nullable field, asserts exact raw-schema preservation, and verifies the other field is null.
+
+HTTP 400 now maps to the new non-retryable AIErrorCode `invalid_request`; malformed model output continues to use `invalid_output`. Updated the frozen contract document and added a sanitized HTTP 400 regression case. Modified paths: `backend/app/ai/base.py`, `backend/app/ai/providers/gemini.py`, `backend/tests/unit/ai/test_providers.py`, `docs/architecture/phase2-contracts.md`, and this implementation log. No API DTO or database shape changed, so generated client and migration artifacts are unchanged.
+
+Validation uses `$env:TEST_DATABASE_URL='postgresql+psycopg://pod:pod@localhost:5432/pod_test_p2a'`: whole `uv run pytest -q`, focused `uv run pytest tests/unit/ai -q`, `uv run ruff check .` and `uv run mypy app`; all exited 0: whole suite 546 passed in 116.40s, focused AI suite 19 passed in 1.03s, ruff all checks passed, and mypy no issues in 92 source files. `git diff --check` also exited 0. No network or paid API calls were made.

@@ -1310,6 +1310,7 @@ AIErrorCode = Literal[
     "quota",
     "rate_limited",
     "content_blocked",
+    "invalid_request",
     "invalid_output",
     "timeout",
     "network",
@@ -1352,7 +1353,7 @@ class ImageProvider(Protocol):
 
 build_providers(settings, profile, *, mode) returns Providers(vision, reasoning, image). Profile mock always returns deterministic structured mocks and the existing Muse MockProvider wrapper, regardless of configured live settings. Fixture + configured is rejected with disabled/fixture_configured_forbidden so fixture runs cannot spend money. Configured live requires ai_live_ready and both brain provider settings set to gemini; missing gates raise disabled without constructing an SDK client. There is no silent fallback. ai_image_provider=mock uses the W6 mock; muse delegates to the existing MUSE_PROVIDER choice.
 
-GeminiProvider accepts an injected fake client for tests; production uses genai.Client(api_key=..., http_options timeout). generate_content receives response_mime_type=application/json, requested response_schema, response_modalities=[TEXT], max_output_tokens, and image types.Part.from_bytes. System instructions are separate; untrusted blocks are JSON-encoded in explicit delimiters and never interpolated as instructions. Keys and prompts are not logged. API, network, timeout, safety and invalid JSON failures map to sanitized AIProviderError; retry-after is retained where available. Usage tokens remain null if absent; no hardcoded model or price.
+GeminiProvider accepts an injected fake client for tests; production uses genai.Client(api_key=..., http_options timeout). generate_content receives response_mime_type=application/json, requested raw response_json_schema ($defs/$ref and nullable anyOf are preserved; response_schema is omitted), response_modalities=[TEXT], max_output_tokens, and image types.Part.from_bytes. System instructions are separate; untrusted blocks are JSON-encoded in explicit delimiters and never interpolated as instructions. Keys and prompts are not logged. HTTP 400 maps to non-retryable invalid_request; invalid_output is reserved for invalid model output. API, network, timeout, safety and invalid JSON failures map to sanitized AIProviderError; retry-after is retained where available. Usage tokens remain null if absent; no hardcoded model or price.
 
 MockStructuredProvider hashes the request including image bytes, yields schema specimens with [MOCK] SYNTHETIC text, and accepts a mapping of schema title -> fixture factory(digest, schema). Registered fixture factories belong in explicit test/demo bootstrap. Enum/constant/UUID/date values retain schema-required encodings rather than impossible text prefixes. No fake business observations are stored by provider construction. json_repair.validate_structured(raw, model, repair=...) validates, permits at most one repair callback and raises invalid_output with sanitized field/type diagnostics after failure.
 

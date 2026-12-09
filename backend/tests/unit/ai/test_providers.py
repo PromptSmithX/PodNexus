@@ -39,9 +39,15 @@ def client(response=None, error=None):
 
 
 async def test_gemini_request_shape_and_usage():
+    class Observation(BaseModel):
+        label: str | None
+
+    class Response(BaseModel):
+        observation: Observation
+
     fake, call = client(
         SimpleNamespace(
-            text='{"label":"result"}',
+            text='{"observation":{"label":"result"}}',
             prompt_feedback=None,
             candidates=[SimpleNamespace(finish_reason=SimpleNamespace(value="STOP"))],
             usage_metadata=SimpleNamespace(prompt_token_count=14, candidates_token_count=9),
@@ -51,21 +57,30 @@ async def test_gemini_request_shape_and_usage():
         api_key="never-sent-test-key", model="configured-test-model", client=fake
     )
     req = VisionRequest(
-        **request().model_dump(), images=[ProviderImage(data=b"image-bytes", mime="image/png")]
+        **request()
+        .model_copy(update={"response_json_schema": Response.model_json_schema()})
+        .model_dump(),
+        images=[ProviderImage(data=b"image-bytes", mime="image/png")],
     )
     result = await provider.analyze(req)
     kwargs = call.call_args.kwargs
     assert kwargs["model"] == "configured-test-model"
     config = kwargs["config"]
     assert config.response_mime_type == "application/json"
-    assert config.response_schema == req.response_json_schema
+    assert "$defs" in req.response_json_schema
+    assert "$ref" in req.response_json_schema["properties"]["observation"]
+    assert {"type": "null"} in req.response_json_schema["$defs"]["Observation"]["properties"][
+        "label"
+    ]["anyOf"]
+    assert config.response_json_schema == req.response_json_schema
+    assert config.response_schema is None
     assert config.response_modalities == ["TEXT"]
     assert config.max_output_tokens == 100
     parts = kwargs["contents"][0].parts
     assert json.dumps(req.untrusted_data_blocks) in parts[0].text
     assert parts[1].inline_data.data == b"image-bytes"
     assert parts[1].inline_data.mime_type == "image/png"
-    assert result.parsed_json == {"label": "result"}
+    assert result.parsed_json == {"observation": {"label": "result"}}
     assert result.usage.input_tokens == 14 and result.usage.output_tokens == 9
     assert result.latency_ms >= 0 and result.finish_reason == "STOP"
 
@@ -73,6 +88,11 @@ async def test_gemini_request_shape_and_usage():
 @pytest.mark.parametrize(
     "error,expected,retryable",
     [
+        (
+            errors.ClientError(400, {"error": {"message": "secret request"}}),
+            "invalid_request",
+            False,
+        ),
         (errors.ClientError(401, {"error": {"message": "secret prompt"}}), "auth", False),
         (errors.ClientError(403, {"error": {"message": "secret prompt"}}), "auth", False),
         (errors.ClientError(429, {"error": {"message": "rate"}}), "rate_limited", True),
