@@ -104,3 +104,26 @@ Addressed review items 1 and 2 in a new commit (the foundation commit is not ame
 HTTP 400 now maps to the new non-retryable AIErrorCode `invalid_request`; malformed model output continues to use `invalid_output`. Updated the frozen contract document and added a sanitized HTTP 400 regression case. Modified paths: `backend/app/ai/base.py`, `backend/app/ai/providers/gemini.py`, `backend/tests/unit/ai/test_providers.py`, `docs/architecture/phase2-contracts.md`, and this implementation log. No API DTO or database shape changed, so generated client and migration artifacts are unchanged.
 
 Validation uses `$env:TEST_DATABASE_URL='postgresql+psycopg://pod:pod@localhost:5432/pod_test_p2a'`: whole `uv run pytest -q`, focused `uv run pytest tests/unit/ai -q`, `uv run ruff check .` and `uv run mypy app`; all exited 0: whole suite 546 passed in 116.40s, focused AI suite 19 passed in 1.03s, ruff all checks passed, and mypy no issues in 92 source files. `git diff --check` also exited 0. No network or paid API calls were made.
+
+## Milestone E (P2E): Workflow Orchestration, Budget, Muse Visuals, and Provider Status
+
+### Completed functionality
+- **AI Budget & Usage (`app/ai/budget.py`, `app/ai/usage.py`)**: Atomic budget reservation using `pg_advisory_xact_lock` on `day:<Asia/Ho_Chi_Minh date>` and `WorkflowRun` row locks, zero reservation for mock profile, conservative `ai_gemini_max_cost_per_call_usd` reservation for configured calls, token-based cost reconciliation (`reconcile_reservation`), unused release (`release_reservation`), uncertain reservation retention (`mark_reservation_uncertain`), and `AIUsageEvent` recording.
+- **Muse Visuals & QA (`app/workflows/visuals.py`)**: `VisualServiceImpl` implementing `VisualService`, `visual_prompts.v1` prompt builder (never using competitor images or final customer names), idempotent `ImageGeneration` + `IdeaVisual` creation respecting `ai_max_images_per_idea` and run `max_images`, and `VisualQARubricV1`.
+- **Workflow Queue, Registry & Stages (`app/workflows/registry.py`, `app/workflows/queue.py`, `app/workflows/stages/`)**: Lazy `ServiceRegistry` (`default_registry()`, `get_registry()`), `FOR UPDATE SKIP LOCKED` stage queue with lease owner fencing, heartbeat, expired lease recovery, and `AIProviderError` classification. Stage handlers for `select_candidates`, `enrich`, `match_blank`, `propose`, `validate`, `generate_visual` (with `concept_artwork` -> `product_mockup` dependency and `available_at` polling), `visual_qa`, and `publish_to_review_feed`.
+- **Engine, Scheduler, Worker Hook & CLI (`app/workflows/engine.py`, `app/workflows/scheduler.py`, `app/jobs/worker.py`, `app/cli.py`)**: `create_run`, `refresh_run`, `cancel_run`, `retry_stage_job` (enforcing `confirm_ambiguous=true` for `AMBIGUOUS` stage jobs), `drain_workflow`, optional `WorkflowScheduler` (`WORKFLOW_SCHEDULER_ENABLED`), round-robin tick fairness in `Worker.drain()`, and `python -m app.cli dev-run`.
+- **REST API (`app/api/development_runs.py`, `app/api/ai_status.py`)**: Implemented `/development-runs*` (HTTP 202 on create, `Idempotency-Key`, cursor pagination, cancel, stage retry) and `/ai/providers/status`, `/ai/usage` without altering `backend/openapi.json`.
+
+### Modified / Added files
+- `backend/app/ai/budget.py`, `backend/app/ai/usage.py`
+- `backend/app/workflows/errors.py`, `backend/app/workflows/registry.py`, `backend/app/workflows/queue.py`, `backend/app/workflows/visuals.py`, `backend/app/workflows/engine.py`, `backend/app/workflows/scheduler.py`
+- `backend/app/workflows/stages/__init__.py`, `backend/app/workflows/stages/context.py`, `backend/app/workflows/stages/handlers.py`
+- `backend/app/jobs/worker.py`, `backend/app/cli.py`
+- `backend/app/api/development_runs.py`, `backend/app/api/ai_status.py`
+- `backend/tests/integration/workflows/*`
+- `docs/modules/p2e-workflow.md`, `docs/architecture/implementation-log.md`
+
+### Architecture decisions
+- `POST /api/v1/development-runs` sets `response.status_code = 202` at runtime while preserving the frozen OpenAPI `"200"` response schema in `backend/openapi.json` so Wave B schema compatibility is preserved.
+- `day:<Asia/Ho_Chi_Minh date>` budget cap checks use `pg_advisory_xact_lock` alongside `FOR UPDATE` on `AIBudgetReservation` and `WorkflowRun` so concurrent reservations serialize even when no prior rows exist for the day.
+- `generate_visual` defers via `RETRY_WAIT` + `available_at` without consuming retry `attempt`s while polling W6 `ImageGeneration` ticks, and enforces `concept_artwork` completion before requesting `product_mockup`.
