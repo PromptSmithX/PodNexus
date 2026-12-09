@@ -1,0 +1,435 @@
+"""Static, DB-free product extraction against the unverified selector registry."""
+
+import re
+from collections.abc import Callable
+from decimal import Decimal
+from typing import TypeVar
+from urllib.parse import parse_qs, urlsplit
+
+from pydantic import JsonValue
+from selectolax.parser import HTMLParser
+
+from app.crawlers.parsing.document import Document
+from app.crawlers.parsing.jsonld import select_product, text_value
+from app.crawlers.parsing.prices import currency_code, parse_count, parse_decimal
+from app.crawlers.parsing.specs import parse_specs
+from app.crawlers.parsing.urls import normalize_url, product_handle
+from app.schemas.enums import (
+    DownloadStatus,
+    EvidenceMethod,
+    ExtractionStatus,
+    ImageRole,
+    RatingScope,
+)
+from app.schemas.extraction import (
+    ExtractedProduct,
+    ExtractedVariant,
+    ImageMeta,
+    MarketContext,
+    MarketSignals,
+    PersonalizationSchema,
+    SalesSignal,
+)
+
+T = TypeVar("T")
+
+
+def personalization(document: Document, *, attach_evidence: bool = True) -> PersonalizationSchema:
+    raw = document.value("form")
+    ids = (
+        [document.html_evidence("personalization.has_personalization", raw, "form")]
+        if raw and attach_evidence
+        else []
+    )
+    return PersonalizationSchema(has_personalization=True if raw else None, evidence_ids=ids)
+
+
+def gallery(document: Document) -> list[ImageMeta]:
+    images: list[ImageMeta] = []
+    seen: set[str] = set()
+    for node in document.nodes("gallery"):
+        attrs = node.attributes
+        # Keep the exact declared CDN rendition; a srcset-only image uses its first entry.
+        raw = attrs.get("data-src") or attrs.get("src")
+        if not raw:
+            srcset = attrs.get("srcset") or attrs.get("data-srcset")
+            entries = [part.strip().split() for part in (srcset or "").split(",")]
+            raw = next((entry[0] for entry in entries if entry), None)
+        if not raw or urlsplit(raw).scheme not in {"", "http", "https"}:
+            continue
+        url = normalize_url(raw, document.result.final_url)
+        if url in seen:
+            continue
+        seen.add(url)
+        index = len(images)
+        evidence_id = document.html_evidence(f"images[{index}]", node.html, "gallery")
+        images.append(
+            ImageMeta(
+                source_url=url,
+                position=index + 1,
+                alt_text=attrs.get("alt") or None,
+                width=parse_count(attrs.get("width")),
+                height=parse_count(attrs.get("height")),
+                image_role=ImageRole.HERO if index == 0 else ImageRole.UNKNOWN,
+                download_status=DownloadStatus.METADATA_ONLY,
+                captured_at=document.result.fetched_at,
+                evidence_id=evidence_id,
+            )
+        )
+    return images
+
+
+def variants(
+    document: Document, currency: str | None, locale: str | None
+) -> list[ExtractedVariant]:
+    result: list[ExtractedVariant] = []
+    seen: set[str] = set()
+    for node in document.nodes("variants"):
+        attrs = node.attributes
+        external_id, size = attrs.get("data-variant-id"), attrs.get("data-size")
+        if not external_id and not size:
+            document.note(
+                "variants", "missing_variant_identity", "Variant has no ID or observed options"
+            )
+            continue
+        key = external_id or f"size:{size}"
+        if key in seen:
+            continue
+        seen.add(key)
+        evidence_id = document.html_evidence(f"variants[{len(result)}]", node.html, "variants")
+        available_raw = attrs.get("data-available")
+        result.append(
+            ExtractedVariant(
+                external_variant_id=external_id,
+                variant_key=key,
+                title=node.text(strip=True) or None,
+                sku=attrs.get("data-sku"),
+                size=size,
+                options={"size": size} if size else {},
+                price=parse_decimal(attrs.get("data-price"), locale),
+                compare_at_price=parse_decimal(attrs.get("data-compare-price"), locale),
+                currency=currency_code(attrs.get("data-currency")) or currency,
+                available=available_raw == "true" if available_raw in {"true", "false"} else None,
+                evidence_ids=[evidence_id],
+            )
+        )
+    return result
+
+
+def extract(document: Document, requested_url: str) -> ExtractedProduct:
+    source_url = normalize_url(requested_url)
+    canonical_raw = document.value("canonical")
+    canonical = normalize_url(canonical_raw or document.result.final_url, document.result.final_url)
+    document.add_evidence(
+        "source_url",
+        requested_url,
+        "FetchResult/request URL",
+        EvidenceMethod.FIXTURE
+        if document.context.data_origin == "fixture"
+        else EvidenceMethod.HTML,
+    )
+    document.add_evidence(
+        "canonical_url",
+        canonical_raw or document.result.final_url,
+        'link[rel="canonical"] or FetchResult.final_url',
+    )
+    blocks = [node.text() for node in document.nodes("json_ld")]
+    selected, warnings = select_product(blocks, [canonical, document.result.final_url, source_url])
+    for warning in warnings:
+        document.note("json_ld", warning.split(":", 1)[0], warning)
+    data: dict[str, JsonValue] = selected.data if selected else {}
+    path = selected.path if selected else "json_ld"
+    chosen_sources: dict[str, tuple[str, EvidenceMethod]] = {}
+
+    def merge(
+        field: str,
+        candidates: list[tuple[object, str, EvidenceMethod]],
+        parse: Callable[[object], T | None],
+    ) -> T | None:
+        values: list[T] = []
+        for raw, locator, method in candidates:
+            if raw is None:
+                continue
+            value = parse(raw)
+            document.add_evidence(field, raw, locator, method)
+            if value is None:
+                document.note(
+                    field,
+                    "invalid_value",
+                    f"Could not parse observed value: {str(raw)[:100]}",
+                    locator,
+                )
+            else:
+                chosen_sources.setdefault(field, (locator, method))
+                values.append(value)
+        if values and any(value != values[0] for value in values[1:]):
+            document.note(
+                field,
+                "conflicting_values",
+                "Sources disagree; retained JSON-LD > metadata > HTML priority",
+            )
+        return values[0] if values else None
+
+    def html_candidate(key: str) -> tuple[object, str, EvidenceMethod]:
+        return document.value(key), document.registry.rules[key].selector, EvidenceMethod.HTML
+
+    def json_candidate(value: JsonValue, suffix: str) -> tuple[object, str, EvidenceMethod]:
+        return value, f"{path}.{suffix}", EvidenceMethod.JSON_LD
+
+    def clean_text(value: object) -> str | None:
+        return " ".join(HTMLParser(str(value)).text(separator=" ", strip=True).split()) or None
+
+    title = merge(
+        "title",
+        [
+            json_candidate(data.get("name"), "name"),
+            html_candidate("og_title"),
+            html_candidate("title"),
+        ],
+        clean_text,
+    )
+    description_raw = document.value("description")
+    description_text = merge(
+        "description_text",
+        [
+            json_candidate(data.get("description"), "description"),
+            html_candidate("og_description"),
+            html_candidate("meta_description"),
+            html_candidate("description"),
+        ],
+        clean_text,
+    )
+    if description_raw:
+        document.html_evidence("description_raw", description_raw, "description")
+    external_id = text_value(data.get("productID"))
+    if external_id:
+        document.add_evidence(
+            "external_product_id", external_id, f"{path}.productID", EvidenceMethod.JSON_LD
+        )
+    brand = data.get("brand")
+    vendor_raw = brand.get("name") if isinstance(brand, dict) else brand
+    vendor = text_value(vendor_raw)
+    if vendor:
+        document.add_evidence("vendor", vendor, f"{path}.brand", EvidenceMethod.JSON_LD)
+    query = parse_qs(urlsplit(source_url).query)
+    lang_node = document.tree.css_first("html[lang]")
+    locale = query.get("locale", [None])[0] or (
+        lang_node.attributes.get("lang") if lang_node else None
+    )
+    market_context = MarketContext(
+        locale=locale,
+        country=query.get("country", [None])[0],
+        variant=query.get("variant", [None])[0],
+    )
+    offers = data.get("offers")
+    if isinstance(offers, list):
+        offers = next((offer for offer in offers if isinstance(offer, dict)), None)
+    offer_data = offers if isinstance(offers, dict) else {}
+    offer_path = "offers[0]" if isinstance(data.get("offers"), list) else "offers"
+    currency = merge(
+        "market_signals.currency",
+        [
+            json_candidate(offer_data.get("priceCurrency"), f"{offer_path}.priceCurrency"),
+            html_candidate("og_currency"),
+            html_candidate("currency"),
+        ],
+        lambda raw: currency_code(str(raw)),
+    )
+    if currency is None:
+        currency = currency_code(document.value("price"))
+        if currency:
+            document.html_evidence("market_signals.currency", document.value("price"), "price")
+    market_context.currency = currency
+    document.add_evidence(
+        "market_context",
+        market_context.model_dump(exclude_none=True),
+        "request query and html[lang] and observed price currency",
+    )
+    signals = MarketSignals(
+        currency=currency,
+        market_context=market_context,
+        captured_at=document.result.fetched_at,
+        crawl_run_id=document.context.crawl_run_id,
+    )
+
+    def parse_money(raw: object) -> Decimal | None:
+        return parse_decimal(str(raw), locale)
+
+    signals.price = merge(
+        "market_signals.price",
+        [
+            json_candidate(offer_data.get("price"), f"{offer_path}.price"),
+            html_candidate("og_price"),
+            html_candidate("price"),
+        ],
+        parse_money,
+    )
+    signals.compare_at_price = merge(
+        "market_signals.compare_at_price", [html_candidate("compare_at_price")], parse_money
+    )
+    availability = text_value(offer_data.get("availability"))
+    if availability:
+        suffix = availability.rsplit("/", 1)[-1]
+        signals.available = (
+            True
+            if suffix == "InStock"
+            else False
+            if suffix in {"OutOfStock", "SoldOut", "Discontinued"}
+            else None
+        )
+        document.add_evidence(
+            "market_signals.available",
+            availability,
+            f"{path}.{offer_path}.availability",
+            EvidenceMethod.JSON_LD,
+        )
+    aggregate = data.get("aggregateRating")
+    rating = aggregate if isinstance(aggregate, dict) else {}
+    for key, json_key in (
+        ("rating_value", "ratingValue"),
+        ("review_count", "reviewCount"),
+        ("rating_count", "ratingCount"),
+    ):
+        html_key = "rating" if key == "rating_value" else key
+        candidates = [
+            json_candidate(rating.get(json_key), f"aggregateRating.{json_key}"),
+            html_candidate(html_key),
+        ]
+        if key == "rating_value":
+            signals.rating_value = merge(
+                f"market_signals.{key}", candidates, lambda raw: parse_decimal(str(raw), locale)
+            )
+        elif key == "review_count":
+            signals.review_count = merge(
+                f"market_signals.{key}", candidates, lambda raw: parse_count(str(raw))
+            )
+        else:
+            signals.rating_count = merge(
+                f"market_signals.{key}", candidates, lambda raw: parse_count(str(raw))
+            )
+    if any(
+        value is not None
+        for value in [signals.rating_value, signals.review_count, signals.rating_count]
+    ):
+        signals.rating_scope = RatingScope.PRODUCT
+        document.add_evidence(
+            "market_signals.rating_scope",
+            "product",
+            f"{path}.aggregateRating or [data-product-root] scoped rating selectors",
+        )
+    for node in document.nodes("badges"):
+        raw = node.text(separator=" ", strip=True)
+        if raw:
+            document.html_evidence(f"market_signals.badges[{len(signals.badges)}]", raw, "badges")
+            signals.badges.append(raw)
+    for node in document.nodes("sales_claims"):
+        raw = node.text(separator=" ", strip=True)
+        match = re.fullmatch(r"(\d+(?:\.\d+)?)\s*([kKmM]?)\+\s+bought in past month", raw)
+        evidence_id = document.html_evidence(
+            f"market_signals.sales_signals[{len(signals.sales_signals)}]", raw, "sales_claims"
+        )
+        multiplier = {"": 1, "k": 1000, "m": 1000000}
+        signals.sales_signals.append(
+            SalesSignal(
+                type="displayed_purchase_claim",
+                raw_text=raw,
+                lower_bound=int(Decimal(match.group(1)) * multiplier[match.group(2).lower()])
+                if match
+                else None,
+                period_days=30 if match else None,
+                evidence_id=evidence_id,
+            )
+        )
+    observed_variants = variants(document, currency, locale)
+    # Parse specs from the selected description; split only at observed HTML blocks.
+    spec_text = (
+        HTMLParser(description_raw).text(separator="\n", strip=True)
+        if description_raw and clean_text(description_raw) == description_text
+        else description_text
+    )
+    spec = parse_specs(
+        spec_text,
+        document,
+        [variant.size for variant in observed_variants if variant.size],
+        source_locator=chosen_sources.get("description_text", ("description", EvidenceMethod.HTML))[
+            0
+        ],
+        source_method=chosen_sources.get("description_text", ("description", EvidenceMethod.HTML))[
+            1
+        ],
+    )
+    type_evidence = spec.field_evidence.get("product_type")
+    source_product_type = text_value(type_evidence.raw_value) if type_evidence else None
+    if source_product_type:
+        locator, method = chosen_sources.get(
+            "description_text", ("description", EvidenceMethod.HTML)
+        )
+        document.add_evidence("source_product_type", source_product_type, locator, method)
+    images = gallery(document)
+    schema = personalization(document)
+    if schema.has_personalization:
+        document.html_evidence("has_personalization", True, "form")
+    handle = product_handle(canonical)
+    if handle:
+        document.add_evidence("handle", canonical, "canonical URL /products/<handle>")
+    missing = [
+        key
+        for key, value in (
+            ("identity", handle or external_id),
+            ("title", title),
+            ("market_signals.price", signals.price),
+            ("images", images),
+            ("description_text", description_text),
+        )
+        if value is None or value == []
+    ]
+    for field in missing:
+        document.note(field, "missing_field", "Required field was not observed in this document")
+    for field, value in (
+        ("market_signals.currency", signals.currency),
+        ("market_signals.rating_value", signals.rating_value),
+        ("market_signals.review_count", signals.review_count),
+        ("physical_spec.material", spec.material),
+        ("physical_spec.shape", spec.shape),
+    ):
+        if value is None:
+            document.note(
+                field, "not_observed", "No value observed in matched structured data or scoped HTML"
+            )
+    signals.evidence_ids = [
+        item.id
+        for item in document.evidence
+        if item.field_path and item.field_path.startswith("market_signals.")
+    ]
+    status = (
+        ExtractionStatus.FAILED
+        if "identity" in missing
+        else ExtractionStatus.PARTIAL
+        if missing
+        else ExtractionStatus.COMPLETE
+    )
+    return ExtractedProduct(
+        source_url=source_url,
+        canonical_url=canonical,
+        external_product_id=external_id,
+        handle=handle,
+        title=title,
+        description_text=description_text,
+        description_raw=description_raw,
+        vendor=vendor,
+        source_product_type=source_product_type,
+        market_context=market_context,
+        variants=observed_variants,
+        images=images,
+        market_signals=signals,
+        physical_spec=spec,
+        personalization=schema,
+        has_personalization=schema.has_personalization,
+        evidence=document.evidence,
+        diagnostics=document.diagnostics,
+        missing_fields=missing,
+        extraction_status=status,
+        data_origin=document.context.data_origin,
+        parser_version=document.context.parser_version,
+        selector_version=document.context.selector_version,
+    )

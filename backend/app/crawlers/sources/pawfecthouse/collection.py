@@ -1,0 +1,94 @@
+from urllib.parse import parse_qs, urlsplit
+
+from app.crawlers.parsing.document import Document
+from app.crawlers.parsing.prices import currency_code, parse_decimal
+from app.crawlers.parsing.urls import normalize_url, product_handle
+from app.schemas.extraction import DiscoveredProduct, DiscoveryPage, MarketContext
+
+
+def discover(document: Document, collection_url: str) -> DiscoveryPage:
+    current_url = normalize_url(document.result.final_url)
+    page_raw = parse_qs(urlsplit(current_url).query).get("page", ["1"])[0]
+    page = int(page_raw) if page_raw.isdigit() and int(page_raw) > 0 else 1
+    products: list[DiscoveredProduct] = []
+    seen: set[str] = set()
+    for position, card in enumerate(document.nodes("product_cards"), 1):
+        raw_url = document.value("product_links", card)
+        if not raw_url:
+            document.note(
+                "products", "missing_product_url", f"Card at position {position} has no product URL"
+            )
+            continue
+        url = normalize_url(raw_url, current_url)
+        if not product_handle(url) or urlsplit(url).netloc != urlsplit(current_url).netloc:
+            continue
+        if url in seen:
+            continue
+        seen.add(url)
+        start = len(document.evidence)
+        document.html_evidence("source_url", raw_url, "product_links")
+        document.html_evidence("canonical_url", raw_url, "product_links")
+        document.html_evidence("position", position, "product_cards")
+        title = document.value("card_title", card)
+        price_raw = document.value("card_price", card)
+        currency_raw = document.value("card_currency", card)
+        thumbnail_raw = document.value("card_image", card)
+        thumbnail = normalize_url(thumbnail_raw, current_url) if thumbnail_raw else None
+        badges = [
+            node.text(separator=" ", strip=True) for node in document.nodes("card_badges", card)
+        ]
+        for field, raw, selector in (
+            ("title", title, "card_title"),
+            ("price", price_raw, "card_price"),
+            ("currency", currency_raw, "card_currency"),
+            ("thumbnail_url", thumbnail_raw, "card_image"),
+            ("badges", badges, "card_badges"),
+            ("collection_url", collection_url, "product_cards"),
+            ("page", page, "product_cards"),
+        ):
+            if raw is not None and raw != []:
+                document.html_evidence(field, raw, selector)
+        currency = currency_code(currency_raw) or currency_code(price_raw)
+        products.append(
+            DiscoveredProduct(
+                source_url=url,
+                canonical_url=url,
+                title=title,
+                thumbnail_url=thumbnail,
+                price=parse_decimal(price_raw),
+                currency=currency,
+                collection_url=normalize_url(collection_url),
+                position=position,
+                page=page,
+                cursor=current_url,
+                sort_order=parse_qs(urlsplit(current_url).query).get("sort_by", [None])[0],
+                badges=badges,
+                captured_at=document.result.fetched_at,
+                market_context=MarketContext(currency=currency),
+                evidence=document.evidence[start:],
+                data_origin=document.context.data_origin,
+            )
+        )
+    next_raw = document.value("next_page")
+    next_cursor = normalize_url(next_raw, current_url) if next_raw else None
+    # Earlier-page loops are deliberately exposed for the pipeline's visited_cursors set.
+    if next_cursor == current_url:
+        document.note("next_cursor", "repeated_cursor", "Next cursor points to the current page")
+        next_cursor = None
+    collections: list[str] = []
+    for node in document.nodes("collection_links"):
+        raw = node.attributes.get("href")
+        if raw:
+            url = normalize_url(raw, current_url)
+            if urlsplit(url).netloc == urlsplit(current_url).netloc and url not in collections:
+                collections.append(url)
+    return DiscoveryPage(
+        collection_url=normalize_url(collection_url),
+        products=products,
+        next_cursor=next_cursor,
+        collection_urls=collections,
+        diagnostics=document.diagnostics,
+        parser_version=document.context.parser_version,
+        selector_version=document.context.selector_version,
+        data_origin=document.context.data_origin,
+    )
