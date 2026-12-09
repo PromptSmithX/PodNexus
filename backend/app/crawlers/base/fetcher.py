@@ -85,7 +85,11 @@ class HttpFetcher:
                     async with client.stream(
                         "GET",
                         pinned,
-                        headers={"Host": host, "Accept": "*/*"},
+                        headers={
+                            "Host": host,
+                            "Accept": "*/*",
+                            "User-Agent": self.settings.crawl_user_agent,
+                        },
                         extensions={"sni_hostname": host},
                     ) as response:
                         status = response.status_code

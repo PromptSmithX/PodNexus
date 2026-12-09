@@ -312,3 +312,15 @@ async def test_query_tokens_only_allowed_when_opted_in():
     with pytest.raises(PolicyBlocked, match="credential-bearing"):
         await UrlGuard(public_dns).validate(url, ["sdk.example"])
     assert await UrlGuard(public_dns, allow_query_tokens=True).validate(url, ["sdk.example"])
+
+
+async def test_requests_identify_the_crawler_user_agent():
+    handler = Mock(return_value=httpx.Response(200, text="ok"))
+    fetcher = HttpFetcher(
+        Settings(crawl_live_enabled=True, crawl_user_agent="TestCrawler/1"),
+        approved,
+        guard=UrlGuard(public_dns),
+        transport=httpx.MockTransport(handler),
+    )
+    await fetcher.fetch("https://source.example/product")
+    assert handler.call_args.args[0].headers["user-agent"] == "TestCrawler/1"

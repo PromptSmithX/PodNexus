@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     crawl_max_image_bytes: int = Field(10_000_000, ge=1)
     crawl_timeout_seconds: float = Field(30, gt=0)
     crawl_max_redirects: int = Field(5, ge=0)
+    # Sent on every crawler request so the site can recognise (and allowlist) this crawler.
+    crawl_user_agent: str = "POD-Market-Intelligence-Crawler/0.1"
     evidence_max_excerpt_chars: int = Field(2000, ge=1, le=2000)
 
 
