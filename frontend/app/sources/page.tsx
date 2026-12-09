@@ -1,3 +1,10 @@
+import { Suspense } from "react";
+import { Sources } from "@/components/sources";
+import { Loading } from "@/components/common";
 export default function SourcesPage() {
-  return <p>Not implemented in foundation</p>;
+  return (
+    <Suspense fallback={<Loading />}>
+      <Sources />
+    </Suspense>
+  );
 }

@@ -1,3 +1,10 @@
+import { Suspense } from "react";
+import { Overview } from "@/components/overview";
+import { Loading } from "@/components/common";
 export default function OverviewPage() {
-  return <p>Not implemented in foundation</p>;
+  return (
+    <Suspense fallback={<Loading />}>
+      <Overview />
+    </Suspense>
+  );
 }
