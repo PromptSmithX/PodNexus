@@ -26,7 +26,7 @@ From the repository root (Docker Desktop must be running):
 .\start.ps1 -Fresh   # same, but wipes the database first
 ```
 
-It sets `CRAWL_LIVE_ENABLED=true` and `POSTGRES_HOST_PORT=55432` in `.env`, builds and starts the
+It sets `CRAWL_LIVE_ENABLED=true` (only when `.env` has no value yet; an existing `false` is kept) and `POSTGRES_HOST_PORT=55432` in `.env`, builds and starts the
 stack (`docker compose -p pod-final`), seeds the source, and opens http://localhost:3000/sources.
 Press **Chạy live crawl** on `pawfecthouse.com` to crawl, follow progress under **Lượt thu thập**.
 Stop with `docker compose -p pod-final down`.

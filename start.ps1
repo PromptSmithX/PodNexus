@@ -25,10 +25,13 @@ foreach ($key in $wanted.Keys) {
     $line = "$key=$($wanted[$key])"
     $index = -1
     for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match "^$key=") { $index = $i } }
-    if ($index -ge 0) { $lines[$index] = $line } else { $lines.Add($line) }
+    if ($index -lt 0) { $lines.Add($line) }
+    # An existing CRAWL_LIVE_ENABLED is kept, so live crawling can be switched off (e.g. while a site rate-limits).
+    elseif ($key -ne "CRAWL_LIVE_ENABLED") { $lines[$index] = $line }
 }
 Set-Content -Path .env -Value $lines -Encoding ascii
-Write-Step ".env: CRAWL_LIVE_ENABLED=true, POSTGRES_HOST_PORT=55432"
+$live = ($lines | Where-Object { $_ -match "^CRAWL_LIVE_ENABLED=" } | Select-Object -Last 1)
+Write-Step ".env: $live, POSTGRES_HOST_PORT=55432"
 
 # 3. Build and start the stack
 if ($Fresh) {
