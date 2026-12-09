@@ -59,6 +59,10 @@ class RetentionPolicy(Contract):
     screenshot_days: int | None = Field(None, ge=0)
 
 
+# Applied when a source has no retention policy of its own (approval workflow removed).
+DEFAULT_RETENTION_POLICY = {"raw_days": 30, "image_days": 180, "screenshot_days": 30}
+
+
 class SourceConfig(Contract):
     seed_collection_urls: list[str] = Field(default_factory=list)
     allowed_hosts: list[str] = Field(default_factory=list)

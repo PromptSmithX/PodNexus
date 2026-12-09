@@ -13,6 +13,7 @@ from app.core.logging import configure_logging
 from app.core.settings import get_settings
 from app.db import session_factory
 from app.models import MarketProduct, ProductImage, RawDocument, Source, utcnow
+from app.schemas.api import DEFAULT_RETENTION_POLICY
 from app.storage import LocalObjectStore, ObjectStore
 
 
@@ -37,7 +38,7 @@ def _is_image_expired(image: ProductImage, source: Source, now: datetime) -> boo
     meta_until = _parse_retention_until((image.metadata_json or {}).get("retention_until"))
     if meta_until is not None and meta_until <= now:
         return True
-    policy = source.retention_policy or {}
+    policy = source.retention_policy or DEFAULT_RETENTION_POLICY
     image_days = policy.get("image_days")
     if isinstance(image_days, int) and image_days >= 0:
         return image.captured_at + timedelta(days=image_days) <= now

@@ -13,7 +13,7 @@ from app.jobs.errors import RunControlError
 from app.jobs.service import cancel_run, create_run, retry_job
 from app.jobs.worker import Worker
 from app.models import CrawlRun, Source
-from app.schemas.api import CrawlLimits, CrawlRunCreate
+from app.schemas.api import DEFAULT_RETENTION_POLICY, CrawlLimits, CrawlRunCreate
 from app.schemas.enums import AccessStatus, CrawlLevel
 
 SEED_COLLECTION_URLS = [
@@ -47,6 +47,7 @@ def seed(session: Session) -> None:
                 "screenshots": False,
             },
             rate_limit={"requests_per_second": 1.0, "max_requests_per_run": 1000},
+            retention_policy=DEFAULT_RETENTION_POLICY,
         )
         .on_conflict_do_nothing(index_elements=[Source.domain])
     )

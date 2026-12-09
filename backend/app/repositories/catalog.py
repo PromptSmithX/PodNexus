@@ -29,7 +29,7 @@ from app.models import (
     SourceEvidence,
     utcnow,
 )
-from app.schemas.api import RetentionPolicy
+from app.schemas.api import DEFAULT_RETENTION_POLICY, RetentionPolicy
 from app.schemas.enums import Coverage, CrawlLevel, ExtractionStatus
 from app.schemas.extraction import (
     DiscoveredProduct,
@@ -649,7 +649,9 @@ class CatalogRepository:
     ) -> RawDocument | None:
         if result.fetched_at.tzinfo is None:
             raise ValueError("raw document capture time requires a timezone")
-        retention = RetentionPolicy.model_validate(source.retention_policy or {})
+        retention = RetentionPolicy.model_validate(
+            source.retention_policy or DEFAULT_RETENTION_POLICY
+        )
         if run.mode != "fixture":
             if not policy.permission_scope.raw_storage:
                 return None
