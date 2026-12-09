@@ -10,10 +10,36 @@ import { Modal } from "./ui/dialog";
 
 export function StoredVisual({ generationId, index = 0, title }: { generationId: string; index?: number; title: string }) {
   const [url, setUrl] = useState<string>();
-  const query = useQuery({ queryKey: ["phase2", "visual-output", generationId, index], queryFn: () => outputBlob(generationId, index) });
-  useEffect(() => { if (!query.data) return; const next = URL.createObjectURL(query.data); setUrl(next); return () => URL.revokeObjectURL(next); }, [query.data]);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let canceled = false;
+    let objectUrl: string | undefined;
+    outputBlob(generationId, index)
+      .then((blob) => {
+        if (canceled) return;
+        objectUrl = URL.createObjectURL(blob);
+        setUrl(objectUrl);
+      })
+      .catch(() => {
+        if (!canceled) setFailed(true);
+      });
+    return () => {
+      canceled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [generationId, index]);
   // Stored output bytes are authenticated; opaque storage keys and remote URLs are never image src values.
-  return url ? <img className="aspect-square w-full rounded object-contain" src={url} alt={title} /> : <div role="img" aria-label={title} className="flex aspect-square items-center justify-center rounded bg-neutral-100 text-sm">{query.isPending ? "Đang tải ảnh…" : "Ảnh chưa khả dụng"}</div>;
+  if (!url) {
+    return (
+      <div role="img" aria-label={title} className="flex aspect-square items-center justify-center rounded bg-neutral-100 text-sm">
+        {failed ? "Ảnh chưa khả dụng" : "Đang tải ảnh…"}
+      </div>
+    );
+  }
+  return (
+    /* eslint-disable-next-line @next/next/no-img-element */
+    <img className="aspect-square w-full rounded object-contain" src={url} alt={title} />
+  );
 }
 export function VisualGeneration({ id, title }: { id: string; title: string }) {
   const [confirm, setConfirm] = useState(false);
