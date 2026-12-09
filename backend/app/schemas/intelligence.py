@@ -5,7 +5,13 @@ from uuid import UUID
 from pydantic import Field, JsonValue
 
 from app.schemas.enums import DataOrigin, ImageRole, ObservationBasis, OpportunityStatus
-from app.schemas.extraction import Contract, DecimalString, FieldDiagnostic
+from app.schemas.extraction import (
+    Contract,
+    DecimalString,
+    FieldDiagnostic,
+    MarketContext,
+    PhysicalSpec,
+)
 
 
 class ManifestImageV1(Contract):
@@ -28,6 +34,9 @@ class AnalysisInputManifestV1(Contract):
     data_origin: DataOrigin
     policy_version: str
     diagnostics: list[FieldDiagnostic]
+    # Pinned observed facts at manifest time (downstream must not read mutable current rows).
+    physical_spec: PhysicalSpec | None = None
+    market_context: MarketContext | None = None
 
 
 class ScoreComponentV1(Contract):
