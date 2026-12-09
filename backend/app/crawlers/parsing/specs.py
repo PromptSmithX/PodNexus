@@ -15,6 +15,10 @@ UNIT_MM = {
     "inches": Decimal("25.4"),
 }
 MEASUREMENT = re.compile(r"(\d+(?:[.,]\d+)?)\s*(mm|cm|inches|inch|in|\")(?![a-z])", re.I)
+DIM_2D = re.compile(
+    r"(\d+(?:[.,]\d+)?)\s*[x×]\s*(\d+(?:[.,]\d+)?)\s*(mm|cm|inches|inch|in|\")(?![a-z])",
+    re.I,
+)
 UNIT_PRIORITY = {"mm": 0, "cm": 1, "in": 2, "inch": 2, "inches": 2}
 
 
@@ -34,6 +38,8 @@ def parse_specs(
     *,
     source_locator: str = "description/specification rules",
     source_method: EvidenceMethod = EvidenceMethod.HTML,
+    extra_text: str | None = None,
+    product_type_hints: list[str | None] | None = None,
 ) -> PhysicalSpec:
     spec = PhysicalSpec(description_raw=text, specification_raw=text)
     if not text and not size_labels:
@@ -115,6 +121,34 @@ def parse_specs(
             record("shape_mode", raw, inferred=True)
         record(field, raw)
 
+    if spec.product_type is None and product_type_hints:
+        pt_vocab = vocabularies[0][1]
+        for hint in product_type_hints:
+            if not hint:
+                continue
+            hint_lower = hint.lower()
+            matched_pt = next(
+                (val for key, val in pt_vocab.items() if re.search(rf"\b{re.escape(key)}\b", hint_lower)),
+                None,
+            )
+            if matched_pt:
+                spec.product_type = ProductType(matched_pt)
+                record("product_type", hint.strip(), inferred=True)
+                break
+
+    if spec.shape is None:
+        shape_source = f"{source}\n{extra_text or ''}"
+        shape_match = re.search(
+            r"\b(?<!than\s)(?<!traditional\s)(round|circle)\s+(?:ceramic|acrylic|wood|ornament|plaque)\b",
+            shape_source,
+            re.I,
+        )
+        if shape_match:
+            spec.shape = Shape.CIRCLE
+            spec.shape_mode = "fixed"
+            record("shape", shape_match.group(1), inferred=True)
+            record("shape_mode", shape_match.group(1), inferred=True)
+
     if spec.material is None:
         mat_match = re.search(
             r"\b(?:made\s+(?:of|from)|material\s+options?[^.\n]*?)\b(ceramic|acrylic|wood|fabric|fleece|sherpa)\b",
@@ -128,9 +162,21 @@ def parse_specs(
 
     for field in ("width", "height", "diameter", "thickness"):
         match = re.search(rf"\b{field}\s*:\s*\n?\s*([^;\n]+)", source, re.I)
-        if not match:
+        measure_line = match.group(1) if match else None
+        if measure_line is None and field == "diameter" and spec.shape == Shape.CIRCLE:
+            size_match = re.search(r"\bSize\s*:\s*\n?\s*([^\n]+)", source, re.I)
+            if size_match:
+                cleaned_line = re.sub(
+                    r"Please allow[^\n]*differences?[^\n]*",
+                    "",
+                    size_match.group(1),
+                    flags=re.I,
+                ).strip()
+                if cleaned_line:
+                    measure_line = cleaned_line
+        if not measure_line:
             continue
-        measurements = list(MEASUREMENT.finditer(match.group(1)))
+        measurements = list(MEASUREMENT.finditer(measure_line))
         exact_values: list[Decimal] = []
         choices: list[tuple[int, Decimal, str, str]] = []
         raw_values: list[JsonValue] = []
@@ -185,16 +231,58 @@ def parse_specs(
                     f"conflicting_{field}_measurements: exact converted mm values {', '.join(map(str, exact_values))}; {basis}"
                 )
 
-    for label in size_labels or []:
+    unique_labels = list(
+        dict.fromkeys(label.strip() for label in (size_labels or []) if label and label.strip())
+    )
+    for label in unique_labels:
+        match_2d = DIM_2D.search(label)
+        if match_2d:
+            w_raw, h_raw, unit = match_2d.group(1), match_2d.group(2), match_2d.group(3)
+            unit_key = "in" if unit == '"' else unit.lower()
+            w_mm = millimeters(w_raw, unit_key)
+            h_mm = millimeters(h_raw, unit_key)
+            index = len(spec.size_variants)
+            raw_size_2d: JsonValue = {
+                "label": label,
+                "width": w_raw,
+                "height": h_raw,
+                "unit": unit,
+            }
+            evidence_id = document.add_evidence(
+                f"physical_spec.size_variants[{index}].dimensions_mm",
+                raw_size_2d,
+                "description and [data-variant] [data-size]",
+                EvidenceMethod.DERIVED_RULE,
+            )
+            spec.field_evidence[f"size_variants[{index}].dimensions_mm"] = FieldEvidence(
+                evidence_ids=[evidence_id],
+                observation="observed",
+                raw_value=raw_size_2d,
+            )
+            spec.size_variants.append(
+                SizeVariant(
+                    label_raw=label,
+                    unit_raw=unit,
+                    value_raw=f"{w_raw}x{h_raw}",
+                    width_mm=w_mm,
+                    height_mm=h_mm,
+                    evidence_ids=[evidence_id],
+                )
+            )
+            continue
+
         match = MEASUREMENT.search(label)
         if not match:
             continue
         value, unit = match.group(1), match.group(2)
         index = len(spec.size_variants)
         dimension = re.search(r"Size dimension\s*:\s*(width|height|diameter)\b", source, re.I)
+        inferred_diameter = dimension is None and spec.shape == Shape.CIRCLE
         field = (
             f"size_variants[{index}].{dimension.group(1).lower()}_mm"
             if dimension
+            else f"size_variants[{index}].diameter_mm"
+            if inferred_diameter
             else f"size_variants[{index}].label_raw"
         )
         raw_size: JsonValue = {
@@ -211,11 +299,11 @@ def parse_specs(
         )
         spec.field_evidence[field] = FieldEvidence(
             evidence_ids=[evidence_id],
-            observation="inferred" if dimension else "observed",
+            observation="inferred" if (dimension or inferred_diameter) else "observed",
             raw_value=raw_size,
         )
         mm = millimeters(value, "in" if unit == '"' else unit.lower())
-        # A size label alone does not identify width, height or diameter.
+        # A size label alone does not identify width, height or diameter unless shape is round.
         spec.size_variants.append(
             SizeVariant(
                 label_raw=label,
@@ -223,7 +311,9 @@ def parse_specs(
                 value_raw=value,
                 width_mm=mm if dimension and dimension.group(1).lower() == "width" else None,
                 height_mm=mm if dimension and dimension.group(1).lower() == "height" else None,
-                diameter_mm=mm if dimension and dimension.group(1).lower() == "diameter" else None,
+                diameter_mm=mm
+                if (dimension and dimension.group(1).lower() == "diameter") or inferred_diameter
+                else None,
                 evidence_ids=[evidence_id],
             )
         )

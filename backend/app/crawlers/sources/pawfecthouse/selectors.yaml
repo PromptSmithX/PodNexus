@@ -13,6 +13,7 @@ rules:
   og_price: {selector: 'meta[property="og:price:amount"]', mode: attr, attr: content, scope: document, fallback: ['meta[property="product:price:amount"]'], cardinality: zero_or_one, verified: true}
   og_currency: {selector: 'meta[property="og:price:currency"]', mode: attr, attr: content, scope: document, fallback: ['meta[property="product:price:currency"]'], cardinality: zero_or_one, verified: true}
   description: {selector: 'main .rte', mode: html, attr: null, scope: document, fallback: ['[data-product-root] [data-description]'], cardinality: zero_or_one, verified: true}
+  product_highlights: {selector: '.uid-product-content-desc', mode: text, attr: null, scope: main, fallback: [], cardinality: many, verified: true}
   price: {selector: '.product_section .price .money', mode: text, attr: null, scope: document, fallback: ['.product_section .price', '[data-product-root] [data-price]'], cardinality: zero_or_one, verified: true}
   compare_at_price: {selector: '.product_section .compare-at-price .money', mode: text, attr: null, scope: document, fallback: ['.product_section .compare-at-price', '[data-product-root] [data-compare-price]'], cardinality: zero_or_one, verified: true}
   currency: {selector: '[data-currency]', mode: attr, attr: data-currency, scope: '[data-product-root]', fallback: [], cardinality: zero_or_one, verified: false}
@@ -22,6 +23,7 @@ rules:
   review_count: {selector: '[data-review-count]', mode: text, attr: null, scope: '[data-product-root]', fallback: [], cardinality: zero_or_one, verified: false}
   rating_count: {selector: '[data-rating-count]', mode: text, attr: null, scope: '[data-product-root]', fallback: [], cardinality: zero_or_one, verified: false}
   sales_claims: {selector: '[data-purchase-claim]', mode: text, attr: null, scope: '[data-product-root]', fallback: [], cardinality: many, verified: false}
+  social_proof_widget: {selector: '.social-proof-block[data-template-text]', mode: html, attr: null, scope: main, fallback: [], cardinality: many, verified: true}
   badges: {selector: '[data-badge]', mode: text, attr: null, scope: '[data-product-root]', fallback: [], cardinality: many, verified: false}
   gallery: {selector: '.product_gallery .gallery-cell img', mode: html, attr: null, scope: document, fallback: ['[data-product-root] [data-product-media] img'], cardinality: many, verified: true}
   gallery_lazy: {selector: '.product_gallery .gallery-cell img[data-src]', mode: attr, attr: data-src, scope: document, fallback: ['[data-product-root] [data-product-media] img[data-src]'], cardinality: many, verified: false}

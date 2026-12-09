@@ -8,7 +8,15 @@ import pytest
 from app.crawlers.base.context import ExtractionContext
 from app.crawlers.base.fixture import FixtureFetcher
 from app.crawlers.sources.pawfecthouse.adapter import Adapter
-from app.schemas.enums import Coverage, DataOrigin, ExtractionStatus, Material
+from app.crawlers.sources.pawfecthouse.collection import discover
+from app.schemas.enums import (
+    Coverage,
+    DataOrigin,
+    ExtractionStatus,
+    Material,
+    ProductType,
+    Shape,
+)
 
 FIXTURES_ROOT = Path(__file__).resolve().parents[2] / "fixtures"
 
@@ -62,7 +70,22 @@ async def test_live_collection_pages(
     urls = [p.source_url for p in page.products]
     assert len(set(urls)) == 24
     assert all(u.startswith("https://pawfecthouse.com/products/") and "?" not in u for u in urls)
-    assert all(p.title and p.price is not None for p in page.products)
+    assert all(p.title and p.price is not None and p.currency == "USD" for p in page.products)
+
+
+def test_discovery_never_sets_price_without_currency(document) -> None:
+    html = """
+    <ul class="seekly-grid"><li class="seekly-card">
+      <a class="seekly-card__link" href="/products/item-1">
+        <p class="seekly-card__title">Item 1</p>
+        <p class="seekly-card__price"><span class="seekly-card__sale">$19.99</span></p>
+      </a>
+    </li></ul>
+    """
+    page = discover(document(html, "https://pawfecthouse.com/collections/test"), "https://pawfecthouse.com/collections/test")
+    assert len(page.products) == 1
+    assert page.products[0].currency is None
+    assert page.products[0].price is None
 
 
 @pytest.mark.parametrize(
@@ -76,6 +99,9 @@ async def test_live_collection_pages(
         "expected_gallery_len",
         "expected_variants_len",
         "expected_material",
+        "expected_product_type",
+        "expected_shape",
+        "expected_diameter_mm",
         "expected_thickness_mm",
         "expected_size_count",
     ),
@@ -90,6 +116,9 @@ async def test_live_collection_pages(
             6,
             3,
             Material.ACRYLIC,
+            ProductType.ORNAMENT,
+            None,
+            None,
             Decimal("3.0"),
             3,
         ),
@@ -103,6 +132,9 @@ async def test_live_collection_pages(
             9,
             3,
             Material.ACRYLIC,
+            ProductType.ORNAMENT,
+            None,
+            None,
             Decimal("3.0"),
             3,
         ),
@@ -116,8 +148,11 @@ async def test_live_collection_pages(
             8,
             6,
             Material.FABRIC,
+            ProductType.BLANKET,
             None,
-            6,
+            None,
+            None,
+            3,
         ),
         (
             "https://pawfecthouse.com/products/custom-ceramic-ornament-personalized-best-friend-christmas-birthday-gifts-for-women-besties-sisters-bff-good-vibes-great-memories",
@@ -129,8 +164,11 @@ async def test_live_collection_pages(
             10,
             1,
             Material.CERAMIC,
+            ProductType.ORNAMENT,
+            Shape.CIRCLE,
+            Decimal("72"),
             Decimal("3.0"),
-            0,
+            2,
         ),
     ],
 )
@@ -145,6 +183,9 @@ async def test_live_product_pages(
     expected_gallery_len: int,
     expected_variants_len: int,
     expected_material: Material,
+    expected_product_type: ProductType,
+    expected_shape: Shape | None,
+    expected_diameter_mm: Decimal | None,
     expected_thickness_mm: Decimal | None,
     expected_size_count: int,
 ) -> None:
@@ -167,14 +208,38 @@ async def test_live_product_pages(
 
     assert len(product.variants) == expected_variants_len
     assert product.physical_spec.material == expected_material
+    assert product.physical_spec.product_type == expected_product_type
+    assert product.physical_spec.shape == expected_shape
+    assert product.physical_spec.diameter_mm == expected_diameter_mm
     assert product.physical_spec.thickness_mm == expected_thickness_mm
     assert len(product.physical_spec.size_variants) == expected_size_count
 
+    if expected_product_type == ProductType.BLANKET:
+        assert [(sv.width_mm, sv.height_mm) for sv in product.physical_spec.size_variants] == [
+            (Decimal("762.0"), Decimal("1016.0")),
+            (Decimal("1270.0"), Decimal("1524.0")),
+            (Decimal("1524.0"), Decimal("2032.0")),
+        ]
+    elif expected_material == Material.ACRYLIC:
+        assert [sv.value_raw for sv in product.physical_spec.size_variants] == ["3.7", "4.5", "5.5"]
+        assert all(sv.unit_raw.lower() == "in" for sv in product.physical_spec.size_variants)
+        assert all(
+            sv.width_mm is None and sv.height_mm is None and sv.diameter_mm is None
+            for sv in product.physical_spec.size_variants
+        )
+    elif expected_material == Material.CERAMIC:
+        assert any(
+            w.startswith("conflicting_diameter_measurements")
+            for w in product.physical_spec.warnings
+        )
+
+    assert product.market_signals.sales_signals == []
     assert product.has_personalization is True
     assert product.personalization.coverage == Coverage.NOT_ATTEMPTED
     assert product.personalization.unexplored_paths == ["dynamic_provider:teeinblue"]
     diag_codes = {d.code for d in product.diagnostics}
     assert "dynamic_provider:teeinblue" in diag_codes
+    assert "social_proof_randomized(min=5,max=10)" in diag_codes
     assert "ambiguous_json_ld" not in diag_codes
     assert "unmatched_json_ld" not in diag_codes
 

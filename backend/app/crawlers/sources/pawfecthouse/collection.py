@@ -1,3 +1,5 @@
+import json
+import re
 from urllib.parse import parse_qs, urlsplit, urlunsplit
 
 from app.crawlers.parsing.context import observed_market_context
@@ -7,10 +9,37 @@ from app.crawlers.parsing.urls import normalize_url, product_handle
 from app.schemas.extraction import DiscoveredProduct, DiscoveryPage
 
 
+def _page_currency(document: Document) -> tuple[str, str] | None:
+    og_curr = document.value("og_currency")
+    code = currency_code(og_curr)
+    if code:
+        return code, document.registry.rules["og_currency"].selector
+    for script in document.tree.css("script"):
+        txt = script.text()
+        if not txt:
+            continue
+        match = re.search(r'Shopify\.currency\s*=\s*(\{[^}]+\})', txt)
+        if match:
+            try:
+                data = json.loads(match.group(1))
+                code = currency_code(data.get("active"))
+                if code:
+                    return code, "script(Shopify.currency.active)"
+            except ValueError:
+                pass
+        tib_match = re.search(r'shopCurrency\s*:\s*["\']([A-Za-z]{3})["\']', txt)
+        if tib_match:
+            code = currency_code(tib_match.group(1))
+            if code:
+                return code, "script(window.teeinblueShop.shopCurrency)"
+    return None
+
+
 def discover(document: Document, collection_url: str) -> DiscoveryPage:
     current_url = normalize_url(document.result.final_url)
     page_raw = parse_qs(urlsplit(current_url).query).get("page", ["1"])[0]
     page = int(page_raw) if page_raw.isdigit() and int(page_raw) > 0 else 1
+    page_currency_info = _page_currency(document)
     products: list[DiscoveredProduct] = []
     seen: set[str] = set()
     for position, card in enumerate(document.nodes("product_cards"), 1):
@@ -52,14 +81,18 @@ def discover(document: Document, collection_url: str) -> DiscoveryPage:
             if raw is not None and raw != []:
                 document.html_evidence(field, raw, selector)
         currency = currency_code(currency_raw) or currency_code(price_raw)
+        if currency is None and page_currency_info is not None:
+            currency, curr_locator = page_currency_info
+            document.add_evidence("currency", currency, curr_locator)
         market_context = observed_market_context(document, current_url, currency=currency)
+        parsed_price = parse_decimal(price_raw, market_context.locale) if currency is not None else None
         products.append(
             DiscoveredProduct(
                 source_url=url,
                 canonical_url=url,
                 title=title,
                 thumbnail_url=thumbnail,
-                price=parse_decimal(price_raw, market_context.locale),
+                price=parsed_price,
                 currency=currency,
                 collection_url=normalize_url(collection_url),
                 position=position,

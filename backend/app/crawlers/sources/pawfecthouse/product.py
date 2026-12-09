@@ -439,6 +439,15 @@ def extract(document: Document, requested_url: str) -> ExtractedProduct:
                 evidence_id=evidence_id,
             )
         )
+    for node in document.nodes("social_proof_widget"):
+        min_val = node.attributes.get("data-min-value")
+        max_val = node.attributes.get("data-max-value")
+        document.note(
+            "market_signals.sales_signals",
+            f"social_proof_randomized(min={min_val},max={max_val})",
+            "Client-side randomized social-proof widget ignored; not a real sales claim",
+            ".social-proof-block[data-template-text]",
+        )
     observed_variants = variants(document, currency, locale)
     # Parse specs from the selected description; use full HTML description when JSON-LD/OG is shorter.
     use_raw_html = bool(
@@ -458,12 +467,23 @@ def extract(document: Document, requested_url: str) -> ExtractedProduct:
         if description_raw and clean_text(description_raw) != description_text and use_raw_html
         else chosen_sources.get("description_text", ("description", EvidenceMethod.HTML))
     )
+    highlights_text = "\n".join(
+        node.text(separator=" ", strip=True)
+        for node in document.nodes("product_highlights")
+        if node.text(strip=True)
+    )
     spec = parse_specs(
         spec_text,
         document,
         [variant.size for variant in observed_variants if variant.size],
         source_locator=spec_source[0],
         source_method=spec_source[1],
+        extra_text="\n".join(part for part in (description_text, highlights_text) if part),
+        product_type_hints=[
+            title,
+            text_value(data.get("category")),
+            *(text_value(variant.options.get("option1")) for variant in observed_variants),
+        ],
     )
     type_evidence = spec.field_evidence.get("product_type")
     source_product_type = text_value(type_evidence.raw_value) if type_evidence else None
