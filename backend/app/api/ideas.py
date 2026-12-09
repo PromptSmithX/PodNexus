@@ -1,7 +1,7 @@
 """Frozen Phase 2 routes; implemented by the assigned wave B owner."""
 
 from datetime import datetime
-from typing import Annotated, Literal, cast
+from typing import Annotated, Literal
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from fastapi import APIRouter, Depends, Header, Query
@@ -30,18 +30,9 @@ from app.schemas.api import ErrorEnvelope, Page
 from app.schemas.creative import DesignerBriefV1
 from app.schemas.enums import DataOrigin, IdeaPipelineStatus, IdeaReviewStatus, MatchStatus
 from app.workflows.contracts import ServiceRegistry
+from app.workflows.registry import get_registry
 
 router = APIRouter(responses={s: {"model": ErrorEnvelope} for s in [401, 403, 422, 501]})
-
-
-def get_registry() -> ServiceRegistry:
-    # Local dependency until P2E registry is merged; callers/tests can override it.
-    try:
-        from importlib import import_module
-
-        return cast(ServiceRegistry, import_module("app.workflows.registry").get_registry())
-    except ModuleNotFoundError:
-        raise CreativeError("visual_service_unavailable", 503) from None
 
 
 DatabaseSession = Annotated[Session, Depends(get_session)]

@@ -12,7 +12,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from psycopg import sql
-from sqlalchemy import create_engine, make_url, text
+from sqlalchemy import create_engine, inspect, make_url, text
 from sqlalchemy.orm import Session
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
@@ -57,8 +57,34 @@ def migration_config(database_url):
 def db_engine(database_url):
     command.upgrade(migration_config(database_url), "head")
     engine = create_engine(database_url)
+    clear_test_rows(engine)
     yield engine
     engine.dispose()
+
+
+def clear_test_rows(engine):
+    names = [name for name in inspect(engine).get_table_names() if name != "alembic_version"]
+    tables = ", ".join(engine.dialect.identifier_preparer.quote(name) for name in names)
+    if tables:
+        with engine.begin() as connection:
+            connection.execute(text(f"TRUNCATE TABLE {tables} RESTART IDENTITY CASCADE"))
+
+
+@pytest.fixture(autouse=True)
+def isolate_committed_database_work(request):
+    """Also isolate worker tests which commit through independent sessions.
+
+    Savepoint rollback alone cannot undo those commits. This runs only for
+    tests using the dedicated, validated test engine and preserves migrations.
+    """
+    if "db_engine" not in request.fixturenames or "db_session" in request.fixturenames:
+        yield
+        return
+    engine = request.getfixturevalue("db_engine")
+
+    clear_test_rows(engine)
+    yield
+    clear_test_rows(engine)
 
 
 @pytest.fixture

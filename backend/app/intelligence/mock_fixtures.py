@@ -13,7 +13,12 @@ def fixture_factory(bundle: dict[str, Any], manifest_id: UUID) -> FixtureFactory
         observed = bundle["observed"]
         title = (bundle.get("title") or "").lower()
         niche = next(
-            (word for word in ("friendship", "family", "pet", "memorial") if word in title), None
+            (
+                word
+                for word in ("friendship", "family", "pet", "memorial", "coastal", "winter")
+                if word in title
+            ),
+            None,
         )
         personalization = bundle.get("personalization") or {}
         result = ProductAnalysisV1(

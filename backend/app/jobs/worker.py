@@ -14,8 +14,9 @@ import structlog
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.ai.registry import build_providers
 from app.core.logging import configure_logging, redact
-from app.core.settings import Settings, get_settings
+from app.core.settings import Settings, ai_live_ready, get_settings
 from app.crawlers.base.access import AccessGate, ResourceKind, SourcePolicy
 from app.crawlers.base.context import ExtractionContext
 from app.crawlers.base.errors import FetchError, PolicyBlocked
@@ -24,13 +25,14 @@ from app.crawlers.base.fixture import FixtureFetcher
 from app.crawlers.pipeline.registry import factory_for, register_default_adapters
 from app.db import session_factory
 from app.imagegen.worker import process_next as process_image
+from app.intelligence.runner import run_pending_analyses
 from app.jobs import service
 from app.jobs.handlers import extract, persist
 from app.jobs.queue import claim, fail, heartbeat, job_level, recover_expired
 from app.jobs.runs import refresh_run
 from app.models import CrawlJob, CrawlRun, Source, utcnow
 from app.repositories.catalog import CatalogRepository, IdentityConflict
-from app.schemas.enums import CrawlLevel, JobState, RunState
+from app.schemas.enums import CrawlLevel, JobState, ProviderProfile, RunState, WorkflowMode
 from app.storage import LocalObjectStore, ObjectStore
 from app.workflows.engine import process_next_workflow_job
 
@@ -343,6 +345,30 @@ class Worker:
             )
             if workflow_processed:
                 processed += 1
+            analysis_processed = False
+            if run_id is None:
+                mock_providers = build_providers(
+                    self.settings, ProviderProfile.MOCK, mode=WorkflowMode.FIXTURE
+                )
+                done_analyses = await run_pending_analyses(
+                    self.sessions, mock_providers, limit=1, store=self.store
+                )
+                if done_analyses:
+                    analysis_processed = True
+                    processed += len(done_analyses)
+                elif (
+                    ai_live_ready(self.settings)[0]
+                    and self.settings.ai_vision_provider == "gemini"
+                ):
+                    live_providers = build_providers(
+                        self.settings, ProviderProfile.CONFIGURED, mode=WorkflowMode.LIVE
+                    )
+                    done_live = await run_pending_analyses(
+                        self.sessions, live_providers, limit=1, store=self.store
+                    )
+                    if done_live:
+                        analysis_processed = True
+                        processed += len(done_live)
             with self.sessions() as session, session.begin():
                 recover_expired(session, now=self.clock())
                 job = claim(
@@ -355,7 +381,7 @@ class Worker:
                 )
                 claimed_id = job.id if job else None
             if claimed_id is None:
-                if image_processed or workflow_processed:
+                if image_processed or workflow_processed or analysis_processed:
                     continue
                 break
             await self.execute(claimed_id)

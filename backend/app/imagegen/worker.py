@@ -7,8 +7,9 @@ still prevents replay after an uncertain send or a process crash.
 
 from collections.abc import Callable
 from datetime import timedelta
+from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, true
 from sqlalchemy.orm import Session
 
 from app.core.settings import Settings
@@ -20,7 +21,7 @@ from app.imagegen.provider import (
     map_error,
     validate_image,
 )
-from app.models import ImageGeneration, utcnow
+from app.models import IdeaRevision, IdeaVisual, ImageGeneration, ProductIdea, utcnow
 from app.storage import ObjectStore, content_key
 
 
@@ -36,11 +37,23 @@ async def process_next(
     *,
     provider: Provider | None = None,
     poll_interval: float = 2,
+    workflow_run_id: UUID | None = None,
 ) -> bool:
     with sessions() as session, session.begin():
+        scope = (
+            ImageGeneration.id.in_(
+                select(IdeaVisual.image_generation_id)
+                .join(IdeaRevision, IdeaRevision.id == IdeaVisual.idea_revision_id)
+                .join(ProductIdea, ProductIdea.id == IdeaRevision.idea_id)
+                .where(ProductIdea.workflow_run_id == workflow_run_id)
+            )
+            if workflow_run_id is not None
+            else true()
+        )
         item = session.scalar(
             select(ImageGeneration)
             .where(
+                scope,
                 ImageGeneration.status.in_(["queued", "submitting", "running"]),
                 ImageGeneration.available_at <= utcnow(),
                 or_(ImageGeneration.lease_until.is_(None), ImageGeneration.lease_until <= utcnow()),

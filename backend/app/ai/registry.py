@@ -16,11 +16,23 @@ class Providers:
     image: ImageProvider
 
 
+def _visual_qa_fixture(digest: str, schema: dict[str, object]) -> dict[str, object]:
+    return {
+        "schema_version": "1.0",
+        "safe_region_ok": True,
+        "subject_count_ok": True,
+        "unwanted_text_or_watermark": False,
+        "matches_brief": True,
+        "verdict": "passed",
+        "reasons": ["[MOCK] SYNTHETIC visual QA passed"],
+    }
+
+
 def build_providers(
     settings: Settings, profile: ProviderProfile, *, mode: WorkflowMode
 ) -> Providers:
     if profile == ProviderProfile.MOCK:
-        mock = MockStructuredProvider()
+        mock = MockStructuredProvider(fixtures={"VisualQARubricV1": _visual_qa_fixture})
         return Providers(mock, mock, MuseImageProvider(MockProvider()))
     # A fixture run can NEVER perform paid work, even with configured requested.
     if mode == WorkflowMode.FIXTURE:

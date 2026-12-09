@@ -1,6 +1,8 @@
 """Atomic AI budget reservation, release, and reconciliation."""
 
 import hashlib
+from contextvars import ContextVar, Token
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID
@@ -205,6 +207,24 @@ def release_reservation(
     return row
 
 
+def settle_failed_call(
+    session: Session, reservation_id: UUID, error: Exception, *, profile: ProviderProfile
+) -> None:
+    """Keep potentially billed calls against the cap even without valid output."""
+    if profile == ProviderProfile.MOCK:
+        release_reservation(session, reservation_id)
+    elif isinstance(error, AIProviderError) and error.code in {"invalid_output", "content_blocked"}:
+        reconcile_reservation(session, reservation_id, actual_usd=None)
+    elif (
+        not isinstance(error, AIProviderError)
+        or error.code in {"network", "timeout", "unavailable"}
+        or "submit_ambiguous" in error.diagnostics
+    ):
+        mark_reservation_uncertain(session, reservation_id)
+    else:
+        release_reservation(session, reservation_id)
+
+
 def mark_reservation_uncertain(
     session: Session,
     reservation_id: UUID,
@@ -232,3 +252,27 @@ def run_spend_usd(session: Session, workflow_run_id: UUID) -> Decimal:
         )
     )
     return _reserved_total(rows)
+
+
+@dataclass(frozen=True)
+class StageBudgetContext:
+    workflow_run_id: UUID
+    stage_job_id: UUID
+    reservation_id: UUID
+
+
+_stage_budget_ctx: ContextVar[StageBudgetContext | None] = ContextVar(
+    "stage_budget_ctx", default=None
+)
+
+
+def get_stage_budget() -> StageBudgetContext | None:
+    return _stage_budget_ctx.get()
+
+
+def set_stage_budget(ctx: StageBudgetContext | None) -> Token[StageBudgetContext | None]:
+    return _stage_budget_ctx.set(ctx)
+
+
+def reset_stage_budget(token: Token[StageBudgetContext | None]) -> None:
+    _stage_budget_ctx.reset(token)

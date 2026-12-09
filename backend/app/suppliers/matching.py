@@ -40,6 +40,24 @@ SYNONYMS = {
     "blanket": ("blanket",),
     "t_shirt": ("t_shirt", "tshirt"),
 }
+PRINT_TECH_ALIASES: dict[str, str] = {
+    "uv_print": "uv_print",
+    "uv_printing": "uv_print",
+    "uv": "uv_print",
+    "sublimation": "sublimation",
+    "dye_sublimation": "sublimation",
+    "dtg": "dtg",
+    "dtf": "dtf",
+    "laser_engraving": "laser_engraving",
+    "engraving": "laser_engraving",
+}
+
+
+def _norm_print_tech(value: object) -> str | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    key = value.strip().lower().replace("-", "_").replace(" ", "_")
+    return PRINT_TECH_ALIASES.get(key, key)
 DEFAULT_WEIGHTS = {
     "physical_similarity": Decimal("0.35"),
     "printable_area": Decimal("0.20"),
@@ -129,8 +147,17 @@ def evaluate(
     for key in size_keys:
         field = f"{key}_mm"
         left, right = observed.get(field), getattr(spec.dimensions_mm, key)
-        tolerance = spec.tolerances.size_mm if spec.tolerances else None
         meta = evidence.get(field, {})
+        if (
+            left is None
+            and key in {"width", "height"}
+            and spec.shape == "circle"
+            and observed.get("shape") == "circle"
+            and observed.get("diameter_mm") is not None
+        ):
+            left = observed.get("diameter_mm")
+            meta = evidence.get("diameter_mm", {})
+        tolerance = spec.tolerances.size_mm if spec.tolerances else None
         if (
             left is None
             or tolerance is None
@@ -158,7 +185,11 @@ def evaluate(
                 evidence_refs=[str(v) for v in meta.get("evidence_ids", [])],
             )
         )
-    compare("print_technology", observed.get("print_technology"), spec.print.technology)
+    compare(
+        "print_technology",
+        _norm_print_tech(observed.get("print_technology")),
+        _norm_print_tech(spec.print.technology),
+    )
     sides = observed.get("print_sides")
     if sides is None or spec.print.sides is None:
         unknown = True
@@ -317,6 +348,15 @@ class SupplierMatchingServiceImpl:
                     }
         market_data = data.get("market_context") or {}
         market = market_data.get("country") or data.get("market")
+        if (
+            not market
+            and isinstance(market_data.get("locale"), str)
+            and "-" in market_data["locale"]
+        ):
+            region = market_data["locale"].rsplit("-", 1)[1].upper()
+            currency = market_data.get("currency")
+            if len(region) == 2 and not (region == "US" and currency and currency != "USD"):
+                market = region
         family = next(
             (key for key, values in SYNONYMS.items() if observed.get("product_type") in values),
             observed.get("product_type"),

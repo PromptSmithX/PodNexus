@@ -1,31 +1,44 @@
 import argparse
 import asyncio
 import json
+from collections.abc import Callable
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.core.settings import get_settings
+from app.core.settings import Settings, get_settings
 from app.crawlers.pipeline.registry import register_default_adapters
 from app.db import session_factory
 from app.jobs.errors import RunControlError
 from app.jobs.service import cancel_run, create_run, retry_job
 from app.jobs.worker import Worker
-from app.models import CrawlRun, Source, Supplier, WorkflowRun
+from app.models import (
+    CrawlRun,
+    IdeaRevision,
+    ProductIdea,
+    Source,
+    Supplier,
+    WorkflowEvent,
+    WorkflowRun,
+    WorkflowStageJob,
+)
 from app.schemas.api import DEFAULT_RETENTION_POLICY, CrawlLimits, CrawlRunCreate
 from app.schemas.enums import (
     AccessStatus,
     CrawlLevel,
     DataOrigin,
     ProviderProfile,
+    StageName,
     SupplierApproval,
     WorkflowMode,
 )
 from app.schemas.workflow import DevelopmentRunCreate
-from app.storage import LocalObjectStore
+from app.storage import LocalObjectStore, ObjectStore
+from app.suppliers.demo import seed_demo_catalog
 from app.workflows.engine import create_run as create_workflow_run
 from app.workflows.engine import drain_workflow
 from app.workflows.errors import WorkflowControlError
@@ -87,6 +100,182 @@ def seed(session: Session) -> None:
         session.flush()
 
 
+def _run_fixture_crawl(
+    sessions: Callable[[], Session],
+    source_id: UUID,
+    fixture_set: str,
+    levels: list[CrawlLevel],
+    *,
+    settings: Settings,
+    store: ObjectStore,
+    seed_urls_override: list[str] | None = None,
+) -> UUID:
+    original_urls: list[str] | None = None
+    if seed_urls_override is not None:
+        with sessions() as session, session.begin():
+            src = session.get(Source, source_id)
+            assert src is not None
+            cfg = dict(src.config or {})
+            original_urls = list(cfg.get("seed_collection_urls") or [])
+            cfg["seed_collection_urls"] = seed_urls_override
+            src.config = cfg
+    try:
+        with sessions() as session, session.begin():
+            run = create_run(
+                session,
+                CrawlRunCreate(
+                    source_id=source_id,
+                    fixture_set=fixture_set,
+                    levels=levels,
+                    limits=CrawlLimits(max_products=30),
+                ),
+                actor="cli",
+            )
+            run_id = run.id
+        asyncio.run(Worker(sessions, settings=settings, store=store).drain(run_id=run_id))
+        return run_id
+    finally:
+        if original_urls is not None:
+            with sessions() as session, session.begin():
+                src = session.get(Source, source_id)
+                if src is not None:
+                    cfg = dict(src.config or {})
+                    cfg["seed_collection_urls"] = original_urls
+                    src.config = cfg
+
+
+def run_demo_phase2(
+    sessions: Callable[[], Session],
+    *,
+    target_ideas: int = 5,
+    settings: Settings | None = None,
+    store: ObjectStore | None = None,
+) -> dict[str, Any]:
+    """Idempotently run the offline Phase 2 fixture vertical slice."""
+    cfg = settings or get_settings()
+    obj_store = store or LocalObjectStore(cfg.object_storage_path)
+    with sessions() as session, session.begin():
+        seed(session)
+        source = session.scalars(select(Source).where(Source.domain == "pawfecthouse.com")).one()
+        source_id = source.id
+
+    _run_fixture_crawl(
+        sessions,
+        source_id,
+        "pawfecthouse",
+        [CrawlLevel.DISCOVERY, CrawlLevel.DETAIL],
+        settings=cfg,
+        store=obj_store,
+        seed_urls_override=SEED_COLLECTION_URLS,
+    )
+    _run_fixture_crawl(
+        sessions,
+        source_id,
+        "pawfecthouse_dynamic",
+        [CrawlLevel.PERSONALIZATION],
+        settings=cfg,
+        store=obj_store,
+    )
+    _run_fixture_crawl(
+        sessions,
+        source_id,
+        "pawfecthouse_p2",
+        [CrawlLevel.DISCOVERY, CrawlLevel.DETAIL],
+        settings=cfg,
+        store=obj_store,
+        seed_urls_override=[
+            "https://pawfecthouse.com/collections/p2-dup-a",
+            "https://pawfecthouse.com/collections/p2-dup-b",
+        ],
+    )
+
+    with sessions() as session, session.begin():
+        supplier = session.scalars(
+            select(Supplier).where(Supplier.code == "DEMO-SUPPLIER")
+        ).one_or_none()
+        if supplier is None:
+            supplier = seed_demo_catalog(session, actor="cli", data_origin=DataOrigin.FIXTURE)
+        elif supplier.data_origin != DataOrigin.FIXTURE:
+            raise WorkflowControlError(
+                409,
+                "origin_mismatch",
+                "DEMO-SUPPLIER must have fixture data_origin for demo-phase2",
+            )
+        supplier_id = supplier.id
+
+        wf_run = create_workflow_run(
+            session,
+            DevelopmentRunCreate(
+                mode=WorkflowMode.FIXTURE,
+                provider_profile=ProviderProfile.MOCK,
+                market_source_ids=[source_id],
+                supplier_ids=[supplier_id],
+                market="US",
+                target_ideas=target_ideas,
+                max_candidates=20,
+                max_images=max(20, target_ideas * 4),
+                max_cost_usd=Decimal("0.00"),
+                snapshot_cutoff=None,
+                reuse_existing_crawl=True,
+            ),
+            actor="cli",
+            settings=cfg,
+        )
+        wf_run_id = wf_run.id
+
+    asyncio.run(drain_workflow(sessions, cfg, obj_store, run_id=wf_run_id))
+
+    with sessions() as session:
+        finished_wf = session.get(WorkflowRun, wf_run_id)
+        assert finished_wf is not None
+        outputs: list[dict[str, Any]] = list(
+            session.scalars(
+                select(WorkflowStageJob.output_refs).where(
+                    WorkflowStageJob.run_id == wf_run_id,
+                    WorkflowStageJob.stage == StageName.PROPOSE,
+                )
+            )
+        )
+        revision_ids = {
+            UUID(revision_id)
+            for output in outputs
+            for revision_id in (output or {}).get("idea_revision_ids", [])
+        }
+        idea_ids = [
+            str(i.id)
+            for i in session.scalars(
+                select(ProductIdea)
+                .join(IdeaRevision, IdeaRevision.idea_id == ProductIdea.id)
+                .where(
+                    ProductIdea.data_origin == DataOrigin.FIXTURE, IdeaRevision.id.in_(revision_ids)
+                )
+                .distinct()
+                .order_by(ProductIdea.created_at, ProductIdea.id)
+            )
+        ]
+        blocked_reasons = [
+            reason
+            for reason in session.scalars(
+                select(WorkflowEvent.reason_code)
+                .where(
+                    WorkflowEvent.run_id == wf_run_id,
+                    WorkflowEvent.event_type.in_(["stage_blocked", "stage_failed", "run_blocked"]),
+                    WorkflowEvent.reason_code.is_not(None),
+                )
+                .order_by(WorkflowEvent.created_at)
+            )
+            if reason is not None
+        ]
+        return {
+            "run_id": str(wf_run_id),
+            "status": finished_wf.status.value,
+            "data_origin": finished_wf.data_origin.value,
+            "counters": finished_wf.counters,
+            "idea_ids": idea_ids,
+            "blocked_reasons": blocked_reasons,
+        }
+
+
 def main(argv: list[str] | None = None) -> None:
     register_default_adapters()
     parser = argparse.ArgumentParser(description="POD Intelligence crawler")
@@ -109,9 +298,17 @@ def main(argv: list[str] | None = None) -> None:
     dev_run.add_argument("--max-candidates", type=int, default=10)
     dev_run.add_argument("--max-images", type=int, default=10)
     dev_run.add_argument("--max-cost-usd", default="0.00")
+    demo_p2 = commands.add_parser("demo-phase2")
+    demo_p2.add_argument("--target-ideas", type=int, default=5)
     args = parser.parse_args(argv)
     sessions = session_factory()
     try:
+        if args.command == "demo-phase2":
+            summary = run_demo_phase2(sessions, target_ideas=args.target_ideas)
+            print(json.dumps(summary))
+            if summary["status"] in {"failed", "blocked"}:
+                raise SystemExit(1)
+            return
         with sessions() as session, session.begin():
             if args.command == "seed":
                 seed(session)
@@ -128,7 +325,9 @@ def main(argv: list[str] | None = None) -> None:
                 settings = get_settings()
                 wf_mode = WorkflowMode(args.mode)
                 origin = (
-                    DataOrigin.FIXTURE if wf_mode == WorkflowMode.FIXTURE else DataOrigin.AUTHORIZED_LIVE
+                    DataOrigin.FIXTURE
+                    if wf_mode == WorkflowMode.FIXTURE
+                    else DataOrigin.AUTHORIZED_LIVE
                 )
                 source_ids = list(
                     session.scalars(

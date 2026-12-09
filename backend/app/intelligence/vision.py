@@ -5,17 +5,24 @@ import io
 import json
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
 
 from PIL import Image, UnidentifiedImageError
-from sqlalchemy import func, select, text, update
+from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.ai.base import AIProviderError, VisionProvider
+from app.ai.budget import (
+    compute_gemini_cost,
+    estimate_gemini_cost,
+    get_stage_budget,
+    reconcile_reservation,
+    reserve_budget,
+    settle_failed_call,
+)
 from app.ai.json_repair import validate_structured
 from app.ai.providers.gemini import GeminiProvider
 from app.ai.providers.mock import MockStructuredProvider
@@ -33,7 +40,13 @@ from app.models import (
     utcnow,
 )
 from app.schemas.ai import ProviderImage, StructuredResult, VisionRequest
-from app.schemas.enums import AnalysisStatus, CostStatus, DataOrigin, ObservationBasis
+from app.schemas.enums import (
+    AnalysisStatus,
+    CostStatus,
+    DataOrigin,
+    ObservationBasis,
+    ProviderProfile,
+)
 from app.schemas.intelligence import AnalysisInputManifestV1, ProductAnalysisV1
 from app.storage import ObjectStore
 
@@ -224,34 +237,33 @@ async def analyze(
             images=images,
         )
 
+        profile = ProviderProfile.CONFIGURED if provider == "gemini" else ProviderProfile.MOCK
+
         async def call(call_request: VisionRequest) -> StructuredResult:
             usage_id = uuid4()
-            with sessions() as session:
-                if provider == "gemini":
-                    settings = get_settings()
-                    ready, reasons = ai_live_ready(settings)
-                    if not ready or manifest.data_origin == DataOrigin.FIXTURE:
-                        raise AIProviderError(
-                            "disabled", diagnostics=reasons or ["fixture_configured_forbidden"]
-                        )
-                    cap = settings.ai_gemini_max_cost_per_call_usd
-                    assert cap is not None
-                    # Serialize direct-analysis reservations, including unknown charges.
-                    session.execute(text("SELECT pg_advisory_xact_lock(271828182)"))
-                    daily = session.scalar(
-                        select(
-                            func.coalesce(func.sum(func.coalesce(AIUsageEvent.cost_usd, cap)), 0)
-                        ).where(
-                            AIUsageEvent.provider == "gemini",
-                            AIUsageEvent.created_at
-                            >= datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0),
-                        )
+            settings = get_settings()
+            if profile == ProviderProfile.CONFIGURED:
+                ready, reasons = ai_live_ready(settings)
+                if not ready or manifest.data_origin == DataOrigin.FIXTURE:
+                    raise AIProviderError(
+                        "disabled", diagnostics=reasons or ["fixture_configured_forbidden"]
                     )
-                    if (
-                        Decimal(str(daily)) + cap > settings.ai_daily_budget_usd
-                        or cap * (len(calls) + 1) > settings.ai_run_budget_usd
-                    ):
-                        raise AIProviderError("budget_exceeded")
+            stage_ctx = get_stage_budget()
+            use_stage_reservation = stage_ctx is not None and len(calls) == 0
+            with sessions() as session, session.begin():
+                if use_stage_reservation:
+                    assert stage_ctx is not None
+                    reservation_id = stage_ctx.reservation_id
+                else:
+                    est = estimate_gemini_cost(settings, profile)
+                    reservation = reserve_budget(
+                        session,
+                        settings=settings,
+                        profile=profile,
+                        amount_usd=est,
+                        workflow_run_id=stage_ctx.workflow_run_id if stage_ctx else None,
+                    )
+                    reservation_id = reservation.id
                 session.add(
                     AIUsageEvent(
                         id=usage_id,
@@ -261,12 +273,25 @@ async def analyze(
                         model=model,
                         images=len(call_request.images),
                         data_origin=manifest.data_origin,
+                        workflow_run_id=stage_ctx.workflow_run_id if stage_ctx else None,
+                        stage_job_id=stage_ctx.stage_job_id if stage_ctx else None,
                         cost_status=CostStatus.UNKNOWN,
                     )
                 )
-                session.commit()
             calls.append((usage_id, None))
-            response = await vision.analyze(call_request)
+            try:
+                response = await vision.analyze(call_request)
+            except AIProviderError as exc:
+                with sessions() as session, session.begin():
+                    settle_failed_call(session, reservation_id, exc, profile=profile)
+                raise
+            except Exception as exc:
+                with sessions() as session, session.begin():
+                    settle_failed_call(session, reservation_id, exc, profile=profile)
+                raise
+            cost_usd, _ = compute_gemini_cost(settings, response.usage, profile)
+            with sessions() as session, session.begin():
+                reconcile_reservation(session, reservation_id, actual_usd=cost_usd)
             calls[-1] = (usage_id, response)
             return response
 
@@ -326,26 +351,24 @@ async def analyze(
                     usage_input = (usage_input or 0) + call_response.usage.input_tokens
                 if call_response.usage.output_tokens is not None:
                     usage_output = (usage_output or 0) + call_response.usage.output_tokens
-                if (
-                    provider == "gemini"
-                    and settings.ai_gemini_price_input_per_mtok_usd is not None
-                    and settings.ai_gemini_price_output_per_mtok_usd is not None
-                    and call_response.usage.input_tokens is not None
-                    and call_response.usage.output_tokens is not None
-                ):
-                    usage_row.cost_usd = (
-                        call_response.usage.input_tokens
-                        * settings.ai_gemini_price_input_per_mtok_usd
-                        + call_response.usage.output_tokens
-                        * settings.ai_gemini_price_output_per_mtok_usd
-                    ) / 1_000_000
-                    usage_row.cost_status = CostStatus.ESTIMATED
+                call_cost, call_cost_status = compute_gemini_cost(
+                    settings, call_response.usage, profile
+                )
+                usage_row.cost_usd = call_cost
+                usage_row.cost_status = call_cost_status
         events = [session.get(AIUsageEvent, usage_id) for usage_id, _ in calls]
         if events and all(event is not None and event.cost_usd is not None for event in events):
             total_cost = sum(
                 (event.cost_usd for event in events if event and event.cost_usd is not None),
                 Decimal(0),
             )
+        final_cost_status = (
+            CostStatus.ACTUAL
+            if profile == ProviderProfile.MOCK and total_cost is not None
+            else CostStatus.ESTIMATED
+            if total_cost is not None
+            else CostStatus.UNKNOWN
+        )
         session.execute(
             update(ProductAnalysis)
             .where(ProductAnalysis.id == identity, ProductAnalysis.status == AnalysisStatus.RUNNING)
@@ -356,7 +379,7 @@ async def analyze(
                 usage={"input_tokens": usage_input, "output_tokens": usage_output},
                 latency_ms=int((time.monotonic() - started) * 1000),
                 cost_usd=total_cost,
-                cost_status=CostStatus.ESTIMATED if total_cost is not None else CostStatus.UNKNOWN,
+                cost_status=final_cost_status,
                 finished_at=utcnow(),
             )
         )

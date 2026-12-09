@@ -35,23 +35,105 @@ def register_fixtures(provider: MockStructuredProvider, context: CreativeContext
                 if found:
                     break
         features = context.features
+        themes = [
+            (
+                "Shared Trail Markers",
+                "Mỗi tên là một dấu mốc trên hành trình chung",
+                "companion",
+                "shared journey",
+                "Original trail markers connecting personal milestones",
+                "Celebrate a shared journey",
+                "New trail metaphor and stacked marker layout rather than reference composition",
+                "stacked trail marker rows",
+            ),
+            (
+                "Botanical Pressed Keepsake",
+                "Lá ép tự nhiên gắn tên kỷ niệm gia đình",
+                "relative",
+                "warm nostalgia",
+                "Botanical pressed leaves framing family initials in concentric rings",
+                "Preserve seasonal memories",
+                "Pressed herbarium ring instead of standard badge framing",
+                "radial botanical ring",
+            ),
+            (
+                "Pawprint Botanical Wreath",
+                "Vòng hoa lá nhỏ khắc tên thú cưng thân yêu",
+                "pet_lover",
+                "playful affection",
+                "Handsketched botanical wreath cradling playful pet silhouette medallions",
+                "Honor everyday furry joy",
+                "Botanical wreath border with interchangeable pet silhouette badges",
+                "wreath silhouette medallion",
+            ),
+            (
+                "Celestial Sundial Crest",
+                "Đồng hồ mặt trời khắc tên kỷ niệm trang trọng",
+                "mourner",
+                "timeless remembrance",
+                "Engraved astronomical sundial crest honoring cherished milestone years",
+                "Preserve enduring memory",
+                "Sundial gnomon motif with engraved numeral border",
+                "sundial arc crest",
+            ),
+            (
+                "Coastal Compass Coordinates",
+                "La bàn hàng hải đánh dấu tọa độ quê hương",
+                "traveler",
+                "homecoming pride",
+                "Maritime compass rose pointing toward cherished coastal coordinates",
+                "Carry your favorite harbor",
+                "Nautical compass geometry with coordinate banner",
+                "compass rose medallion",
+            ),
+            (
+                "Winter Cabin Lanterns",
+                "Đèn lồng gỗ ấm áp cho mùa đoàn tụ",
+                "household",
+                "cozy reunion",
+                "Glowing cabin lanterns arranged along a snowy pine ridge",
+                "Light up winter gatherings",
+                "Layered lantern silhouette with arched name plaques",
+                "arched lantern garland",
+            ),
+        ]
+        region_key = (
+            template.region_key
+            if template
+            else (context.blank.print.regions[0].key if context.blank.print.regions else "front")
+        )
+        niche_text = (features.niche or "").lower()
+        idx = (
+            1
+            if "family" in niche_text
+            else 2
+            if "pet" in niche_text
+            else 3
+            if "memorial" in niche_text
+            else 4
+            if "coastal" in niche_text
+            else 5
+            if "winter" in niche_text
+            else 0
+        )
+        title_en, summary_vi, recipient, emotion, story, angle, diff, strategy = themes[idx]
         return {
             "candidates": [
                 {
-                    "title_en": "[MOCK] SYNTHETIC Shared Trail Markers",
-                    "summary_vi": "[MOCK] SYNTHETIC Mỗi tên là một dấu mốc trên hành trình chung; cần kiểm tra mẫu in.",
+                    "title_en": f"[MOCK] SYNTHETIC {title_en}",
+                    "summary_vi": f"[MOCK] SYNTHETIC {summary_vi}; cần kiểm tra mẫu in.",
                     "target": {
-                        "niche": features.niche or "[MOCK] SYNTHETIC exploration",
+                        "niche": features.niche or f"[MOCK] SYNTHETIC {emotion}",
                         "recipient": features.recipients[0]
                         if features.recipients
-                        else "[MOCK] SYNTHETIC companion",
+                        else f"[MOCK] SYNTHETIC {recipient}",
                         "occasion": features.occasions,
-                        "emotion": "[MOCK] SYNTHETIC shared journey",
+                        "emotion": f"[MOCK] SYNTHETIC {emotion}",
                     },
                     "concept": {
-                        "story": "[MOCK] SYNTHETIC Original trail markers connecting personal milestones",
-                        "selling_angle": "[MOCK] SYNTHETIC Celebrate a shared journey",
-                        "difference": "[MOCK] SYNTHETIC New trail metaphor and stacked marker layout rather than reference composition",
+                        "story": f"[MOCK] SYNTHETIC {story}",
+                        "selling_angle": f"[MOCK] SYNTHETIC {angle}",
+                        "difference": f"[MOCK] SYNTHETIC {diff}",
                     },
                     "art_direction": {
                         "style": "[MOCK] SYNTHETIC original line art",
@@ -61,13 +143,7 @@ def register_fixtures(provider: MockStructuredProvider, context: CreativeContext
                     },
                     "layout": {
                         "coordinate_system": "normalized_0_1",
-                        "print_region": template.region_key
-                        if template
-                        else (
-                            context.blank.print.regions[0].key
-                            if context.blank.print.regions
-                            else "front"
-                        ),
+                        "print_region": region_key,
                         "zones": [
                             {
                                 "id": "markers",
@@ -75,9 +151,7 @@ def register_fixtures(provider: MockStructuredProvider, context: CreativeContext
                                 "asset_keys": ["marker", "name_text"],
                             }
                         ],
-                        "layout_variants": [
-                            {"count_range": [1, 2], "strategy": "stacked trail marker rows"}
-                        ],
+                        "layout_variants": [{"count_range": [1, 2], "strategy": strategy}],
                     },
                     "personalization": {
                         "fields": [
