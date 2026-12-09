@@ -6,6 +6,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
+    CHAR,
     Boolean,
     CheckConstraint,
     DateTime,
@@ -17,6 +18,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    Uuid,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -24,16 +26,36 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from app.schemas.enums import (
     AccessStatus,
+    AnalysisStatus,
+    Availability,
+    CostStatus,
     Coverage,
     DataOrigin,
     DownloadStatus,
     EvidenceMethod,
     ExtractionStatus,
+    IdeaPipelineStatus,
+    IdeaReviewDecision,
+    IdeaReviewStatus,
     ImageRole,
+    ImportStatus,
     JobState,
     JobType,
+    MatchReviewStatus,
+    MatchStatus,
+    OpportunityStatus,
+    ProviderProfile,
     RatingScope,
+    ReservationStatus,
     RunState,
+    SourcingStatus,
+    StageName,
+    StageState,
+    SupplierApproval,
+    TemplateStatus,
+    VisualRole,
+    WorkflowMode,
+    WorkflowStatus,
 )
 
 
@@ -63,9 +85,16 @@ class ImageGeneration(Entity, Base):
     __table_args__ = (
         CheckConstraint("repeat BETWEEN 1 AND 4", name="ck_image_repeat"),
         CheckConstraint("mode IN ('text','reference')", name="ck_image_mode"),
-        CheckConstraint("status IN ('queued','submitting','running','succeeded','failed','ambiguous','canceled')", name="ck_image_status"),
+        CheckConstraint(
+            "status IN ('queued','submitting','running','succeeded','failed','ambiguous','canceled')",
+            name="ck_image_status",
+        ),
         Index("ix_image_queue", "status", "available_at"),
     )
+    provider: Mapped[str] = mapped_column(Text, default="muse", server_default="muse")
+    model: Mapped[str | None] = mapped_column(Text)
+    request_hash: Mapped[str | None] = mapped_column(CHAR(64))
+    data_origin: Mapped[DataOrigin | None] = mapped_column(enum_type(DataOrigin))
     prompt: Mapped[str] = mapped_column(Text)
     mode: Mapped[str] = mapped_column(Text)
     reference_key: Mapped[str | None] = mapped_column(Text)
@@ -385,3 +414,362 @@ class CrawlJob(Entity, Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
     )
+
+
+class AnalysisInputManifest(Entity, Base):
+    __tablename__ = "analysis_input_manifests"
+    __table_args__ = (
+        UniqueConstraint("input_hash", "policy_version"),
+        Index("ix_analysis_input_manifests_product_id_created_at", "product_id", "created_at"),
+    )
+    product_id: Mapped[UUID] = mapped_column(ForeignKey("market_products.id"))
+    snapshot_id: Mapped[UUID | None] = mapped_column(ForeignKey("product_snapshots.id"))
+    personalization_config_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("personalization_configs.id")
+    )
+    data_origin: Mapped[DataOrigin] = mapped_column(enum_type(DataOrigin))
+    policy_version: Mapped[str] = mapped_column(Text)
+    input_hash: Mapped[str] = mapped_column(CHAR(64))
+    manifest: Mapped[dict[str, Any] | list[Any]] = mapped_column(JSONB, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class MarketOpportunityScore(Entity, Base):
+    __tablename__ = "market_opportunity_scores"
+    __table_args__ = (UniqueConstraint("manifest_id", "scoring_version"),)
+    manifest_id: Mapped[UUID] = mapped_column(ForeignKey("analysis_input_manifests.id"))
+    scoring_version: Mapped[str] = mapped_column(Text)
+    status: Mapped[OpportunityStatus] = mapped_column(enum_type(OpportunityStatus))
+    score: Mapped[Decimal | None] = mapped_column(Numeric(6, 4))
+    coverage: Mapped[Decimal] = mapped_column(Numeric(5, 4))
+    components: Mapped[dict[str, Any] | list[Any]] = mapped_column(JSONB, default=dict)
+    data_origin: Mapped[DataOrigin] = mapped_column(enum_type(DataOrigin))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ProductAnalysis(Entity, Base):
+    __tablename__ = "product_analyses"
+    manifest_id: Mapped[UUID] = mapped_column(ForeignKey("analysis_input_manifests.id"))
+    cache_key: Mapped[str] = mapped_column(Text, unique=True)
+    provider: Mapped[str] = mapped_column(Text)
+    model: Mapped[str | None] = mapped_column(Text)
+    prompt_version: Mapped[str] = mapped_column(Text)
+    schema_version: Mapped[str] = mapped_column(Text)
+    status: Mapped[AnalysisStatus] = mapped_column(enum_type(AnalysisStatus))
+    result: Mapped[dict[str, Any] | list[Any] | None] = mapped_column(JSONB)
+    error: Mapped[dict[str, Any] | list[Any] | None] = mapped_column(JSONB)
+    usage: Mapped[dict[str, Any] | list[Any] | None] = mapped_column(JSONB)
+    latency_ms: Mapped[int | None] = mapped_column(Integer)
+    cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
+    cost_status: Mapped[CostStatus] = mapped_column(enum_type(CostStatus))
+    data_origin: Mapped[DataOrigin] = mapped_column(enum_type(DataOrigin))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Supplier(Entity, Base):
+    __tablename__ = "suppliers"
+    code: Mapped[str] = mapped_column(Text, unique=True)
+    name: Mapped[str] = mapped_column(Text)
+    approval_status: Mapped[SupplierApproval] = mapped_column(enum_type(SupplierApproval))
+    data_origin: Mapped[DataOrigin] = mapped_column(enum_type(DataOrigin))
+    source_ref: Mapped[str | None] = mapped_column(Text)
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SupplierImport(Entity, Base):
+    __tablename__ = "supplier_imports"
+    __table_args__ = (
+        CheckConstraint("format IN ('csv', 'json')", name="ck_supplier_imports_format"),
+    )
+    supplier_id: Mapped[UUID] = mapped_column(ForeignKey("suppliers.id"))
+    status: Mapped[ImportStatus] = mapped_column(enum_type(ImportStatus))
+    format: Mapped[str] = mapped_column(Text)
+    file_hash: Mapped[str] = mapped_column(CHAR(64))
+    row_count: Mapped[int] = mapped_column(Integer)
+    report: Mapped[dict[str, Any] | list[Any]] = mapped_column(JSONB, default=dict)
+    normalized_rows: Mapped[dict[str, Any] | list[Any]] = mapped_column(JSONB, default=dict)
+    actor: Mapped[str] = mapped_column(Text)
+    data_origin: Mapped[DataOrigin] = mapped_column(enum_type(DataOrigin))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    committed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class SupplierBlank(Entity, Base):
+    __tablename__ = "supplier_blanks"
+    __table_args__ = (UniqueConstraint("supplier_id", "sku", "variant_key"),)
+    supplier_id: Mapped[UUID] = mapped_column(ForeignKey("suppliers.id"))
+    sku: Mapped[str] = mapped_column(Text)
+    variant_key: Mapped[str] = mapped_column(Text)
+    current_revision_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey(
+            "blank_revisions.id", name="fk_supplier_blanks_current_revision_id", use_alter=True
+        )
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class BlankRevision(Entity, Base):
+    __tablename__ = "blank_revisions"
+    __table_args__ = (
+        UniqueConstraint("blank_id", "revision"),
+        UniqueConstraint("blank_id", "content_hash"),
+        Index(
+            "ix_blank_revisions_product_type_material_shape_market",
+            "product_type",
+            "material",
+            "shape",
+            "market",
+        ),
+    )
+    blank_id: Mapped[UUID] = mapped_column(ForeignKey("supplier_blanks.id"))
+    revision: Mapped[int] = mapped_column(Integer)
+    spec: Mapped[dict[str, Any] | list[Any]] = mapped_column(JSONB, default=dict)
+    product_type: Mapped[str | None] = mapped_column(Text)
+    material: Mapped[str | None] = mapped_column(Text)
+    shape: Mapped[str | None] = mapped_column(Text)
+    market: Mapped[str] = mapped_column(Text)
+    approval_status: Mapped[SupplierApproval] = mapped_column(enum_type(SupplierApproval))
+    availability: Mapped[Availability] = mapped_column(enum_type(Availability))
+    unit_cost: Mapped[Decimal | None] = mapped_column(Numeric(12, 4))
+    currency: Mapped[str | None] = mapped_column(CHAR(3))
+    content_hash: Mapped[str] = mapped_column(CHAR(64))
+    import_id: Mapped[UUID | None] = mapped_column(ForeignKey("supplier_imports.id"))
+    data_origin: Mapped[DataOrigin] = mapped_column(enum_type(DataOrigin))
+    effective_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class PrintTemplate(Entity, Base):
+    __tablename__ = "print_templates"
+    __table_args__ = (UniqueConstraint("blank_revision_id", "region_key"),)
+    blank_revision_id: Mapped[UUID] = mapped_column(ForeignKey("blank_revisions.id"))
+    region_key: Mapped[str] = mapped_column(Text)
+    status: Mapped[TemplateStatus] = mapped_column(enum_type(TemplateStatus))
+    geometry: Mapped[dict[str, Any] | list[Any] | None] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SupplierMatch(Entity, Base):
+    __tablename__ = "supplier_matches"
+    __table_args__ = (UniqueConstraint("manifest_id", "blank_revision_id", "matcher_version"),)
+    manifest_id: Mapped[UUID] = mapped_column(ForeignKey("analysis_input_manifests.id"))
+    analysis_id: Mapped[UUID | None] = mapped_column(ForeignKey("product_analyses.id"))
+    blank_revision_id: Mapped[UUID] = mapped_column(ForeignKey("blank_revisions.id"))
+    matcher_version: Mapped[str] = mapped_column(Text)
+    status: Mapped[MatchStatus] = mapped_column(enum_type(MatchStatus))
+    score: Mapped[Decimal | None] = mapped_column(Numeric(6, 4))
+    components: Mapped[dict[str, Any] | list[Any]] = mapped_column(JSONB, default=dict)
+    comparisons: Mapped[dict[str, Any] | list[Any]] = mapped_column(JSONB, default=dict)
+    reason_codes: Mapped[dict[str, Any] | list[Any]] = mapped_column(JSONB, default=dict)
+    review_status: Mapped[MatchReviewStatus] = mapped_column(enum_type(MatchReviewStatus))
+    reviewed_by: Mapped[str | None] = mapped_column(Text)
+    review_reason: Mapped[str | None] = mapped_column(Text)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    data_origin: Mapped[DataOrigin] = mapped_column(enum_type(DataOrigin))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SourcingRequest(Entity, Base):
+    __tablename__ = "sourcing_requests"
+    __table_args__ = (UniqueConstraint("manifest_id", "matcher_version"),)
+    manifest_id: Mapped[UUID] = mapped_column(ForeignKey("analysis_input_manifests.id"))
+    matcher_version: Mapped[str] = mapped_column(Text)
+    status: Mapped[SourcingStatus] = mapped_column(enum_type(SourcingStatus))
+    reason_codes: Mapped[dict[str, Any] | list[Any]] = mapped_column(JSONB, default=dict)
+    data_origin: Mapped[DataOrigin] = mapped_column(enum_type(DataOrigin))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ConceptFamily(Entity, Base):
+    __tablename__ = "concept_families"
+    __table_args__ = (UniqueConstraint("data_origin", "product_type", "fingerprint"),)
+    product_type: Mapped[str] = mapped_column(Text)
+    fingerprint: Mapped[str] = mapped_column(CHAR(64))
+    label: Mapped[str] = mapped_column(Text)
+    data_origin: Mapped[DataOrigin] = mapped_column(enum_type(DataOrigin))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ProductIdea(Entity, Base):
+    __tablename__ = "product_ideas"
+    __table_args__ = (
+        UniqueConstraint("data_origin", "fingerprint"),
+        Index(
+            "ix_product_ideas_pipeline_status_review_status_created_at",
+            "pipeline_status",
+            "review_status",
+            "created_at",
+        ),
+    )
+    concept_family_id: Mapped[UUID] = mapped_column(ForeignKey("concept_families.id"))
+    fingerprint: Mapped[str] = mapped_column(CHAR(64))
+    pipeline_status: Mapped[IdeaPipelineStatus] = mapped_column(enum_type(IdeaPipelineStatus))
+    review_status: Mapped[IdeaReviewStatus] = mapped_column(
+        enum_type(IdeaReviewStatus), default="pending", server_default="pending"
+    )
+    current_revision_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("idea_revisions.id", name="fk_product_ideas_current_revision_id", use_alter=True)
+    )
+    workflow_run_id: Mapped[UUID | None] = mapped_column(ForeignKey("workflow_runs.id"))
+    score: Mapped[Decimal | None] = mapped_column(Numeric(6, 4))
+    data_origin: Mapped[DataOrigin] = mapped_column(enum_type(DataOrigin))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class IdeaRevision(Entity, Base):
+    __tablename__ = "idea_revisions"
+    __table_args__ = (
+        CheckConstraint(
+            "validation_status IN ('passed', 'failed', 'needs_review')",
+            name="ck_idea_revisions_validation_status",
+        ),
+        UniqueConstraint("idea_id", "revision"),
+        UniqueConstraint("idea_id", "spec_hash"),
+    )
+    idea_id: Mapped[UUID] = mapped_column(ForeignKey("product_ideas.id"))
+    revision: Mapped[int] = mapped_column(Integer)
+    parent_revision_id: Mapped[UUID | None] = mapped_column(ForeignKey("idea_revisions.id"))
+    spec: Mapped[dict[str, Any] | list[Any]] = mapped_column(JSONB, default=dict)
+    spec_hash: Mapped[str] = mapped_column(CHAR(64))
+    blank_revision_id: Mapped[UUID | None] = mapped_column(ForeignKey("blank_revisions.id"))
+    validation_status: Mapped[str] = mapped_column(Text)
+    validation: Mapped[dict[str, Any] | list[Any]] = mapped_column(JSONB, default=dict)
+    provider: Mapped[str] = mapped_column(Text)
+    model: Mapped[str | None] = mapped_column(Text)
+    prompt_version: Mapped[str] = mapped_column(Text)
+    created_by: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class IdeaReference(Base):
+    __tablename__ = "idea_references"
+    idea_revision_id: Mapped[UUID] = mapped_column(
+        ForeignKey("idea_revisions.id"), primary_key=True
+    )
+    manifest_id: Mapped[UUID] = mapped_column(
+        ForeignKey("analysis_input_manifests.id"), primary_key=True
+    )
+    analysis_id: Mapped[UUID | None] = mapped_column(ForeignKey("product_analyses.id"))
+    match_id: Mapped[UUID | None] = mapped_column(ForeignKey("supplier_matches.id"))
+    evidence_ids: Mapped[dict[str, Any] | list[Any]] = mapped_column(JSONB, default=dict)
+
+
+class IdeaVisual(Entity, Base):
+    __tablename__ = "idea_visuals"
+    __table_args__ = (
+        CheckConstraint(
+            "qa_status IN ('pending', 'passed', 'flagged', 'failed')",
+            name="ck_idea_visuals_qa_status",
+        ),
+        UniqueConstraint("idea_revision_id", "role", "image_generation_id"),
+    )
+    idea_revision_id: Mapped[UUID] = mapped_column(ForeignKey("idea_revisions.id"))
+    role: Mapped[VisualRole] = mapped_column(enum_type(VisualRole))
+    image_generation_id: Mapped[UUID] = mapped_column(ForeignKey("image_generations.id"))
+    qa: Mapped[dict[str, Any] | list[Any] | None] = mapped_column(JSONB)
+    qa_status: Mapped[str] = mapped_column(Text)
+    data_origin: Mapped[DataOrigin] = mapped_column(enum_type(DataOrigin))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class IdeaReview(Entity, Base):
+    __tablename__ = "idea_reviews"
+    idea_id: Mapped[UUID] = mapped_column(ForeignKey("product_ideas.id"))
+    idea_revision_id: Mapped[UUID] = mapped_column(ForeignKey("idea_revisions.id"))
+    actor: Mapped[str] = mapped_column(Text)
+    decision: Mapped[IdeaReviewDecision] = mapped_column(enum_type(IdeaReviewDecision))
+    reason_code: Mapped[str | None] = mapped_column(Text)
+    reason_text: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class WorkflowRun(Entity, Base):
+    __tablename__ = "workflow_runs"
+    mode: Mapped[WorkflowMode] = mapped_column(enum_type(WorkflowMode))
+    provider_profile: Mapped[ProviderProfile] = mapped_column(enum_type(ProviderProfile))
+    status: Mapped[WorkflowStatus] = mapped_column(enum_type(WorkflowStatus))
+    data_origin: Mapped[DataOrigin] = mapped_column(enum_type(DataOrigin))
+    params: Mapped[dict[str, Any] | list[Any]] = mapped_column(JSONB, default=dict)
+    counters: Mapped[dict[str, Any] | list[Any]] = mapped_column(JSONB, default=dict)
+    schedule_key: Mapped[str | None] = mapped_column(Text, unique=True)
+    budget_usd: Mapped[Decimal] = mapped_column(Numeric(12, 4))
+    requested_by: Mapped[str] = mapped_column(Text)
+    error: Mapped[dict[str, Any] | list[Any] | None] = mapped_column(JSONB)
+    cancel_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    idempotency_key: Mapped[str | None] = mapped_column(Text, unique=True)
+
+
+class WorkflowStageJob(Entity, Base):
+    __tablename__ = "workflow_stage_jobs"
+    __table_args__ = (Index("ix_workflow_stage_jobs_state_available_at", "state", "available_at"),)
+    run_id: Mapped[UUID] = mapped_column(ForeignKey("workflow_runs.id"))
+    stage: Mapped[StageName] = mapped_column(enum_type(StageName))
+    entity_type: Mapped[str] = mapped_column(Text)
+    entity_id: Mapped[UUID | None] = mapped_column(Uuid)
+    dedup_key: Mapped[str] = mapped_column(Text, unique=True)
+    state: Mapped[StageState] = mapped_column(enum_type(StageState))
+    attempt: Mapped[int] = mapped_column(Integer)
+    max_attempts: Mapped[int] = mapped_column(Integer)
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    lease_owner: Mapped[str | None] = mapped_column(Text)
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    input_refs: Mapped[dict[str, Any] | list[Any]] = mapped_column(JSONB, default=dict)
+    output_refs: Mapped[dict[str, Any] | list[Any]] = mapped_column(JSONB, default=dict)
+    last_error: Mapped[dict[str, Any] | list[Any] | None] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class WorkflowEvent(Entity, Base):
+    __tablename__ = "workflow_events"
+    __table_args__ = (Index("ix_workflow_events_run_id_created_at", "run_id", "created_at"),)
+    run_id: Mapped[UUID] = mapped_column(ForeignKey("workflow_runs.id"))
+    stage_job_id: Mapped[UUID | None] = mapped_column(ForeignKey("workflow_stage_jobs.id"))
+    stage: Mapped[StageName | None] = mapped_column(enum_type(StageName))
+    event_type: Mapped[str] = mapped_column(Text)
+    entity_id: Mapped[UUID | None] = mapped_column(Uuid)
+    reason_code: Mapped[str | None] = mapped_column(Text)
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+    provider: Mapped[str | None] = mapped_column(Text)
+    model: Mapped[str | None] = mapped_column(Text)
+    usage: Mapped[dict[str, Any] | list[Any] | None] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AIUsageEvent(Entity, Base):
+    __tablename__ = "ai_usage_events"
+    operation: Mapped[str] = mapped_column(Text)
+    provider: Mapped[str] = mapped_column(Text)
+    model: Mapped[str | None] = mapped_column(Text)
+    workflow_run_id: Mapped[UUID | None] = mapped_column(ForeignKey("workflow_runs.id"))
+    stage_job_id: Mapped[UUID | None] = mapped_column(ForeignKey("workflow_stage_jobs.id"))
+    entity_id: Mapped[UUID | None] = mapped_column(Uuid)
+    input_tokens: Mapped[int | None] = mapped_column(Integer)
+    output_tokens: Mapped[int | None] = mapped_column(Integer)
+    images: Mapped[int | None] = mapped_column(Integer)
+    cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
+    cost_status: Mapped[CostStatus] = mapped_column(enum_type(CostStatus))
+    data_origin: Mapped[DataOrigin] = mapped_column(enum_type(DataOrigin))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AIBudgetReservation(Entity, Base):
+    __tablename__ = "ai_budget_reservations"
+    scope_key: Mapped[str] = mapped_column(Text)
+    workflow_run_id: Mapped[UUID | None] = mapped_column(ForeignKey("workflow_runs.id"))
+    stage_job_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("workflow_stage_jobs.id"), unique=True
+    )
+    amount_usd: Mapped[Decimal] = mapped_column(Numeric(12, 6))
+    actual_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
+    status: Mapped[ReservationStatus] = mapped_column(enum_type(ReservationStatus))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

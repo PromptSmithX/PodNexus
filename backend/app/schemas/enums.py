@@ -115,3 +115,153 @@ class Shape(StrEnum):
     HEART = "heart"
     CUSTOM = "custom"
     UNKNOWN = "unknown"
+
+
+class OpportunityStatus(StrEnum):
+    SCORED = "scored"
+    INSUFFICIENT_EVIDENCE = "insufficient_evidence"
+
+
+class AnalysisStatus(StrEnum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    INVALID = "invalid"
+
+
+class ObservationBasis(StrEnum):
+    OBSERVED = "observed"
+    INFERRED = "inferred"
+    UNKNOWN = "unknown"
+    HUMAN_VERIFIED = "human_verified"
+    CONFLICT = "conflict"
+
+
+class SupplierApproval(StrEnum):
+    CANDIDATE = "candidate"
+    APPROVED = "approved"
+    SUSPENDED = "suspended"
+
+
+class Availability(StrEnum):
+    AVAILABLE = "available"
+    LIMITED = "limited"
+    UNAVAILABLE = "unavailable"
+    UNKNOWN = "unknown"
+
+
+class TemplateStatus(StrEnum):
+    VERIFIED = "verified"
+    UNVERIFIED = "unverified"
+    TEMPLATE_UNKNOWN = "template_unknown"
+
+
+class ImportStatus(StrEnum):
+    PREVIEWED = "previewed"
+    COMMITTED = "committed"
+    FAILED = "failed"
+    DISCARDED = "discarded"
+
+
+class MatchStatus(StrEnum):
+    EXACT_VERIFIED = "exact_verified"
+    COMPATIBLE_WITH_CHANGES = "compatible_with_changes"
+    CANDIDATE_UNVERIFIED = "candidate_unverified"
+    INCOMPATIBLE = "incompatible"
+
+
+class MatchReviewStatus(StrEnum):
+    PENDING = "pending"
+    ACCEPTED = "accepted"
+    REJECTED = "rejected"
+
+
+class SourcingStatus(StrEnum):
+    OPEN = "open"
+    RESOLVED = "resolved"
+    DISMISSED = "dismissed"
+
+
+class IdeaPipelineStatus(StrEnum):
+    DRAFT = "draft"
+    VALIDATION_FAILED = "validation_failed"
+    NEEDS_REVIEW = "needs_review"
+    REVIEW_READY = "review_ready"
+    SOURCING_REQUIRED = "sourcing_required"
+
+
+class IdeaReviewDecision(StrEnum):
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    NEEDS_CHANGES = "needs_changes"
+    SAVED = "saved"
+
+
+class IdeaReviewStatus(StrEnum):
+    PENDING = "pending"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    NEEDS_CHANGES = "needs_changes"
+    SAVED = "saved"
+
+
+class VisualRole(StrEnum):
+    CONCEPT_ARTWORK = "concept_artwork"
+    PRODUCT_MOCKUP = "product_mockup"
+
+
+class WorkflowMode(StrEnum):
+    FIXTURE = "fixture"
+    LIVE = "live"
+
+
+class ProviderProfile(StrEnum):
+    MOCK = "mock"
+    CONFIGURED = "configured"
+
+
+class WorkflowStatus(StrEnum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    PARTIAL = "partial"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    BLOCKED = "blocked"
+    CANCELED = "canceled"
+
+
+class StageName(StrEnum):
+    SELECT_CANDIDATES = "select_candidates"
+    ENRICH = "enrich"
+    MATCH_BLANK = "match_blank"
+    PROPOSE = "propose"
+    VALIDATE = "validate"
+    GENERATE_VISUAL = "generate_visual"
+    VISUAL_QA = "visual_qa"
+    PUBLISH_TO_REVIEW_FEED = "publish_to_review_feed"
+
+
+class StageState(StrEnum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    RETRY_WAIT = "retry_wait"
+    SUCCEEDED = "succeeded"
+    SKIPPED = "skipped"
+    BLOCKED = "blocked"
+    FAILED = "failed"
+    CANCELED = "canceled"
+    AMBIGUOUS = "ambiguous"
+
+
+class CostStatus(StrEnum):
+    ACTUAL = "actual"
+    ESTIMATED = "estimated"
+    UNKNOWN = "unknown"
+
+
+class ReservationStatus(StrEnum):
+    RESERVED = "reserved"
+    CONSUMED = "consumed"
+    RELEASED = "released"
+    UNCERTAIN = "uncertain"

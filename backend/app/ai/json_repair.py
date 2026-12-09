@@ -1,0 +1,26 @@
+from collections.abc import Awaitable, Callable
+
+from pydantic import BaseModel, ValidationError
+
+from app.ai.base import AIProviderError
+
+
+async def validate_structured[T: BaseModel](
+    raw: str,
+    model: type[T],
+    *,
+    repair: Callable[[str, list[str]], Awaitable[str]] | None = None,
+) -> T:
+    """Validate once, optionally repair once; diagnostics contain no input values."""
+    for attempt in range(2):
+        try:
+            return model.model_validate_json(raw)
+        except ValidationError as exc:
+            diagnostics = [
+                f"{'.'.join(str(p) for p in e['loc'])}:{e['type']}" for e in exc.errors()
+            ]
+            if attempt == 0 and repair is not None:
+                raw = await repair(raw, diagnostics)
+                continue
+            raise AIProviderError("invalid_output", diagnostics=diagnostics) from None
+    raise AssertionError("unreachable")

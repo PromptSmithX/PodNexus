@@ -34,7 +34,26 @@ def test_migration_upgrade_downgrade_upgrade(database_url, db_engine):
     assert "sources" not in inspect(db_engine).get_table_names()
     command.upgrade(config, "head")
     assert set(Base.metadata.tables).issubset(inspect(db_engine).get_table_names())
-    assert len(Base.metadata.tables) == 16
+    original_tables = {
+        "crawl_jobs",
+        "image_generations",
+        "market_products",
+        "product_collections",
+        "product_snapshots",
+        "product_images",
+        "product_variants",
+        "source_evidence",
+        "sources",
+        "crawl_runs",
+        "product_specs",
+        "source_permission_audit",
+        "collection_observations",
+        "personalization_configs",
+        "collections",
+        "raw_documents",
+    }
+    assert original_tables.issubset(Base.metadata.tables)
+    assert len(Base.metadata.tables) == 37
 
 
 def test_seed_is_idempotent_and_ready_for_live(db_session):
