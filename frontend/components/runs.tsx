@@ -112,7 +112,9 @@ export function RunsTable({ runs }: { runs: Schema<"RunListItem">[] }) {
                 <td>
                   <Badge status={run.status} />
                   <p className="my-2">
-                    {run.mode} · {value(run.fixture_set)}
+                    {run.mode === "fixture"
+                      ? `fixture · ${value(run.fixture_set)}`
+                      : "live"}
                   </p>
                   <Badge status={run.data_origin} />
                 </td>
@@ -280,7 +282,7 @@ export function RunDetail({ id }: { id: string }) {
         <div className="flex flex-wrap gap-3">
           <Badge status={run.status} />
           <Badge status={run.data_origin} />
-          <p>Fixture: {value(run.fixture_set)}</p>
+          {run.mode === "fixture" && <p>Fixture: {value(run.fixture_set)}</p>}
         </div>
         <p className="text-sm">
           Bắt đầu: {date(run.started_at)} · Kết thúc: {date(run.finished_at)}

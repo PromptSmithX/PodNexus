@@ -69,6 +69,8 @@ async def test_live_collection_pages(
     assert page.next_cursor == expected_next
     urls = [p.source_url for p in page.products]
     assert len(set(urls)) == 24
+    # Loading skeleton cards (li.seekly-skel) must be ignored, not reported as missing URLs.
+    assert page.diagnostics == []
     assert all(u.startswith("https://pawfecthouse.com/products/") and "?" not in u for u in urls)
     assert all(p.title and p.price is not None and p.currency == "USD" for p in page.products)
 
