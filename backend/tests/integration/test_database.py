@@ -67,7 +67,11 @@ def test_seed_merges_missing_hosts_into_existing_source(db_session):
     source = db_session.scalar(select(Source))
     db_session.refresh(source)
     assert source.config["seed_collection_urls"] == ["https://pawfecthouse.com/collections/custom"]
-    assert source.config["allowed_hosts"] == ["pawfecthouse.com", "www.pawfecthouse.com"]
+    assert source.config["allowed_hosts"] == [
+        "pawfecthouse.com",
+        "www.pawfecthouse.com",
+        "api.teeinblue.com",
+    ]
     assert source.config["image_cdn_hosts"] == ["cdn.shopify.com", "pawfecthouse.com"]
 
 

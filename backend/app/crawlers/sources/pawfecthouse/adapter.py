@@ -8,7 +8,15 @@ from app.crawlers.parsing.document import Document, load_registry
 from app.crawlers.parsing.urls import normalize_url
 from app.crawlers.sources.pawfecthouse.collection import discover
 from app.crawlers.sources.pawfecthouse.personalization import extract_dynamic_personalization
-from app.crawlers.sources.pawfecthouse.product import extract, personalization
+from app.crawlers.sources.pawfecthouse.product import (
+    _detect_static_provider,
+    extract,
+    personalization,
+)
+from app.crawlers.sources.pawfecthouse.teeinblue import (
+    extract_teeinblue_campaign_url,
+    parse_teeinblue_campaign,
+)
 from app.schemas.enums import CrawlLevel, DataOrigin
 from app.schemas.extraction import (
     DeepCrawlBudget,
@@ -56,6 +64,21 @@ class Adapter:
     async def extract_personalization(
         self, product_url: str, budget: DeepCrawlBudget
     ) -> PersonalizationSchema:
+        document = await self._document(product_url, CrawlLevel.PERSONALIZATION)
+        detected = _detect_static_provider(document)
+        if detected is not None and detected[0] == "teeinblue":
+            campaign_url = extract_teeinblue_campaign_url(document)
+            if campaign_url is not None:
+                campaign_result = await self.fetcher.fetch(
+                    campaign_url, level=CrawlLevel.PERSONALIZATION, resource="page"
+                )
+                return parse_teeinblue_campaign(
+                    campaign_result.content,
+                    campaign_url,
+                    self.context,
+                    campaign_result.fetched_at,
+                )
+
         if self.browser_runner is not None:
             target = normalize_url(product_url)
 
@@ -76,7 +99,6 @@ class Adapter:
             )
 
         # Static presence fallback when no browser runner is configured.
-        document = await self._document(product_url, CrawlLevel.PERSONALIZATION)
         schema = personalization(document, attach_evidence=True)
         return PersonalizationResult(
             **schema.model_dump(),

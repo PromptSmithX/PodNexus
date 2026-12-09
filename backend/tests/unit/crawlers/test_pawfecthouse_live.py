@@ -248,4 +248,4 @@ async def test_live_product_pages(
 
 def test_live_manifest_urls_all_covered() -> None:
     manifest = json.loads((FIXTURES_ROOT / "pawfecthouse_live" / "manifest.json").read_text())
-    assert len(manifest["urls"]) == 8
+    assert len(manifest["urls"]) == 12
