@@ -12,6 +12,7 @@ from app.schemas.extraction import (
     DeepCrawlBudget,
     DiscoveryPage,
     ExtractedProduct,
+    PersonalizationResult,
     PersonalizationSchema,
 )
 
@@ -39,8 +40,11 @@ class Adapter:
     async def extract_personalization(
         self, product_url: str, budget: DeepCrawlBudget
     ) -> PersonalizationSchema:
-        # Static presence only; the budget is reserved for a future bounded DOM extractor.
+        # Static presence fallback when no browser runner is configured.
         document = await self._document(product_url, CrawlLevel.PERSONALIZATION)
-        # The standalone frozen schema has no evidence container. Product extraction
-        # attaches presence evidence to its enclosing ExtractedProduct instead.
-        return personalization(document, attach_evidence=False)
+        schema = personalization(document, attach_evidence=True)
+        return PersonalizationResult(
+            **schema.model_dump(),
+            evidence=document.evidence,
+            captured_at=document.result.fetched_at,
+        )
