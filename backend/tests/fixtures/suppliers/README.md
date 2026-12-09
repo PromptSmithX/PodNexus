@@ -1,0 +1,1 @@
+SYNTHETIC fixture catalog for DEMO-SUPPLIER. These are invented test specimens, not real supplier data or production templates. Costs are unknown (null). The front geometry, hole exclusion and 0.5 mm tolerance exist only to exercise deterministic rules. Never use this catalog in a live-origin workflow.
