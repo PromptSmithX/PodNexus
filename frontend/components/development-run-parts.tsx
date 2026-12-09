@@ -86,9 +86,11 @@ export function StageRetry({
 export function RunEventItem({
   event,
   onRetried,
+  stageSpend,
 }: {
   event: Schema<"WorkflowEventItem">;
   onRetried: () => void;
+  stageSpend?: string;
 }) {
   return (
     <li className="panel">
@@ -98,7 +100,7 @@ export function RunEventItem({
       <p>{event.reason_code ?? "Không có lý do bổ sung"}</p>
       <p>
         {event.provider ?? unknown} · {event.model ?? unknown} · Chi phí theo
-        bước: {unknown}
+        bước: {stageSpend == null ? unknown : `USD ${stageSpend}`}
       </p>
       {event.usage && (
         <p>

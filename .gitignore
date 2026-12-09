@@ -10,3 +10,5 @@ node_modules/
 coverage/
 *.tsbuildinfo
 data/
+frontend/test-results/
+frontend/playwright-report/

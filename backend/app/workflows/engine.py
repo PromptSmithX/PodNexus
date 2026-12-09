@@ -577,7 +577,9 @@ async def drain_workflow(
     """Drain a workflow run (interleaving image ticks) until terminal or no due work."""
     processed = 0
     for _ in range(max_ticks):
-        img = await process_image(sessions, settings, store, owner, poll_interval=0.05)
+        img = await process_image(
+            sessions, settings, store, owner, poll_interval=0.05, workflow_run_id=run_id
+        )
         wf = await process_next_workflow_job(
             sessions,
             settings,

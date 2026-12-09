@@ -10,19 +10,24 @@ from sqlalchemy.orm import Session
 
 from app.ai.base import AIProviderError
 from app.ai.budget import (
+    StageBudgetContext,
     compute_gemini_cost,
     estimate_gemini_cost,
     mark_reservation_uncertain,
     reconcile_reservation,
     release_reservation,
     reserve_budget,
+    reset_stage_budget,
+    set_stage_budget,
 )
 from app.ai.json_repair import validate_structured
 from app.ai.usage import record_usage_event
 from app.models import (
+    AIBudgetReservation,
     IdeaRevision,
     IdeaVisual,
     ImageGeneration,
+    ProductAnalysis,
     ProductIdea,
     WorkflowRun,
     WorkflowStageJob,
@@ -30,8 +35,10 @@ from app.models import (
 from app.schemas.ai import ProviderImage, VisionRequest
 from app.schemas.creative import ProductIdeaSpecV1
 from app.schemas.enums import (
+    AnalysisStatus,
     CostStatus,
     IdeaPipelineStatus,
+    ReservationStatus,
     StageName,
     VisualRole,
     WorkflowStatus,
@@ -47,7 +54,9 @@ QA_PROMPT_VERSION = "visual_qa.v1"
 
 def _is_canceled(session: Session, run_id: UUID) -> bool:
     run = session.get(WorkflowRun, run_id, populate_existing=True)
-    return run is None or run.status == WorkflowStatus.CANCELED or run.cancel_requested_at is not None
+    return (
+        run is None or run.status == WorkflowStatus.CANCELED or run.cancel_requested_at is not None
+    )
 
 
 async def handle_select_candidates(
@@ -86,9 +95,7 @@ async def handle_select_candidates(
     return StageResult(output_refs={"manifest_ids": [str(m) for m in manifest_ids]})
 
 
-async def handle_enrich(
-    ctx: StageContext, run: WorkflowRun, job: WorkflowStageJob
-) -> StageResult:
+async def handle_enrich(ctx: StageContext, run: WorkflowRun, job: WorkflowStageJob) -> StageResult:
     assert job.entity_id is not None
     manifest_id = job.entity_id
 
@@ -108,29 +115,49 @@ async def handle_enrich(
         )
         reservation_id = reservation.id
 
+    token = set_stage_budget(StageBudgetContext(run.id, job.id, reservation_id))
     try:
         analysis_id = await ctx.registry.intelligence.analyze(
             ctx.sessions, manifest_id, ctx.providers.vision
         )
     except AIProviderError as exc:
         with ctx.sessions() as session, session.begin():
-            if "submit_ambiguous" in exc.diagnostics:
-                mark_reservation_uncertain(session, reservation_id, now=ctx.clock())
-            else:
-                release_reservation(session, reservation_id, now=ctx.clock())
+            res_row = session.get(AIBudgetReservation, reservation_id)
+            if res_row is not None and res_row.status == ReservationStatus.RESERVED:
+                if "submit_ambiguous" in exc.diagnostics:
+                    mark_reservation_uncertain(session, reservation_id, now=ctx.clock())
+                else:
+                    release_reservation(session, reservation_id, now=ctx.clock())
         raise
     except Exception:
         with ctx.sessions() as session, session.begin():
-            release_reservation(session, reservation_id, now=ctx.clock())
+            res_row = session.get(AIBudgetReservation, reservation_id)
+            if res_row is not None and res_row.status == ReservationStatus.RESERVED:
+                release_reservation(session, reservation_id, now=ctx.clock())
         raise
+    finally:
+        reset_stage_budget(token)
 
     with ctx.sessions() as session, session.begin():
-        reconcile_reservation(
-            session,
-            reservation_id,
-            actual_usd=Decimal(0) if run.provider_profile == "mock" else None,
-            now=ctx.clock(),
-        )
+        res_row = session.get(AIBudgetReservation, reservation_id)
+        if res_row is not None and res_row.status == ReservationStatus.RESERVED:
+            reconcile_reservation(
+                session,
+                reservation_id,
+                actual_usd=Decimal(0) if run.provider_profile == "mock" else None,
+                now=ctx.clock(),
+            )
+        analysis = session.get(ProductAnalysis, analysis_id)
+        if analysis is not None and analysis.status != AnalysisStatus.SUCCEEDED:
+            code = analysis.error.get("code") if isinstance(analysis.error, dict) else None
+            raise AIProviderError(
+                "budget_exceeded"
+                if code == "budget_exceeded"
+                else "disabled"
+                if code == "disabled"
+                else "invalid_output",
+                diagnostics=["analysis_not_succeeded"],
+            )
         record_usage_event(
             session,
             operation="vision_enrich",
@@ -163,7 +190,9 @@ async def handle_match_blank(
 ) -> StageResult:
     assert job.entity_id is not None
     manifest_id = job.entity_id
-    raw_analysis_id = job.input_refs.get("analysis_id") if isinstance(job.input_refs, dict) else None
+    raw_analysis_id = (
+        job.input_refs.get("analysis_id") if isinstance(job.input_refs, dict) else None
+    )
     analysis_id = UUID(raw_analysis_id) if isinstance(raw_analysis_id, str) else None
 
     with ctx.sessions() as session, session.begin():
@@ -205,9 +234,7 @@ async def handle_match_blank(
     )
 
 
-async def handle_propose(
-    ctx: StageContext, run: WorkflowRun, job: WorkflowStageJob
-) -> StageResult:
+async def handle_propose(ctx: StageContext, run: WorkflowRun, job: WorkflowStageJob) -> StageResult:
     assert job.entity_id is not None
     match_id = job.entity_id
     assert isinstance(job.input_refs, dict)
@@ -231,6 +258,7 @@ async def handle_propose(
         )
         reservation_id = reservation.id
 
+    token = set_stage_budget(StageBudgetContext(run.id, job.id, reservation_id))
     try:
         revision_ids = await ctx.registry.creative.propose(
             ctx.sessions,
@@ -242,23 +270,31 @@ async def handle_propose(
         )
     except AIProviderError as exc:
         with ctx.sessions() as session, session.begin():
-            if "submit_ambiguous" in exc.diagnostics:
-                mark_reservation_uncertain(session, reservation_id, now=ctx.clock())
-            else:
-                release_reservation(session, reservation_id, now=ctx.clock())
+            res_row = session.get(AIBudgetReservation, reservation_id)
+            if res_row is not None and res_row.status == ReservationStatus.RESERVED:
+                if "submit_ambiguous" in exc.diagnostics:
+                    mark_reservation_uncertain(session, reservation_id, now=ctx.clock())
+                else:
+                    release_reservation(session, reservation_id, now=ctx.clock())
         raise
     except Exception:
         with ctx.sessions() as session, session.begin():
-            release_reservation(session, reservation_id, now=ctx.clock())
+            res_row = session.get(AIBudgetReservation, reservation_id)
+            if res_row is not None and res_row.status == ReservationStatus.RESERVED:
+                release_reservation(session, reservation_id, now=ctx.clock())
         raise
+    finally:
+        reset_stage_budget(token)
 
     with ctx.sessions() as session, session.begin():
-        reconcile_reservation(
-            session,
-            reservation_id,
-            actual_usd=Decimal(0) if run.provider_profile == "mock" else None,
-            now=ctx.clock(),
-        )
+        res_row = session.get(AIBudgetReservation, reservation_id)
+        if res_row is not None and res_row.status == ReservationStatus.RESERVED:
+            reconcile_reservation(
+                session,
+                reservation_id,
+                actual_usd=Decimal(0) if run.provider_profile == "mock" else None,
+                now=ctx.clock(),
+            )
         record_usage_event(
             session,
             operation="creative_propose",
@@ -399,7 +435,10 @@ async def handle_generate_visual(
                 return StageResult(output_refs={}, deferred=True, defer_seconds=0.5)
 
         # Step 2: Now that concept_artwork (if any) is terminal, request product_mockup if needed.
-        if VisualRole.PRODUCT_MOCKUP in requested_roles and VisualRole.PRODUCT_MOCKUP not in by_role:
+        if (
+            VisualRole.PRODUCT_MOCKUP in requested_roles
+            and VisualRole.PRODUCT_MOCKUP not in by_role
+        ):
             created = ctx.registry.visuals.request_visuals(
                 session,
                 idea_revision_id,
@@ -447,9 +486,7 @@ async def handle_generate_visual(
                 max_attempts=ctx.settings.ai_max_attempts,
                 now=ctx.clock(),
             )
-        return StageResult(
-            output_refs={"generation_ids": [str(gen.id) for _, gen in linked]}
-        )
+        return StageResult(output_refs={"generation_ids": [str(gen.id) for _, gen in linked]})
 
 
 async def handle_visual_qa(
@@ -662,8 +699,6 @@ STAGE_HANDLERS: dict[StageName, StageHandler] = {
 }
 
 
-async def run_stage_job(
-    ctx: StageContext, run: WorkflowRun, job: WorkflowStageJob
-) -> StageResult:
+async def run_stage_job(ctx: StageContext, run: WorkflowRun, job: WorkflowStageJob) -> StageResult:
     handler = STAGE_HANDLERS[job.stage]
     return await handler(ctx, run, job)

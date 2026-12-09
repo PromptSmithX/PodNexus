@@ -27,14 +27,10 @@ from app.schemas.api import ErrorEnvelope, Page
 from app.schemas.enums import AnalysisStatus, DataOrigin, OpportunityStatus, ProviderProfile
 from app.services.queries.products import require_product
 from app.workflows.contracts import ServiceRegistry
+from app.workflows.registry import get_registry
 
 router = APIRouter(responses={s: {"model": ErrorEnvelope} for s in [401, 403, 422, 501]})
 DatabaseSession = Annotated[Session, Depends(get_session)]
-
-
-def get_registry() -> ServiceRegistry:
-    # P2E supplies the shared registry after integration; no parallel-owner edits.
-    raise HTTPException(503, "Supplier matching service is not installed")
 
 
 @router.get(

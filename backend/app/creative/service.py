@@ -10,7 +10,17 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.ai.base import AIProviderError, ReasoningProvider
+from app.ai.budget import (
+    compute_gemini_cost,
+    estimate_gemini_cost,
+    get_stage_budget,
+    reconcile_reservation,
+    reserve_budget,
+    settle_failed_call,
+)
+from app.ai.providers.gemini import GeminiProvider
 from app.ai.providers.mock import MockStructuredProvider
+from app.core.settings import ai_live_ready, get_settings
 from app.creative.brief import build_brief
 from app.creative.context import CreativeContext, assemble
 from app.creative.dedup import canonical_parts, comparison, fingerprint
@@ -43,9 +53,11 @@ from app.schemas.creative import (
 )
 from app.schemas.enums import (
     CostStatus,
+    DataOrigin,
     IdeaPipelineStatus,
     IdeaReviewDecision,
     IdeaReviewStatus,
+    ProviderProfile,
     StageName,
 )
 
@@ -89,7 +101,24 @@ class CreativeServiceImpl:
         run_id: UUID | None,
         reason: str,
         result: StructuredResult | None = None,
+        *,
+        cost_usd: Decimal | None = None,
+        cost_status: CostStatus | None = None,
     ) -> None:
+        resolved_cost = (
+            cost_usd
+            if cost_usd is not None
+            else (Decimal(0) if result and result.provider == "mock" else None)
+        )
+        resolved_status = (
+            cost_status
+            if cost_status is not None
+            else (
+                CostStatus.ACTUAL
+                if result and result.provider == "mock"
+                else CostStatus.UNKNOWN
+            )
+        )
         session.add(
             AIUsageEvent(
                 operation="creative." + reason,
@@ -100,14 +129,16 @@ class CreativeServiceImpl:
                 input_tokens=result.usage.input_tokens if result else None,
                 output_tokens=result.usage.output_tokens if result else None,
                 images=None,
-                cost_usd=Decimal(0) if result and result.provider == "mock" else None,
-                cost_status=CostStatus.ACTUAL
-                if result and result.provider == "mock"
-                else CostStatus.UNKNOWN,
+                cost_usd=resolved_cost,
+                cost_status=resolved_status,
                 data_origin=context.data_origin,
             )
         )
         if run_id:
+            if reason.startswith("candidate_dropped."):
+                from app.workflows.stages.context import increment_counters
+
+                increment_counters(session, run_id, validation_failed=1)
             session.add(
                 WorkflowEvent(
                     run_id=run_id,
@@ -166,17 +197,64 @@ class CreativeServiceImpl:
             max_output_tokens=12000,
         )
 
+        profile = (
+            ProviderProfile.CONFIGURED
+            if isinstance(reasoning, GeminiProvider)
+            else ProviderProfile.MOCK
+        )
+        call_count = 0
+
         async def call(req: StructuredRequest) -> StructuredResult | None:
+            nonlocal call_count
+            settings = get_settings()
+            if profile == ProviderProfile.CONFIGURED:
+                ready, reasons = ai_live_ready(settings)
+                if not ready or context.data_origin == DataOrigin.FIXTURE:
+                    raise AIProviderError(
+                        "disabled", diagnostics=reasons or ["fixture_configured_forbidden"]
+                    )
+            stage_ctx = get_stage_budget()
+            use_stage_reservation = stage_ctx is not None and call_count == 0
+            call_count += 1
+            with sessions() as s, s.begin():
+                if use_stage_reservation:
+                    assert stage_ctx is not None
+                    reservation_id = stage_ctx.reservation_id
+                else:
+                    est = estimate_gemini_cost(settings, profile)
+                    reservation = reserve_budget(
+                        s,
+                        settings=settings,
+                        profile=profile,
+                        amount_usd=est,
+                        workflow_run_id=run_id or (stage_ctx.workflow_run_id if stage_ctx else None),
+                    )
+                    reservation_id = reservation.id
             try:
                 result = await reasoning.generate(req)
             except AIProviderError as exc:
                 with sessions() as s, s.begin():
+                    settle_failed_call(s, reservation_id, exc, profile=profile)
                     self._outcome(s, context, run_id, "provider_" + exc.code)
                 if exc.code == "invalid_output":
                     return None
                 raise
+            except Exception as exc:
+                with sessions() as s, s.begin():
+                    settle_failed_call(s, reservation_id, exc, profile=profile)
+                raise
+            cost_usd, cost_status = compute_gemini_cost(settings, result.usage, profile)
             with sessions() as s, s.begin():
-                self._outcome(s, context, run_id, "propose", result)
+                reconcile_reservation(s, reservation_id, actual_usd=cost_usd)
+                self._outcome(
+                    s,
+                    context,
+                    run_id,
+                    "propose",
+                    result,
+                    cost_usd=cost_usd,
+                    cost_status=cost_status,
+                )
             return result
 
         result = await call(request)

@@ -13,6 +13,7 @@ import {
   FixtureBanner,
   MutationError,
   QueryContent,
+  unknown,
 } from "./phase2-common";
 import { Button } from "./ui/button";
 
@@ -107,9 +108,86 @@ export function DevelopmentRunDetail({ id }: { id: string }) {
               {data.budget_usd}
             </p>
             <DevelopmentCounters counters={data.counters} />
-            <p>
-              Tổng công việc: chưa rõ · Không ước lượng phần trăm hoàn thành.
-            </p>
+            <section className="panel space-y-2" aria-label="Chi phí lượt chạy">
+              <h2 className="text-base font-semibold">
+                Chi phí &amp; hình ảnh
+              </h2>
+              {data.spend ? (
+                <p className="text-sm">
+                  Đã dùng: USD {data.spend.consumed_usd} · Đã giữ chỗ: USD{" "}
+                  {data.spend.reserved_usd} · Chưa rõ kết quả: USD{" "}
+                  {data.spend.uncertain_usd} · Ảnh:{" "}
+                  {data.spend.images_succeeded}/{data.spend.images_requested}
+                </p>
+              ) : (
+                <p className="text-sm">Chi phí: {unknown}</p>
+              )}
+            </section>
+            <section
+              className="panel space-y-3"
+              aria-label="Tiến trình từng bước"
+            >
+              <h2 className="text-base font-semibold">Tiến trình từng bước</h2>
+              {data.stages && data.stages.length > 0 ? (
+                <ol className="space-y-2 text-sm">
+                  {data.stages.map((st) => {
+                    const c = st.counts;
+                    const total = c
+                      ? (c.queued ?? 0) +
+                        (c.running ?? 0) +
+                        (c.retry_wait ?? 0) +
+                        (c.succeeded ?? 0) +
+                        (c.skipped ?? 0) +
+                        (c.blocked ?? 0) +
+                        (c.failed ?? 0) +
+                        (c.canceled ?? 0) +
+                        (c.ambiguous ?? 0)
+                      : null;
+                    return (
+                      <li
+                        key={st.stage}
+                        className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-100 pb-2 last:border-b-0"
+                      >
+                        <div>
+                          <span className="font-medium">{st.stage}</span> ·{" "}
+                          <span>
+                            Tổng: {total ?? unknown} · Xong: {c?.succeeded ?? 0}
+                            {(c?.running ?? 0) > 0
+                              ? ` · Đang chạy: ${c?.running}`
+                              : ""}
+                            {(c?.blocked ?? 0) > 0
+                              ? ` · Bị chặn: ${c?.blocked}`
+                              : ""}
+                            {(c?.failed ?? 0) > 0
+                              ? ` · Thất bại: ${c?.failed}`
+                              : ""}
+                            {(c?.ambiguous ?? 0) > 0
+                              ? ` · Chưa rõ: ${c?.ambiguous}`
+                              : ""}
+                          </span>
+                        </div>
+                        <div className="text-xs text-neutral-500">
+                          Bắt đầu:{" "}
+                          {st.first_started_at
+                            ? date(st.first_started_at)
+                            : unknown}{" "}
+                          · Xong:{" "}
+                          {st.last_finished_at
+                            ? date(st.last_finished_at)
+                            : unknown}{" "}
+                          · USD {st.consumed_usd}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ol>
+              ) : (
+                <p className="text-sm">
+                  Tổng công việc: {unknown} · Không ước lượng phần trăm hoàn
+                  thành.
+                </p>
+              )}
+            </section>
             {data.error && (
               <p role="alert" className="error-panel">
                 {value(data.error)}
@@ -141,6 +219,11 @@ export function DevelopmentRunDetail({ id }: { id: string }) {
                     key={event.id}
                     event={event}
                     onRetried={refresh}
+                    stageSpend={
+                      run.data?.stages?.find(
+                        (stage) => stage.stage === event.stage,
+                      )?.consumed_usd
+                    }
                   />
                 ))}
               </ol>
