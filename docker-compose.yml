@@ -1,0 +1,61 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: pod
+      POSTGRES_PASSWORD: pod
+      POSTGRES_DB: pod
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pod -d pod"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  api:
+    build: ./backend
+    command: ["sh", "-c", "alembic upgrade head && uvicorn app.api.main:app --host 0.0.0.0 --port 8000"]
+    environment: &backend_env
+      APP_ENV: development
+      DATABASE_URL: postgresql+psycopg://pod:pod@db:5432/pod
+      OBJECT_STORAGE_BACKEND: local
+      OBJECT_STORAGE_PATH: /data/objects
+      CRAWL_LIVE_ENABLED: ${CRAWL_LIVE_ENABLED:-false}
+      CRAWL_DEFAULT_CONCURRENCY: ${CRAWL_DEFAULT_CONCURRENCY:-1}
+      CRAWL_SCHEDULER_ENABLED: ${CRAWL_SCHEDULER_ENABLED:-false}
+      CRAWL_MAX_ATTEMPTS: ${CRAWL_MAX_ATTEMPTS:-3}
+      APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Ho_Chi_Minh}
+      CRAWL_MAX_RESPONSE_BYTES: ${CRAWL_MAX_RESPONSE_BYTES:-5000000}
+      CRAWL_MAX_IMAGE_BYTES: ${CRAWL_MAX_IMAGE_BYTES:-10000000}
+      CRAWL_TIMEOUT_SECONDS: ${CRAWL_TIMEOUT_SECONDS:-30}
+      CRAWL_MAX_REDIRECTS: ${CRAWL_MAX_REDIRECTS:-5}
+      EVIDENCE_MAX_EXCERPT_CHARS: ${EVIDENCE_MAX_EXCERPT_CHARS:-2000}
+    ports:
+      - "8000:8000"
+    volumes:
+      - object_data:/data/objects
+    depends_on:
+      db:
+        condition: service_healthy
+  worker:
+    build: ./backend
+    command: ["python", "-m", "app.jobs.worker"]
+    environment: *backend_env
+    volumes:
+      - object_data:/data/objects
+    depends_on:
+      api:
+        condition: service_started
+  frontend:
+    build: ./frontend
+    environment:
+      NEXT_PUBLIC_API_BASE_URL: http://localhost:8000/api/v1
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api
+volumes:
+  postgres_data:
+  object_data:
