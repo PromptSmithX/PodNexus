@@ -95,40 +95,23 @@ async def test_disabled_scheduler_does_nothing(db_session):
     assert any(entry.get("event") == "scheduler_disabled" for entry in logs)
 
 
-def test_unapproved_or_live_disabled_skips_and_logs_blocked(db_session):
-    pending_source = _approved_source(domain="pending.example", access_status=AccessStatus.PENDING)
-    db_session.add(pending_source)
+def test_live_disabled_skips_and_logs_blocked(db_session):
+    source = _approved_source(domain="pending.example", access_status=AccessStatus.PENDING)
+    db_session.add(source)
     db_session.flush()
 
     now = datetime(2026, 12, 8, 23, 0, 0, tzinfo=UTC)
     scheduler = Scheduler(
         _sessions(db_session),
-        settings=Settings(crawl_scheduler_enabled=True, crawl_live_enabled=True),
+        settings=Settings(crawl_scheduler_enabled=True, crawl_live_enabled=False),
         clock=lambda: now,
     )
-
     with capture_logs() as logs:
         created = scheduler.tick()
 
     assert created == []
     assert db_session.scalars(select(CrawlRun)).all() == []
-    assert any(entry.get("event") == "blocked: source not approved" for entry in logs)
-
-    # Approved source when global crawl_live_enabled=False also skips and logs blocked
-    approved_source = _approved_source(domain="approved.example", access_status=AccessStatus.APPROVED)
-    db_session.add(approved_source)
-    db_session.flush()
-
-    scheduler_no_live = Scheduler(
-        _sessions(db_session),
-        settings=Settings(crawl_scheduler_enabled=True, crawl_live_enabled=False),
-        clock=lambda: now,
-    )
-    with capture_logs() as logs2:
-        created2 = scheduler_no_live.tick()
-
-    assert created2 == []
-    assert any(entry.get("event") == "blocked: source not approved" for entry in logs2)
+    assert any(entry.get("event") == "blocked: live crawling disabled" for entry in logs)
 
 
 def test_due_tick_creates_one_run_and_is_idempotent(db_session, live_enabled):

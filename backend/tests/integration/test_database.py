@@ -49,6 +49,28 @@ def test_seed_is_idempotent_and_ready_for_live(db_session):
     db_session.commit()  # outer rollback still isolates the next test
 
 
+def test_seed_merges_missing_hosts_into_existing_source(db_session):
+    db_session.add(
+        Source(
+            domain="pawfecthouse.com",
+            config={
+                "seed_collection_urls": ["https://pawfecthouse.com/collections/custom"],
+                "allowed_hosts": ["pawfecthouse.com"],
+                "image_cdn_hosts": [],
+            },
+        )
+    )
+    db_session.flush()
+    seed(db_session)
+    seed(db_session)
+    db_session.flush()
+    source = db_session.scalar(select(Source))
+    db_session.refresh(source)
+    assert source.config["seed_collection_urls"] == ["https://pawfecthouse.com/collections/custom"]
+    assert source.config["allowed_hosts"] == ["pawfecthouse.com", "www.pawfecthouse.com"]
+    assert source.config["image_cdn_hosts"] == ["cdn.shopify.com", "pawfecthouse.com"]
+
+
 def test_partial_external_id_unique_and_null_allowed(db_session):
     source = Source(domain="fixture.example")
     db_session.add(source)

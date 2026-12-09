@@ -23,6 +23,10 @@ SEED_COLLECTION_URLS = [
     "https://pawfecthouse.com/collections/gifts-for-bestie",
     "https://pawfecthouse.com/collections/national-pet-day-gifts",
 ]
+SEED_HOSTS = {
+    "allowed_hosts": ["pawfecthouse.com", "www.pawfecthouse.com"],
+    "image_cdn_hosts": ["cdn.shopify.com", "pawfecthouse.com"],
+}
 
 
 def seed(session: Session) -> None:
@@ -33,8 +37,7 @@ def seed(session: Session) -> None:
             access_status=AccessStatus.APPROVED,
             config={
                 "seed_collection_urls": SEED_COLLECTION_URLS,
-                "allowed_hosts": ["pawfecthouse.com", "www.pawfecthouse.com"],
-                "image_cdn_hosts": ["cdn.shopify.com", "pawfecthouse.com"],
+                **SEED_HOSTS,
                 "selector_version": None,
             },
             permission_scope={
@@ -47,6 +50,20 @@ def seed(session: Session) -> None:
         )
         .on_conflict_do_nothing(index_elements=[Source.domain])
     )
+    # Existing rows (seeded by older versions) get any missing hosts merged in;
+    # other config (seed URLs, schedule, ...) is left untouched.
+    source = session.scalars(select(Source).where(Source.domain == "pawfecthouse.com")).one()
+    config = dict(source.config or {})
+    changed = False
+    for key, hosts in SEED_HOSTS.items():
+        current = list(config.get(key) or [])
+        missing = [host for host in hosts if host not in current]
+        if missing:
+            config[key] = current + missing
+            changed = True
+    if changed:
+        source.config = config
+        session.flush()
 
 
 def main(argv: list[str] | None = None) -> None:

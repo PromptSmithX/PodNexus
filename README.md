@@ -17,7 +17,21 @@ Contracts and module notes live in [docs/CONTRACTS.md](docs/CONTRACTS.md) and `d
 
 ---
 
-## Quick Start (Docker Compose)
+## Quick Start (one command)
+
+From the repository root (Docker Desktop must be running):
+
+```powershell
+.\start.ps1          # or double-click start.cmd
+.\start.ps1 -Fresh   # same, but wipes the database first
+```
+
+It sets `CRAWL_LIVE_ENABLED=true` and `POSTGRES_HOST_PORT=55432` in `.env`, builds and starts the
+stack (`docker compose -p pod-final`), seeds the source, and opens http://localhost:3000/sources.
+Press **Chạy live crawl** on `pawfecthouse.com` to crawl, follow progress under **Lượt thu thập**.
+Stop with `docker compose -p pod-final down`.
+
+## Manual start (Docker Compose)
 
 From the repository root:
 
