@@ -1,0 +1,16 @@
+{
+  "schema_version": "1.0",
+  "product_id": "00000000-0000-4000-8000-000000000001",
+  "source": { "domain": "pawfecthouse.com", "url": "https://example.invalid/product", "data_origin": "fixture" },
+  "title": "Example personalized round ornament",
+  "description_text": "Example fixture description",
+  "collections": [],
+  "market_snapshot": null,
+  "physical_spec": { "product_type": "ornament", "material": "ceramic", "shape": "circle", "diameter_mm": null, "field_evidence": {} },
+  "images": [],
+  "personalization": null,
+  "ai_analysis": null,
+  "supplier_matches": [],
+  "quality": { "status": "partial", "missing_fields": ["diameter_mm", "personalization"] },
+  "evidence_refs": []
+}

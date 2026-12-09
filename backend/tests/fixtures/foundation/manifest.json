@@ -1,0 +1,12 @@
+{
+  "data_origin": "fixture",
+  "description": "Synthetic foundation smoke fixture; no source content downloaded",
+  "urls": {
+    "https://source.example/product": {
+      "file": "product.html",
+      "content_type": "text/html",
+      "status": 200,
+      "fetched_at": "2026-01-01T00:00:00Z"
+    }
+  }
+}

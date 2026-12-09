@@ -1,0 +1,80 @@
+import re
+from collections.abc import Awaitable, Callable
+from typing import Any
+from uuid import uuid4
+
+import structlog
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException
+
+from app.api.routes import router
+from app.core.logging import configure_logging
+from app.crawlers.base.errors import AccessDenied, CrawlError, PolicyBlocked
+from app.schemas.api import ErrorEnvelope
+
+
+def error_response(
+    request: Request, status: int, code: str, message: str, details: Any = None
+) -> JSONResponse:
+    request_id = getattr(request.state, "request_id", str(uuid4()))
+    envelope = ErrorEnvelope(code=code, message=message, details=details, request_id=request_id)
+    return JSONResponse(
+        status_code=status,
+        content=envelope.model_dump(mode="json"),
+        headers={"X-Request-ID": request_id},
+    )
+
+
+def create_app() -> FastAPI:
+    configure_logging()
+    app = FastAPI(
+        title="POD Intelligence Studio",
+        version="0.1.0",
+        description="Foundation contracts; business endpoints return 501 until M1–M3.",
+    )
+
+    @app.middleware("http")
+    async def request_id(request: Request, call_next: Callable[[Request], Awaitable[Any]]) -> Any:
+        supplied = request.headers.get("X-Request-ID", "")
+        request.state.request_id = (
+            supplied if re.fullmatch(r"[A-Za-z0-9_-]{1,80}", supplied) else str(uuid4())
+        )
+        structlog.contextvars.clear_contextvars()
+        structlog.contextvars.bind_contextvars(request_id=request.state.request_id)
+        response = await call_next(request)
+        response.headers["X-Request-ID"] = request.state.request_id
+        return response
+
+    @app.exception_handler(HTTPException)
+    async def http_error(request: Request, exc: HTTPException) -> JSONResponse:
+        return error_response(
+            request,
+            exc.status_code,
+            f"http_{exc.status_code}",
+            str(exc.detail) if isinstance(exc.detail, str) else "Request failed",
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+        details = [
+            {"location": list(error["loc"]), "type": error["type"]} for error in exc.errors()
+        ]
+        return error_response(request, 422, "validation_error", "Invalid request", details)
+
+    @app.exception_handler(CrawlError)
+    async def crawl_error(request: Request, exc: CrawlError) -> JSONResponse:
+        status = 403 if isinstance(exc, (AccessDenied, PolicyBlocked)) else 502
+        return error_response(request, status, exc.code, str(exc))
+
+    @app.exception_handler(Exception)
+    async def internal_error(request: Request, exc: Exception) -> JSONResponse:
+        structlog.get_logger().error("unhandled_error", exception_type=type(exc).__name__)
+        return error_response(request, 500, "internal_error", "Internal server error")
+
+    app.include_router(router, prefix="/api/v1")
+    return app
+
+
+app = create_app()
