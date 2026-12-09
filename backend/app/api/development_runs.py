@@ -1,5 +1,7 @@
 """Development workflow run and stage job routes."""
 
+from datetime import datetime
+from decimal import Decimal
 from typing import Annotated
 from uuid import UUID
 
@@ -12,7 +14,16 @@ from app.api.pagination import cursor_scope, paginate
 from app.api.run_control import invoke
 from app.core.settings import Settings, get_settings
 from app.db import get_session
-from app.models import WorkflowEvent, WorkflowRun, WorkflowStageJob
+from app.models import (
+    AIBudgetReservation,
+    IdeaRevision,
+    IdeaVisual,
+    ImageGeneration,
+    ProductIdea,
+    WorkflowEvent,
+    WorkflowRun,
+    WorkflowStageJob,
+)
 from app.schemas.ai import (
     DevelopmentRunDetail,
     DevelopmentRunItem,
@@ -20,9 +31,13 @@ from app.schemas.ai import (
     RunCancel,
     StageRetry,
     StageRetryResult,
+    StageStateCounts,
     WorkflowEventItem,
+    WorkflowSpendSummary,
+    WorkflowStageSummary,
 )
 from app.schemas.api import ErrorEnvelope, Page
+from app.schemas.enums import ReservationStatus, StageName, StageState
 from app.schemas.workflow import DevelopmentRunCreate, RunCountersV2
 from app.workflows.engine import cancel_run, create_run, retry_stage_job
 
@@ -47,7 +62,128 @@ def _to_run_item(run: WorkflowRun) -> DevelopmentRunItem:
     )
 
 
-def _to_run_detail(run: WorkflowRun) -> DevelopmentRunDetail:
+TERMINAL_STAGE_EVENT_TYPES = {
+    "stage_succeeded",
+    "stage_skipped",
+    "stage_blocked",
+    "stage_failed",
+    "stage_canceled",
+    "stage_ambiguous",
+}
+TERMINAL_STAGE_STATES = {
+    StageState.SUCCEEDED,
+    StageState.SKIPPED,
+    StageState.BLOCKED,
+    StageState.FAILED,
+    StageState.CANCELED,
+    StageState.AMBIGUOUS,
+}
+
+
+def _build_run_detail_metrics(
+    session: Session, run_id: UUID
+) -> tuple[list[WorkflowStageSummary], WorkflowSpendSummary]:
+    jobs = list(
+        session.scalars(select(WorkflowStageJob).where(WorkflowStageJob.run_id == run_id))
+    )
+    events = list(
+        session.scalars(
+            select(WorkflowEvent).where(
+                WorkflowEvent.run_id == run_id,
+                WorkflowEvent.stage.is_not(None),
+            )
+        )
+    )
+    reservations = list(
+        session.execute(
+            select(AIBudgetReservation, WorkflowStageJob.stage)
+            .outerjoin(
+                WorkflowStageJob, WorkflowStageJob.id == AIBudgetReservation.stage_job_id
+            )
+            .where(AIBudgetReservation.workflow_run_id == run_id)
+        ).all()
+    )
+    image_statuses = list(
+        session.scalars(
+            select(ImageGeneration.status)
+            .join(IdeaVisual, IdeaVisual.image_generation_id == ImageGeneration.id)
+            .join(IdeaRevision, IdeaRevision.id == IdeaVisual.idea_revision_id)
+            .join(ProductIdea, ProductIdea.id == IdeaRevision.idea_id)
+            .where(ProductIdea.workflow_run_id == run_id)
+        )
+    )
+
+    counts_by_stage: dict[StageName, dict[str, int]] = {s: {} for s in StageName}
+    first_started: dict[StageName, datetime | None] = {s: None for s in StageName}
+    last_finished: dict[StageName, datetime | None] = {s: None for s in StageName}
+
+    for ev in events:
+        if ev.stage is None:
+            continue
+        if ev.event_type == "stage_started":
+            cur = first_started[ev.stage]
+            if cur is None or ev.created_at < cur:
+                first_started[ev.stage] = ev.created_at
+        elif ev.event_type in TERMINAL_STAGE_EVENT_TYPES:
+            cur_fin = last_finished[ev.stage]
+            if cur_fin is None or ev.created_at > cur_fin:
+                last_finished[ev.stage] = ev.created_at
+
+    for job in jobs:
+        bucket = counts_by_stage[job.stage]
+        key = job.state.value
+        bucket[key] = bucket.get(key, 0) + 1
+        if first_started[job.stage] is None and job.attempt > 0:
+            first_started[job.stage] = job.created_at
+        if last_finished[job.stage] is None and job.state in TERMINAL_STAGE_STATES:
+            last_finished[job.stage] = job.updated_at
+
+    stage_reserved: dict[StageName, Decimal] = {s: Decimal(0) for s in StageName}
+    stage_consumed: dict[StageName, Decimal] = {s: Decimal(0) for s in StageName}
+    stage_uncertain: dict[StageName, Decimal] = {s: Decimal(0) for s in StageName}
+    total_reserved = Decimal(0)
+    total_consumed = Decimal(0)
+    total_uncertain = Decimal(0)
+
+    for res, stage in reservations:
+        if res.status == ReservationStatus.RESERVED:
+            total_reserved += res.amount_usd
+            if stage is not None:
+                stage_reserved[stage] += res.amount_usd
+        elif res.status == ReservationStatus.CONSUMED:
+            val = res.actual_usd if res.actual_usd is not None else Decimal(0)
+            total_consumed += val
+            if stage is not None:
+                stage_consumed[stage] += val
+        elif res.status == ReservationStatus.UNCERTAIN:
+            total_uncertain += res.amount_usd
+            if stage is not None:
+                stage_uncertain[stage] += res.amount_usd
+
+    stages = [
+        WorkflowStageSummary(
+            stage=stage,
+            counts=StageStateCounts(**counts_by_stage[stage]),
+            first_started_at=first_started[stage],
+            last_finished_at=last_finished[stage],
+            reserved_usd=stage_reserved[stage],
+            consumed_usd=stage_consumed[stage],
+            uncertain_usd=stage_uncertain[stage],
+        )
+        for stage in StageName
+    ]
+    spend = WorkflowSpendSummary(
+        reserved_usd=total_reserved,
+        consumed_usd=total_consumed,
+        uncertain_usd=total_uncertain,
+        images_requested=len(image_statuses),
+        images_succeeded=sum(1 for st in image_statuses if st == "succeeded"),
+    )
+    return stages, spend
+
+
+def _to_run_detail(session: Session, run: WorkflowRun) -> DevelopmentRunDetail:
+    stages, spend = _build_run_detail_metrics(session, run.id)
     return DevelopmentRunDetail(
         id=run.id,
         mode=run.mode,
@@ -62,6 +198,8 @@ def _to_run_detail(run: WorkflowRun) -> DevelopmentRunDetail:
         params=DevelopmentRunCreate.model_validate(run.params),
         error=run.error if isinstance(run.error, dict) else None,
         cancel_requested_at=run.cancel_requested_at,
+        stages=stages,
+        spend=spend,
     )
 
 
@@ -142,7 +280,7 @@ def get_development_runs_id(
     run = session.get(WorkflowRun, id)
     if run is None:
         raise HTTPException(404, "Development run not found")
-    return _to_run_detail(run)
+    return _to_run_detail(session, run)
 
 
 @router.get(

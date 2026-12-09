@@ -473,13 +473,7 @@ async def handle_visual_qa(
                 pending_visuals.append((vis.id, vis.role.value, key, mime))
 
     qa_failed_count = 0
-    for vis_id, role_name, key, mime in pending_visuals:
-        images: list[ProviderImage] = []
-        if isinstance(key, str) and ctx.store.exists(key):
-            data = ctx.store.get(key)
-            img_mime = mime if mime in {"image/png", "image/jpeg", "image/webp"} else "image/png"
-            images.append(ProviderImage(data=data, mime=img_mime))
-
+    if pending_visuals:
         with ctx.sessions() as session, session.begin():
             if _is_canceled(session, run.id):
                 return StageResult(output_refs={}, reason_code="canceled")
@@ -488,66 +482,100 @@ async def handle_visual_qa(
                 session,
                 settings=ctx.settings,
                 profile=run.provider_profile,
-                amount_usd=est,
+                amount_usd=est * len(pending_visuals),
                 workflow_run_id=run.id,
-                stage_job_id=None,
+                stage_job_id=job.id,
                 run_budget_usd=run.budget_usd,
                 now=ctx.clock(),
             )
             reservation_id = reservation.id
 
-        brief_block = json.dumps(
-            {
-                "role": role_name,
-                "title_en": spec.title_en,
-                "style": spec.art_direction.style,
-                "palette": spec.art_direction.palette,
-            }
-        )
-        req = VisionRequest(
-            system_instruction=(
-                f"Evaluate generated {role_name} image against VisualQARubricV1 "
-                "(safe_region_ok, subject_count_ok, unwanted_text_or_watermark, matches_brief)."
-            ),
-            untrusted_data_blocks=[f"BRIEF:\n{brief_block}"],
-            response_json_schema=VisualQARubricV1.model_json_schema(),
-            max_output_tokens=512,
-            images=images,
-        )
+        total_actual = Decimal(0)
+        any_unknown = False
+        completed_calls = 0
         try:
-            res = await ctx.providers.vision.analyze(req)
-            rubric = await validate_structured(res.raw_text, VisualQARubricV1)
+            for vis_id, role_name, key, mime in pending_visuals:
+                images: list[ProviderImage] = []
+                if isinstance(key, str) and ctx.store.exists(key):
+                    data = ctx.store.get(key)
+                    img_mime = (
+                        mime if mime in {"image/png", "image/jpeg", "image/webp"} else "image/png"
+                    )
+                    images.append(ProviderImage(data=data, mime=img_mime))
+
+                brief_block = json.dumps(
+                    {
+                        "role": role_name,
+                        "title_en": spec.title_en,
+                        "style": spec.art_direction.style,
+                        "palette": spec.art_direction.palette,
+                    }
+                )
+                req = VisionRequest(
+                    system_instruction=(
+                        f"Evaluate generated {role_name} image against VisualQARubricV1 "
+                        "(safe_region_ok, subject_count_ok, unwanted_text_or_watermark, matches_brief)."
+                    ),
+                    untrusted_data_blocks=[f"BRIEF:\n{brief_block}"],
+                    response_json_schema=VisualQARubricV1.model_json_schema(),
+                    max_output_tokens=512,
+                    images=images,
+                )
+                res = await ctx.providers.vision.analyze(req)
+                completed_calls += 1
+                rubric = await validate_structured(res.raw_text, VisualQARubricV1)
+
+                actual_cost, cost_status = compute_gemini_cost(
+                    ctx.settings, res.usage, run.provider_profile
+                )
+                if actual_cost is None:
+                    any_unknown = True
+                else:
+                    total_actual += actual_cost
+
+                with ctx.sessions() as session, session.begin():
+                    record_usage_event(
+                        session,
+                        operation="visual_qa",
+                        provider=res.provider,
+                        model=res.model,
+                        data_origin=run.data_origin,
+                        cost_status=cost_status,
+                        cost_usd=actual_cost,
+                        usage=res.usage,
+                        workflow_run_id=run.id,
+                        stage_job_id=job.id,
+                        entity_id=vis_id,
+                    )
+                    vis_row = session.get(IdeaVisual, vis_id)
+                    if vis_row is not None:
+                        vis_row.qa = {
+                            **rubric.model_dump(mode="json"),
+                            "prompt_version": QA_PROMPT_VERSION,
+                        }
+                        vis_row.qa_status = rubric.verdict
+                    if rubric.verdict in {"flagged", "failed"}:
+                        qa_failed_count += 1
         except Exception:
             with ctx.sessions() as session, session.begin():
-                release_reservation(session, reservation_id, now=ctx.clock())
+                if completed_calls > 0:
+                    reconcile_reservation(
+                        session,
+                        reservation_id,
+                        actual_usd=None if any_unknown else total_actual,
+                        now=ctx.clock(),
+                    )
+                else:
+                    release_reservation(session, reservation_id, now=ctx.clock())
             raise
 
-        actual_cost, cost_status = compute_gemini_cost(
-            ctx.settings, res.usage, run.provider_profile
-        )
         with ctx.sessions() as session, session.begin():
             reconcile_reservation(
-                session, reservation_id, actual_usd=actual_cost, now=ctx.clock()
-            )
-            record_usage_event(
                 session,
-                operation="visual_qa",
-                provider=res.provider,
-                model=res.model,
-                data_origin=run.data_origin,
-                cost_status=cost_status,
-                cost_usd=actual_cost,
-                usage=res.usage,
-                workflow_run_id=run.id,
-                stage_job_id=job.id,
-                entity_id=vis_id,
+                reservation_id,
+                actual_usd=None if any_unknown else total_actual,
+                now=ctx.clock(),
             )
-            vis_row = session.get(IdeaVisual, vis_id)
-            if vis_row is not None:
-                vis_row.qa = {**rubric.model_dump(mode="json"), "prompt_version": QA_PROMPT_VERSION}
-                vis_row.qa_status = rubric.verdict
-            if rubric.verdict in {"flagged", "failed"}:
-                qa_failed_count += 1
 
     with ctx.sessions() as session, session.begin():
         if qa_failed_count:

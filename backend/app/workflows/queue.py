@@ -180,6 +180,15 @@ def claim(
     if run.status == WorkflowStatus.QUEUED:
         run.status = WorkflowStatus.RUNNING
         run.started_at = run.started_at or instant
+    record_event(
+        session,
+        run_id=run.id,
+        stage_job_id=job.id,
+        stage=job.stage,
+        entity_id=job.entity_id,
+        event_type="stage_started",
+        now=instant,
+    )
     session.flush()
     return job
 

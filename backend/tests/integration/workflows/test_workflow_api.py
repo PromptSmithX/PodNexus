@@ -2,6 +2,7 @@
 
 from decimal import Decimal
 from pathlib import Path
+from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
@@ -9,11 +10,21 @@ from app.ai.usage import record_usage_event
 from app.api.main import create_app
 from app.core.settings import Settings, get_settings
 from app.db import get_session
-from app.models import Supplier
+from app.models import AIBudgetReservation, Supplier
 from app.schemas.ai import ProviderUsage
-from app.schemas.enums import CostStatus, DataOrigin, SupplierApproval
+from app.schemas.enums import CostStatus, DataOrigin, ReservationStatus, StageName, SupplierApproval
+from app.workflows.engine import create_run, drain_workflow
+from app.workflows.visuals import VisualServiceImpl
 
-from .conftest import seed_fixture_world
+from .conftest import (
+    FakeCreativeService,
+    FakeIntelligenceService,
+    FakeRegistry,
+    FakeSupplierMatchingService,
+    make_settings,
+    make_store,
+    seed_fixture_world,
+)
 
 
 def _make_client(session, settings: Settings, monkeypatch, *, api_keys: str = "read-k:researcher:r1,admin-k:admin:a1"):
@@ -185,3 +196,66 @@ def test_ai_status_no_secrets_and_usage_pagination(db_session, tmp_path: Path, m
         assert p2.status_code == 200
         assert len(p2.json()["items"]) == 1
         assert p2.json()["has_more"] is False
+
+
+async def test_development_run_detail_stages_and_spend_real_rows(
+    pg_sessions, tmp_path: Path, monkeypatch
+):
+    settings = make_settings(tmp_path)
+    store = make_store(settings)
+    with pg_sessions() as session, session.begin():
+        world = seed_fixture_world(session, num_manifests=1)
+        m1 = world["manifest_ids"][0]
+        from app.schemas.workflow import DevelopmentRunCreate
+
+        run = create_run(
+            session,
+            DevelopmentRunCreate.model_validate(_run_payload(world["source_id"], world["supplier_id"])),
+            actor="tester",
+            settings=settings,
+        )
+        run_id = run.id
+
+    registry = FakeRegistry(
+        intelligence=FakeIntelligenceService(manifest_ids=[m1]),
+        suppliers=FakeSupplierMatchingService(match_map={m1: uuid4()}),
+        creative=FakeCreativeService(blank_revision_id=world["blank_revision_id"], ideas_per_match=1),
+        visuals=VisualServiceImpl(settings=settings, store=store),
+    )
+    await drain_workflow(pg_sessions, settings, store, registry=registry, run_id=run_id)
+
+    # Also add an explicit reserved/uncertain row on the run to verify spend aggregation.
+    with pg_sessions() as session, session.begin():
+        session.add(
+            AIBudgetReservation(
+                scope_key="day:2026-12-10",
+                workflow_run_id=run_id,
+                stage_job_id=None,
+                amount_usd=Decimal("0.150000"),
+                actual_usd=None,
+                status=ReservationStatus.UNCERTAIN,
+            )
+        )
+
+    with pg_sessions() as session:
+        with _make_client(session, settings, monkeypatch) as client:
+            resp = client.get(
+                f"/api/v1/development-runs/{run_id}",
+                headers={"X-API-Key": "read-k"},
+            )
+            assert resp.status_code == 200, resp.text
+            body = resp.json()
+            assert [s["stage"] for s in body["stages"]] == [s.value for s in StageName]
+            by_stage = {s["stage"]: s for s in body["stages"]}
+            for stage in StageName:
+                entry = by_stage[stage.value]
+                assert entry["counts"]["succeeded"] == 1
+                assert entry["first_started_at"] is not None
+                assert entry["last_finished_at"] is not None
+                assert entry["first_started_at"] <= entry["last_finished_at"]
+
+            assert body["spend"]["images_requested"] == 2
+            assert body["spend"]["images_succeeded"] == 2
+            assert Decimal(body["spend"]["uncertain_usd"]) == Decimal("0.150000")
+            assert Decimal(body["spend"]["consumed_usd"]) == Decimal("0")
+            assert Decimal(body["spend"]["reserved_usd"]) == Decimal("0")
