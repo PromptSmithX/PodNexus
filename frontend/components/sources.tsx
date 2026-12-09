@@ -210,10 +210,20 @@ export function SourceDetail({ id }: { id: string }) {
             <dd>{value(source.config.image_cdn_hosts)}</dd>
             <dt>Deep crawl budget</dt>
             <dd>{value(source.config.deep_crawl_budget)}</dd>
-            <dt>Lịch</dt>
-            <dd>{value(source.config.schedule)}</dd>
+            <dt>Lịch chạy (cron)</dt>
+            <dd>
+              {source.config.schedule ? (
+                <code>{source.config.schedule}</code>
+              ) : (
+                value(null)
+              )}
+            </dd>
             <dt>Múi giờ</dt>
             <dd>{source.config.timezone}</dd>
+            <dt>Trạng thái scheduler</dt>
+            <dd className="text-xs text-neutral-600">
+              Cấu hình tại máy chủ (API không trả về trạng thái bật/tắt).
+            </dd>
           </dl>
         </section>
       </div>

@@ -20,6 +20,7 @@ import {
   value,
 } from "./common";
 import { Button } from "./ui/button";
+import { EvidenceDrawer } from "./evidence-drawer";
 import {
   Evidence,
   Images,
@@ -346,6 +347,7 @@ const tabs = [
 export function Inspector({ id }: { id: string }) {
   const [tab, setTab] = useState("overview");
   const [field, setField] = useState("");
+  const [drawerField, setDrawerField] = useState<string | null>(null);
   const result = useQuery({
     queryKey: ["product", id],
     queryFn: ({ signal }) => queries.product(id, signal),
@@ -357,8 +359,7 @@ export function Inspector({ id }: { id: string }) {
     },
   });
   const onField = (path: string) => {
-    setField(path);
-    setTab("evidence");
+    setDrawerField(path);
   };
   if (result.isPending) return <Loading />;
   if (result.isError)
@@ -430,7 +431,7 @@ export function Inspector({ id }: { id: string }) {
           <Images id={id} />
         </Tabs.Content>
         <Tabs.Content value="personalization">
-          <Personalization id={id} />
+          <Personalization id={id} onField={onField} />
         </Tabs.Content>
         <Tabs.Content value="history">
           <MarketHistory id={id} />
@@ -444,6 +445,19 @@ export function Inspector({ id }: { id: string }) {
           />
         </Tabs.Content>
       </Tabs.Root>
+      <EvidenceDrawer
+        productId={id}
+        fieldPath={drawerField}
+        open={drawerField !== null}
+        onOpenChange={(open) => {
+          if (!open) setDrawerField(null);
+        }}
+        onOpenFullTab={(path) => {
+          setDrawerField(null);
+          setField(path);
+          setTab("evidence");
+        }}
+      />
     </>
   );
 }

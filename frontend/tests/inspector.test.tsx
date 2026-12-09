@@ -188,9 +188,11 @@ describe("product inspector", () => {
     await screen.findByRole("heading", { name: product.title! });
     selectTab("Cá nhân hóa");
     expect(
-      await screen.findByText("Human · Lặp theo: people_count"),
+      await screen.findByText(/Human · Lặp theo: people_count/),
     ).toBeInTheDocument();
-    expect(screen.getByText("0 tùy chọn")).toBeInTheDocument();
+    expect(
+      screen.getByText("không có lựa chọn (đã quan sát)"),
+    ).toBeInTheDocument();
     expect(screen.getAllByText("chưa quan sát").length).toBeGreaterThan(0);
     expect(screen.getByText("Pet — chưa quan sát")).toBeInTheDocument();
   });

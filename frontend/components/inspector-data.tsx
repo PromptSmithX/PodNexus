@@ -19,6 +19,7 @@ import {
   value,
 } from "./common";
 import { Button } from "./ui/button";
+import { PersonalizationTree } from "./personalization-tree";
 
 export function Images({ id }: { id: string }) {
   const page = useLocalCursor();
@@ -79,7 +80,13 @@ export function Images({ id }: { id: string }) {
     </>
   );
 }
-export function Personalization({ id }: { id: string }) {
+export function Personalization({
+  id,
+  onField,
+}: {
+  id: string;
+  onField?: (fieldPath: string) => void;
+}) {
   const result = useQuery({
     queryKey: ["personalization", id],
     queryFn: ({ signal }) => queries.personalization(id, signal),
@@ -94,116 +101,7 @@ export function Personalization({ id }: { id: string }) {
         }}
       />
     );
-  const schema = result.data.personalization;
-  if (!schema)
-    return (
-      <Empty>
-        Cá nhân hóa chưa quan sát. Có thể chạy fixture với mức thu thập
-        personalization.
-      </Empty>
-    );
-  const groups = new Map<string, Schema<"PersonalizationField">[]>();
-  schema.fields?.forEach((field) => {
-    const group = `${field.parent_group ?? "Chung"} · Lặp theo: ${field.repeat_by ?? "không lặp"}`;
-    groups.set(group, [...(groups.get(group) ?? []), field]);
-  });
-  return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap gap-3">
-        <Badge status={result.data.data_origin} />
-        <Badge status={schema.coverage} />
-        <span>Phiên bản: {value(result.data.version)}</span>
-        <span>{date(result.data.captured_at)}</span>
-      </div>
-      <p className="text-sm">
-        Có cá nhân hóa: {value(schema.has_personalization)} · Có live preview:{" "}
-        {value(schema.has_live_preview)}
-      </p>
-      <p className="notice">Phạm vi chỉ phản ánh các nhánh đã quan sát.</p>
-      {!groups.size && <Empty>Chưa quan sát trường cá nhân hóa.</Empty>}
-      {[...groups.entries()].map(([group, fields]) => (
-        <details className="panel" key={group} open>
-          <summary className="cursor-pointer font-medium">{group}</summary>
-          <div className="mt-4 space-y-4">
-            {fields.map((field) => (
-              <article
-                className="rounded-md border border-neutral-200 p-4"
-                key={field.key}
-              >
-                <h3 className="font-medium" lang="en">
-                  {field.label_raw ?? field.key}
-                </h3>
-                <dl className="detail-list mt-3">
-                  <dt>Khóa / loại</dt>
-                  <dd>
-                    {field.key} · {field.type}
-                  </dd>
-                  <dt>Bắt buộc</dt>
-                  <dd>{value(field.required)}</dd>
-                  <dt>Tùy chọn</dt>
-                  <dd>
-                    {field.options == null ? (
-                      "chưa quan sát"
-                    ) : (
-                      <>
-                        <span>{field.options.length} tùy chọn</span>
-                        <ul className="mt-2 list-inside list-disc">
-                          {field.options.map((option, i) => (
-                            <li key={i} lang="en">
-                              {typeof option === "object"
-                                ? value(option.label_raw ?? option.value_raw)
-                                : value(option)}
-                            </li>
-                          ))}
-                        </ul>
-                      </>
-                    )}
-                  </dd>
-                  <dt>Phạm vi tùy chọn</dt>
-                  <dd>{label(field.options_status)}</dd>
-                  <dt>Giới hạn ký tự</dt>
-                  <dd>{value(field.max_length)}</dd>
-                  <dt>Ràng buộc</dt>
-                  <dd>{value(field.constraints)}</dd>
-                  <dt>Điều kiện hiển thị</dt>
-                  <dd>{value(field.visible_when)}</dd>
-                  <dt>Đường đã quan sát</dt>
-                  <dd>{value(field.observed_in_path)}</dd>
-                  <dt>Giá trị mặc định</dt>
-                  <dd>{value(field.default_value)}</dd>
-                </dl>
-              </article>
-            ))}
-          </div>
-        </details>
-      ))}
-      <section className="panel">
-        <h3 className="section-title">Đường đã quan sát</h3>
-        {schema.observed_paths?.length ? (
-          <ul>
-            {schema.observed_paths.map((path) => (
-              <li key={path}>{path}</li>
-            ))}
-          </ul>
-        ) : (
-          <p>chưa quan sát</p>
-        )}
-        <h3 className="section-title mt-5">Nhánh chưa khám phá</h3>
-        {schema.unexplored_paths?.length ? (
-          <ul>
-            {schema.unexplored_paths.map((path) => (
-              <li key={path}>{path} — chưa quan sát</li>
-            ))}
-          </ul>
-        ) : (
-          <p>
-            Không có nhánh chưa khám phá được ghi nhận; không khẳng định toàn bộ
-            cấu hình đã được duyệt.
-          </p>
-        )}
-      </section>
-    </div>
-  );
+  return <PersonalizationTree data={result.data} onField={onField} />;
 }
 export function Evidence({
   id,
