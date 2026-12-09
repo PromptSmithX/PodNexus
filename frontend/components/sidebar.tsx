@@ -6,6 +6,7 @@ import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 
 const navigation = [
+  { href: "/images", label: "Images", title: "Tạo ảnh" },
   { href: "/", label: "Overview", title: "Tổng quan" },
   { href: "/products", label: "Market Products", title: "Sản phẩm thị trường" },
   { href: "/collections", label: "Collections", title: "Bộ sưu tập" },
