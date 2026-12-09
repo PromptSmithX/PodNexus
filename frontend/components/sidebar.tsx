@@ -6,13 +6,33 @@ import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 
 const navigation = [
-  { href: "/images", label: "Images", title: "Tạo ảnh" },
-  { href: "/", label: "Overview", title: "Tổng quan" },
-  { href: "/products", label: "Market Products", title: "Sản phẩm thị trường" },
-  { href: "/collections", label: "Collections", title: "Bộ sưu tập" },
-  { href: "/sources", label: "Sources", title: "Nguồn dữ liệu" },
-  { href: "/crawl-runs", label: "Crawl Runs", title: "Lượt thu thập" },
-  { href: "/settings", label: "Settings (admin)", title: "Cài đặt quản trị" },
+  {
+    group: "Nghiên cứu",
+    items: [
+      ["/", "Tổng quan"],
+      ["/products", "Sản phẩm thị trường"],
+      ["/opportunities", "Cơ hội sản phẩm"],
+      ["/collections", "Bộ sưu tập"],
+    ],
+  },
+  {
+    group: "Phát triển",
+    items: [
+      ["/ideas", "Ý tưởng AI"],
+      ["/suppliers", "Catalog phôi"],
+      ["/development-runs", "Tiến độ"],
+    ],
+  },
+  { group: "Tiện ích", items: [["/images", "Tạo ảnh"]] },
+  {
+    group: "Cài đặt",
+    items: [
+      ["/sources", "Nguồn dữ liệu"],
+      ["/crawl-runs", "Lượt thu thập"],
+      ["/settings/ai", "Cấu hình AI"],
+      ["/settings", "Cài đặt quản trị"],
+    ],
+  },
 ];
 
 export function Sidebar() {
@@ -30,26 +50,33 @@ export function Sidebar() {
         aria-label="Điều hướng chính"
         className="flex flex-wrap gap-1 md:flex-col"
       >
-        {navigation.map(({ href, title }) => (
-          <Link
-            key={href}
-            href={href}
-            title={title}
-            aria-current={
-              pathname === href ||
-              (href !== "/" && pathname.startsWith(`${href}/`))
-                ? "page"
-                : undefined
-            }
-            className={cn(
-              "rounded-md px-3 py-2.5 text-sm text-neutral-600 transition-colors hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-700",
-              (pathname === href ||
-                (href !== "/" && pathname.startsWith(`${href}/`))) &&
-                "bg-neutral-200 font-medium text-neutral-950",
-            )}
-          >
-            {title}
-          </Link>
+        {navigation.map(({ group, items }) => (
+          <div key={group} className="flex flex-col gap-1">
+            <h2 className="mt-4 px-3 text-xs font-semibold text-neutral-500">
+              {group}
+            </h2>
+            {items.map(([href, title]) => (
+              <Link
+                key={href}
+                href={href}
+                title={title}
+                aria-current={
+                  pathname === href ||
+                  (href !== "/" && pathname.startsWith(`${href}/`))
+                    ? "page"
+                    : undefined
+                }
+                className={cn(
+                  "rounded-md px-3 py-2.5 text-sm text-neutral-600 transition-colors hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-700",
+                  (pathname === href ||
+                    (href !== "/" && pathname.startsWith(`${href}/`))) &&
+                    "bg-neutral-200 font-medium text-neutral-950",
+                )}
+              >
+                {title}
+              </Link>
+            ))}
+          </div>
         ))}
       </nav>
     </aside>

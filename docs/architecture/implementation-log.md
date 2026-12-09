@@ -247,3 +247,47 @@ Validation (`$env:TEST_DATABASE_URL="postgresql+psycopg://pod:pod@localhost:5432
 - `cd backend; uv run ruff check .`: exit 0; all checks passed.
 - `cd backend; uv run mypy app`: exit 0; no issues found in 103 source files.
 - OpenAPI comparison against `backend/openapi.json`: `MATCH: True`.
+
+## Milestone F / P2F - Employee UI (2026-12-10)
+
+Completed the Phase 2 frontend workspace on top of the frozen OpenAPI client (`frontend/lib/api/generated.ts`), keeping all existing Phase 1 routes, components, and tests intact.
+
+### Completed functionality
+- **Navigation & Overview**: Sidebar groups (Nghiên cứu, Phát triển, Tiện ích, Cài đặt) and `DevelopmentOverview` on `/` showing `ProviderStatus`, missing-catalog warning, and latest run `RunCountersV2` with explicit freshness note and no fake totals.
+- **Opportunities** (`/opportunities`, `/opportunities/[id]`): Grid/table toggle, URL-synced API filters, `ImagePlaceholder` thumbnails, observed price/reviews with scope, raw `Merchant claim` labels, score/coverage + `insufficient_evidence` badge, pinned manifest snapshot, score breakdown with `EvidenceDrawer` links, AI analysis (`observed` vs `inferred` vs `conflict`), supplier match comparisons with `MatchReviewActions`, related ideas, and admin `Phân tích` / `Ghép phôi` actions.
+- **Ideas feed & detail** (`/ideas`, `/ideas/[id]`): Default `review_ready` + `pending` feed, responsive 3–5 columns, URL-synced filters, keyboard navigation (`j`/`k`/arrows + `Enter`), `BulkApprove` with per-item error reporting (including 409 stale revision), reject modal requiring reason code + explanation, 3-column comparison header (`concept only` label), 7 tabs (`Tổng quan`, `Thị trường`, `Phôi`, `Artwork`, `Cá nhân hóa`, `QA`, `Brief`), SVG `ZoneOverlay`, `PersonalizationBlueprint` (`Bản thiết kế tĩnh, không phải preview`), authenticated `StoredVisual` + `VisualGeneration` with ambiguous retry confirmation, revision history, review notes, and approval-gated `DesignerBrief` `.md` download.
+- **Suppliers & Blanks** (`/suppliers`, `/suppliers/[id]`, `/blanks/[id]`): Supplier list & creation modal, sourcing requests tab, blanks table with API filters, template readiness badges and missing-geometry warnings, 2-step CSV/JSON import wizard (`preview` -> explicit `commit`), and blank revision/template history.
+- **Run Center & AI Settings** (`/development-runs`, `/development-runs/[id]`, `/settings/ai`): Create run dialog with server validation error display, polling while active, honest unknown-total counters, event log, cancel, ambiguous stage retry confirmation, translated provider readiness codes without secrets, and paginated AI usage table.
+- **Tests & Docs**: Added `frontend/tests/phase2-pages.test.tsx`, `frontend/e2e/phase2.spec.ts` (skipped unless `E2E_PHASE2=1`), and `docs/modules/p2f-frontend.md`.
+
+### Modified / Added files
+- `frontend/app/opportunities/page.tsx`, `frontend/app/opportunities/[id]/page.tsx`, `frontend/app/ideas/page.tsx`, `frontend/app/ideas/[id]/page.tsx`, `frontend/app/suppliers/page.tsx`, `frontend/app/suppliers/[id]/page.tsx`, `frontend/app/blanks/[id]/page.tsx`
+- `frontend/components/opportunities.tsx`, `frontend/components/opportunity-detail.tsx`, `frontend/components/suppliers.tsx`, `frontend/components/idea-detail.tsx`, `frontend/components/idea-visual.tsx`
+- `frontend/lib/api/phase2.ts`, `frontend/tests/phase2-pages.test.tsx`, `frontend/e2e/phase2.spec.ts`
+- `docs/modules/p2f-frontend.md`, `docs/architecture/implementation-log.md`
+
+### Verification commands and results
+- `cd frontend; npm run lint` -> exit 0 (0 errors, 0 warnings)
+- `cd frontend; npm run typecheck` -> exit 0
+- `cd frontend; npm test` -> exit 0 (10 test files, 67 passed)
+- `cd frontend; npm run build` -> exit 0 (18 routes built)
+
+### Architecture decisions & remaining blockers
+- Reused `ImagePlaceholder` for market product thumbnails and `outputBlob` (`StoredVisual`) for authenticated Muse-generated assets so no external URLs or opaque storage keys are ever used as `<img>` sources.
+- Phase 2 Playwright E2E spec (`frontend/e2e/phase2.spec.ts`) is gated behind `E2E_PHASE2=1` until P2G integrates the backend routes.
+
+
+## P2F review round 1: Prettier formatting and component decomposition (2026-12-10)
+
+Addressed all review items in a new commit without changing behaviour:
+1. Ran `npx prettier --write` on every created/modified file under `frontend/` (`app/**`, `components/**`, `lib/api/phase2.ts`, `e2e/phase2.spec.ts`, `tests/**`).
+2. Split oversized components so each component stays concise and focused:
+   - `frontend/components/ideas.tsx` -> `idea-filters.tsx`, `idea-card.tsx` (`IdeaCard`, `handleIdeaGridKeyDown`), `ideas.tsx`.
+   - `frontend/components/development-runs.tsx` -> `development-run-form.tsx` (`CreateDevelopmentRun`), `development-run-parts.tsx` (`DevelopmentCounters`, `StageRetry`, `RunEventItem`), `development-runs.tsx`.
+   - `frontend/components/idea-detail.tsx` -> `idea-brief.tsx` (`DesignerBrief`, `IdeaComparisonHeader`, `IdeaAuditPanels`), `idea-tabs.tsx` (`IdeaTabs`, `IdeaArtworkTab`, `IdeaQaTab`), `idea-detail.tsx`.
+   - `frontend/components/opportunities.tsx` -> `opportunity-views.tsx` (`MerchantClaimsList`, `OpportunityFilters`, `OpportunityCard`, `OpportunitiesTable`), `opportunities.tsx`.
+   - `frontend/components/opportunity-detail.tsx` -> `opportunity-matches.tsx` (`MatchReviewActions`, `OpportunityMatchesSection`), `opportunity-sections.tsx` (`OpportunityScoreSection`, `OpportunityAnalysisSection`), `opportunity-detail.tsx` (`OpportunitySummary`, `OpportunityDetail`).
+   - `frontend/components/suppliers.tsx` -> `supplier-detail.tsx` (`BlankFilters`, `BlanksTable`, `SupplierDetail`), `blank-detail.tsx` (`BlankDetailView`), `suppliers.tsx`.
+3. Removed stray `0.26.0` file from the worktree root.
+4. Kept the honest `Chi phí theo bước: chưa rõ` placeholder in `RunEventItem` (`development-run-parts.tsx`) without faking stage totals or spend.
+5. Re-ran in `frontend/`: `npm run lint` (0 errors, 0 warnings), `npm run typecheck` (exit 0), `npm test` (10 files, 67 passed), `npm run build` (18 routes built).
