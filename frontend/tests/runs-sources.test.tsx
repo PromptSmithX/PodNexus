@@ -6,7 +6,7 @@ import {
   within,
 } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { Runs, RunDetail } from "@/components/runs";
+import { Runs, RunDetail, RunsTable } from "@/components/runs";
 import { SourceDetail, Sources } from "@/components/sources";
 import { page, run, runId, source, sourceId } from "./fixtures";
 import { mockApi, mount, respond } from "./helpers";
@@ -15,6 +15,32 @@ import { fetchMock } from "./setup";
 import type { Schema } from "@/lib/api/queries";
 
 describe("crawl runs", () => {
+  it("maps sources through the shared cache and shows short run IDs with full titles", async () => {
+    mockApi();
+    mount(
+      <>
+        <RunsTable runs={[run]} />
+        <RunsTable runs={[run]} />
+      </>,
+    );
+    expect(
+      await screen.findAllByRole("link", { name: source.domain }),
+    ).toHaveLength(2);
+    for (const link of screen.getAllByRole("link", {
+      name: runId.slice(0, 8),
+    })) {
+      expect(link).toHaveAttribute("title", runId);
+      expect(link).toHaveAttribute("href", `/crawl-runs/${runId}`);
+    }
+    expect(
+      screen.queryByRole("link", { name: sourceId }),
+    ).not.toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.filter(
+        ([r]) => new URL((r as Request).url).pathname === "/api/v1/sources",
+      ),
+    ).toHaveLength(1);
+  });
   it("shows actual counts and no percentage for an unknown total", async () => {
     navigate(`/crawl-runs/${runId}`);
     mockApi({ [`/api/v1/crawl-runs/${runId}`]: () => respond(run) });

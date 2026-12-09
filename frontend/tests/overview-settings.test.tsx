@@ -10,6 +10,33 @@ import { navigate } from "./navigation";
 import { fetchMock } from "./setup";
 
 describe("overview and connection", () => {
+  it.each([
+    [null, null, "Khoảng thống kê: Toàn bộ thời gian"],
+    [null, time, "Khoảng thống kê: Từ đầu →"],
+    [time, null, "→ Hiện tại"],
+  ])(
+    "describes unbounded time windows without missing-data labels",
+    async (from_at, to_at, expected) => {
+      navigate("/");
+      mockApi({
+        "/api/v1/dashboard/summary": () =>
+          respond({
+            from_at,
+            to_at,
+            by_origin: [],
+            sources: [],
+            recent_runs: [],
+            errors: [],
+          } satisfies Schema<"DashboardSummary">),
+      });
+      mount(<Overview />);
+      const range = await screen.findByText((text) =>
+        text.startsWith("Khoảng thống kê:"),
+      );
+      expect(range).toHaveTextContent(expected!);
+      expect(range).not.toHaveTextContent("Chưa thu thập");
+    },
+  );
   it("keeps fixture/live metrics separate with drill-down links", async () => {
     navigate("/");
     const group: Schema<"OriginSummary"> = {

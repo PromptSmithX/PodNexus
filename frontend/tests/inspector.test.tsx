@@ -5,6 +5,7 @@ import { MarketHistory } from "@/components/inspector-data";
 import { downloadJson } from "@/lib/download";
 import {
   evidence,
+  collection,
   exported,
   page,
   personalization,
@@ -35,6 +36,43 @@ function inspectorApi() {
 }
 
 describe("product inspector", () => {
+  it("formats market display, preserves raw evidence and shows collection path fallbacks", async () => {
+    mockApi({
+      [root]: () =>
+        respond({
+          ...product,
+          collections: [collection],
+          latest_market_snapshot: {
+            ...product.latest_market_snapshot,
+            price: "22.990000",
+            rating_value: "4.9700",
+          },
+        }),
+      [`${root}/evidence`]: () =>
+        respond(
+          page([
+            {
+              ...evidence,
+              field_path: "market_signals.price",
+              raw_excerpt: "22.990000 USD; rating 4.9700",
+            },
+          ]),
+        ),
+    });
+    mount(<Inspector id={productId} />);
+    await screen.findByRole("heading", { name: product.title! });
+    expect(screen.getByText("USD 22.99")).toBeInTheDocument();
+    expect(screen.getByText("4.97")).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", {
+        name: "/collections/friendship-gifts chưa có tiêu đề",
+      }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Giá" }));
+    expect(
+      await screen.findByText("22.990000 USD; rating 4.9700"),
+    ).toBeInTheDocument();
+  });
   it("renders every tab and its empty state independently", async () => {
     inspectorApi();
     mount(<Inspector id={productId} />);
@@ -150,9 +188,11 @@ describe("product inspector", () => {
     await screen.findByRole("heading", { name: product.title! });
     selectTab("Cá nhân hóa");
     expect(
-      await screen.findByText("Human · Lặp theo: people_count"),
+      await screen.findByText(/Human · Lặp theo: people_count/),
     ).toBeInTheDocument();
-    expect(screen.getByText("0 tùy chọn")).toBeInTheDocument();
+    expect(
+      screen.getByText("không có lựa chọn (đã quan sát)"),
+    ).toBeInTheDocument();
     expect(screen.getAllByText("chưa quan sát").length).toBeGreaterThan(0);
     expect(screen.getByText("Pet — chưa quan sát")).toBeInTheDocument();
   });
@@ -254,7 +294,7 @@ describe("product inspector", () => {
     compatible = true;
     await view.client.invalidateQueries({ queryKey: ["snapshots"] });
     expect(
-      await screen.findByRole("img", { name: "Giá từ 0 đến 10 USD" }),
+      await screen.findByRole("img", { name: /Giá từ USD\s0\.00 đến USD\s10\.00/ }),
     ).toBeInTheDocument();
   });
 });

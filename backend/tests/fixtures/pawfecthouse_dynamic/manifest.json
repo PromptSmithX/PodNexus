@@ -1,0 +1,22 @@
+{
+  "data_origin": "fixture",
+  "description": "Synthetic JS-rendered personalization fixtures modelled on handoff §3.3 A/B and §7.5; plain HTML + inline JS only, no external scripts.",
+  "urls": {
+    "https://pawfecthouse.com/products/best-friends-ceramic-ornament": {
+      "file": "best_friends.html",
+      "content_type": "text/html"
+    },
+    "https://pawfecthouse.com/products/family-with-pets-2026": {
+      "file": "family_pets.html",
+      "content_type": "text/html"
+    },
+    "https://pawfecthouse.com/products/loading-stuck": {
+      "file": "loading_stuck.html",
+      "content_type": "text/html"
+    },
+    "https://pawfecthouse.com/products/no-personalization": {
+      "file": "no_personalization.html",
+      "content_type": "text/html"
+    }
+  }
+}

@@ -15,9 +15,12 @@ import {
   SalesClaims,
   date,
   money,
+  rating,
+  CollectionTitle,
   value,
 } from "./common";
 import { Button } from "./ui/button";
+import { EvidenceDrawer } from "./evidence-drawer";
 import {
   Evidence,
   Images,
@@ -65,7 +68,7 @@ function Overview({
       "Giá so sánh",
       money(market?.compare_at_price, market?.currency),
     ],
-    ["market_signals.rating_value", "Đánh giá", market?.rating_value],
+    ["market_signals.rating_value", "Đánh giá", rating(market?.rating_value)],
     ["market_signals.review_count", "Lượt nhận xét", market?.review_count],
     ["market_signals.available", "Còn hàng", market?.available],
   ];
@@ -116,7 +119,7 @@ function Overview({
                   className="text-link"
                   href={`/products?collection_id=${c.id}&data_origin=${c.data_origin}`}
                 >
-                  {value(c.title)}
+                  <CollectionTitle collection={c} />
                 </Link>{" "}
                 <Badge status={c.data_origin} />
               </li>
@@ -344,6 +347,7 @@ const tabs = [
 export function Inspector({ id }: { id: string }) {
   const [tab, setTab] = useState("overview");
   const [field, setField] = useState("");
+  const [drawerField, setDrawerField] = useState<string | null>(null);
   const result = useQuery({
     queryKey: ["product", id],
     queryFn: ({ signal }) => queries.product(id, signal),
@@ -355,8 +359,7 @@ export function Inspector({ id }: { id: string }) {
     },
   });
   const onField = (path: string) => {
-    setField(path);
-    setTab("evidence");
+    setDrawerField(path);
   };
   if (result.isPending) return <Loading />;
   if (result.isError)
@@ -374,7 +377,7 @@ export function Inspector({ id }: { id: string }) {
       <Link className="text-link mb-5 inline-block text-sm" href="/products">
         ← Sản phẩm thị trường
       </Link>
-      <header className="mb-7 flex flex-wrap gap-6">
+      <header className="mb-7 flex flex-wrap items-start gap-6">
         <div className="w-36 shrink-0">
           <ImagePlaceholder image={p.hero_image} title={p.title} />
         </div>
@@ -395,6 +398,7 @@ export function Inspector({ id }: { id: string }) {
           </p>
         </div>
         <Button
+          className="ml-auto shrink-0 self-start"
           disabled={exportJson.isPending}
           onClick={() => exportJson.mutate()}
         >
@@ -427,7 +431,7 @@ export function Inspector({ id }: { id: string }) {
           <Images id={id} />
         </Tabs.Content>
         <Tabs.Content value="personalization">
-          <Personalization id={id} />
+          <Personalization id={id} onField={onField} />
         </Tabs.Content>
         <Tabs.Content value="history">
           <MarketHistory id={id} />
@@ -441,6 +445,19 @@ export function Inspector({ id }: { id: string }) {
           />
         </Tabs.Content>
       </Tabs.Root>
+      <EvidenceDrawer
+        productId={id}
+        fieldPath={drawerField}
+        open={drawerField !== null}
+        onOpenChange={(open) => {
+          if (!open) setDrawerField(null);
+        }}
+        onOpenFullTab={(path) => {
+          setDrawerField(null);
+          setField(path);
+          setTab("evidence");
+        }}
+      />
     </>
   );
 }

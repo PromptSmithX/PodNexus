@@ -145,9 +145,12 @@ export function Overview() {
       ) : (
         <div className="space-y-8">
           <p className="text-xs text-neutral-500">
-            Khoảng thống kê: {date(result.data.from_at)} →{" "}
-            {date(result.data.to_at)}. Liên kết “mới phát hiện” sắp xếp theo lần
-            đầu; trang sản phẩm chưa hỗ trợ lọc khoảng ngày.
+            Khoảng thống kê:{" "}
+            {!result.data.from_at && !result.data.to_at
+              ? "Toàn bộ thời gian"
+              : `${result.data.from_at ? date(result.data.from_at) : "Từ đầu"} → ${result.data.to_at ? date(result.data.to_at) : "Hiện tại"}`}
+            . Liên kết “mới phát hiện” sắp xếp theo lần đầu; trang sản phẩm chưa
+            hỗ trợ lọc khoảng ngày.
           </p>
           {result.data.by_origin.length ? (
             result.data.by_origin.map((group) => (

@@ -47,6 +47,12 @@ async def extract_product(product_url: str) -> ExtractedProduct: ...
 async def extract_personalization(product_url: str, budget: DeepCrawlBudget) -> PersonalizationSchema: ...
 ```
 
+`PersonalizationResult` (a subclass of `PersonalizationSchema` in `app/schemas/extraction.py`)
+carries `evidence: list[EvidenceItem]` and `captured_at: datetime | None` with
+`exclude=True` so `SourceAdapter.extract_personalization` stays annotated as returning
+`PersonalizationSchema` and `openapi.json` stays unchanged while `app/jobs/handlers.py`
+persists adapter-generated evidence UUIDs before `CatalogRepository.personalization`.
+
 Construct an adapter as `Adapter(fetcher: Fetcher, context: ExtractionContext)`.
 `app.crawlers.base.ExtractionContext` is a frozen dataclass containing `source_id`,
 `crawl_run_id`, `data_origin`, `parser_version` and `selector_version`; W1B supplies

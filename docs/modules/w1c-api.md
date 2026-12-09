@@ -18,6 +18,13 @@ in OpenAPI remain unchanged to preserve the frozen file exactly.
 - Price sorting: an explicit currency filter or one known currency across matching latest
   snapshots is required; incompatible or unknown snapshot currencies return 422. Products
   with no snapshot remain last when no currency filter is applied. No conversion occurs.
+- Decimal response values use exact plain strings without trailing fractional zeros or
+  exponent notation: `22.990000` becomes `22.99`, `72.000000` becomes `72`, and `0E-6`
+  becomes `0`. One response converter handles market prices/ratings, variant prices and
+  nested physical dimensions across product list/detail, snapshot history and research
+  export. It copies validated models and retains Decimal values with a response-only
+  string representation for the frozen serializers; it uses no floats or context-sensitive
+  Decimal normalization. Database scale, raw text and numeric-looking strings stay intact.
 - Product detail includes collections with actual counts, variants, spec, diagnostics and
   extraction versions. Snapshot history supports exact context key, country, locale,
   currency and case-sensitive variant filters. Images sort by position, nulls last.
@@ -92,6 +99,7 @@ policy decisions remain entirely in W1B's service. No client flag bypasses polic
 ## Changed files
 
 - `backend/app/api/{auth,pagination,run_control,source_permissions}.py`: new API boundaries.
+- `backend/app/api/decimal_responses.py`: shared exact Decimal response conversion.
 - `backend/app/api/{main,routes}.py`: middleware, error mapping and all endpoint handlers.
 - `backend/app/services/__init__.py`, `backend/app/services/queries/{__init__,products,operations}.py`:
   read-side queries and response construction.
@@ -99,6 +107,8 @@ policy decisions remain entirely in W1B's service. No client flag bypasses polic
   direct ORM factories and API acceptance tests.
 - `backend/tests/api/test_foundation.py`: preserve health/envelope coverage, remove the
   obsolete 501 expectation, add byte-exact OpenAPI regression coverage.
+- `backend/tests/api/test_decimal_responses.py`: canonical decimal strings through all
+  four response paths, exact precision, nested dimensions and unchanged stored values.
 - `docs/modules/w1c-api.md`: this module and validation report.
 
 ## Validation
@@ -162,3 +172,38 @@ The earlier focused command
 `uv run pytest tests/api/test_auth_run_control.py tests/api/test_foundation.py -q --tb=short`
 passed 71 tests before the final four development-matrix cases were added. No dependencies,
 shared contracts, Docker Compose files or other worker scopes changed in this correction.
+
+### Coordinator follow-up: canonical Decimal responses
+
+Merged `main` (fast-forward to `8420f64`) before making this correction. Added
+`app/api/decimal_responses.py` and applied its shared converter at the four product
+response boundaries in `app/services/queries/products.py`. The converter recursively
+copies validated response models and wraps only Decimal values with an exact plain
+string representation. The frozen `PlainSerializer(str)` contracts and ordinary FastAPI
+response validation continue to run. There is no float conversion, rounding, schema/DB
+change or rewrite of raw strings that happen to look numeric.
+
+Added 21 regression cases in `tests/api/test_decimal_responses.py`: actual PostgreSQL
+list/detail/snapshot/export responses, prices/ratings/variant prices, nested dimensions,
+null/zero distinctions, very small and large exponents, negative zero, exact 20-digit
+values and low Decimal context precision. Checks also confirm original model values,
+database scale and raw strings remain unchanged.
+
+Commands ran from `backend/` with the dedicated `pod_test_w1c` database:
+
+```powershell
+$env:TEST_DATABASE_URL='postgresql+psycopg://pod:pod@localhost:5432/pod_test_w1c'
+uv run pytest tests/api/test_decimal_responses.py tests/api/test_products.py tests/api/test_foundation.py -q --tb=short
+uv run pytest -q
+uv run ruff check .
+uv run mypy app
+uv run python -m app.scripts.export_openapi
+git diff --exit-code -- openapi.json
+```
+
+The focused command passed 66 tests before the final four high-precision market cases
+were added. Final merged backend result: **370 tests passed**, one existing Starlette/httpx
+deprecation warning; ruff passed; mypy passed all 58 app source files. The regenerated
+OpenAPI file also matched the base Git blob byte-for-byte, with the unchanged SHA256
+`0220843b329a7f63030e1bb891362d49293abdbf0bcb0b969e59ed90956ec85c`.
+No outstanding work, dependency changes or frozen contract changes remain for this follow-up.
