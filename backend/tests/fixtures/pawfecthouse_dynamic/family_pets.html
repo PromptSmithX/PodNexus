@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Family With Pets 2026 Acrylic Ornament</title>
+</head>
+<body>
+  <main data-product-root>
+    <h1>Family With Pets 2026 Acrylic Ornament</h1>
+    <div id="personalization-mount" data-personalization>
+      <div data-personalization-loading>Loading customization options</div>
+    </div>
+  </main>
+  <script>
+    (function () {
+      const mount = document.getElementById("personalization-mount");
+
+      setTimeout(() => {
+        mount.innerHTML = `
+          <form data-personalization-form data-live-preview="true" action="/cart/add" method="post">
+            <fieldset data-field-group="people_count" data-branch-control="people_count">
+              <legend>Choose Number Of Members</legend>
+              <div data-control-type="image_radio" data-field-key="people_count">
+                ${[2, 3, 4].map((n) => `
+                  <label class="image-radio">
+                    <input type="radio" name="people_count" value="${n}" ${n === 2 ? "checked" : ""} required>
+                    <span>${n}</span>
+                  </label>
+                `).join("")}
+              </div>
+            </fieldset>
+
+            <div role="radiogroup" aria-label="Member Type" data-field-key="member_type" data-branch-control="member_type">
+              <span>Member Type</span>
+              <button type="button" role="radio" aria-checked="true" data-value="Human">Human</button>
+              <button type="button" role="radio" aria-checked="false" data-value="Pet">Pet</button>
+            </div>
+
+            <div id="human-branch">
+              <div role="radiogroup" aria-label="Gender" data-field-key="gender" data-branch-control="gender">
+                <span>Gender</span>
+                <button type="button" role="radio" aria-checked="true" data-value="Man">Man</button>
+                <button type="button" role="radio" aria-checked="false" data-value="Woman">Woman</button>
+              </div>
+              <div id="man-branch">
+                <label>Beard Style
+                  <select name="beard_style" data-field-key="beard_style">
+                    <option value="none" selected>None</option>
+                    <option value="stubble">Stubble</option>
+                    <option value="full">Full Beard</option>
+                  </select>
+                </label>
+              </div>
+              <div id="woman-branch" hidden>
+                <label>Hairstyle
+                  <select name="hairstyle" data-field-key="hairstyle">
+                    <option value="long">Long</option>
+                    <option value="bob">Bob</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+
+            <div id="pet-branch" hidden>
+              <label>Pet Breed
+                <select name="pet_breed" data-field-key="pet_breed" required>
+                  <option value="golden">Golden Retriever</option>
+                  <option value="tabby">Tabby Cat</option>
+                </select>
+              </label>
+            </div>
+
+            <div id="quote-mode-wrap">
+              <label>Quote Mode
+                <select name="quote_mode" data-field-key="quote_mode" data-branch-control="quote_mode">
+                  <option value="standard" selected>Standard Quote</option>
+                  <option value="custom">Custom Quote</option>
+                </select>
+              </label>
+              <div id="custom-quote-wrap" hidden>
+                <label>Custom Quote Text
+                  <input type="text" name="custom_quote_text" maxlength="40" data-field-key="custom_quote_text">
+                </label>
+              </div>
+            </div>
+
+            <div id="members-container"></div>
+
+            <div>
+              <label>Upload Reference Photo
+                <input type="file" name="reference_photo" accept="image/*" data-field-key="reference_photo">
+              </label>
+            </div>
+
+            <button type="submit" data-add-to-cart>Add to Cart</button>
+          </form>
+        `;
+
+        const membersContainer = document.getElementById("members-container");
+        function renderMembers(count) {
+          membersContainer.innerHTML = "";
+          for (let i = 1; i <= count; i++) {
+            const fs = document.createElement("fieldset");
+            fs.setAttribute("data-field-group", "member");
+            fs.setAttribute("data-person-index", String(i));
+            fs.innerHTML = `
+              <div role="radiogroup" aria-label="Skin Color #${i}" data-field-key="member.skin_color" data-control-type="color_swatch">
+                <span>Skin Color #${i}</span>
+                <button type="button" role="radio" aria-checked="false" data-value="light">Light</button>
+                <button type="button" role="radio" aria-checked="false" data-value="tan">Tan</button>
+              </div>
+              <label>Member Name #${i}
+                <input type="text" name="member_name_${i}" maxlength="12" required data-field-key="member.name">
+              </label>
+            `;
+            membersContainer.appendChild(fs);
+          }
+        }
+        renderMembers(2);
+
+        mount.querySelectorAll('input[name="people_count"]').forEach((r) => {
+          r.addEventListener("change", (e) => renderMembers(Number(e.target.value)));
+        });
+
+        const humanBranch = document.getElementById("human-branch");
+        const petBranch = document.getElementById("pet-branch");
+        const manBranch = document.getElementById("man-branch");
+        const womanBranch = document.getElementById("woman-branch");
+
+        mount.querySelectorAll('[data-field-key="member_type"] [role="radio"]').forEach((btn) => {
+          btn.addEventListener("click", () => {
+            mount.querySelectorAll('[data-field-key="member_type"] [role="radio"]').forEach((b) => b.setAttribute("aria-checked", "false"));
+            btn.setAttribute("aria-checked", "true");
+            const val = btn.getAttribute("data-value");
+            humanBranch.hidden = val !== "Human";
+            petBranch.hidden = val !== "Pet";
+          });
+        });
+
+        mount.querySelectorAll('[data-field-key="gender"] [role="radio"]').forEach((btn) => {
+          btn.addEventListener("click", () => {
+            mount.querySelectorAll('[data-field-key="gender"] [role="radio"]').forEach((b) => b.setAttribute("aria-checked", "false"));
+            btn.setAttribute("aria-checked", "true");
+            const val = btn.getAttribute("data-value");
+            manBranch.hidden = val !== "Man";
+            womanBranch.hidden = val !== "Woman";
+          });
+        });
+
+        const quoteMode = mount.querySelector('select[name="quote_mode"]');
+        const customWrap = document.getElementById("custom-quote-wrap");
+        quoteMode.addEventListener("change", (e) => {
+          customWrap.hidden = e.target.value !== "custom";
+        });
+      }, 60);
+    })();
+  </script>
+</body>
+</html>
