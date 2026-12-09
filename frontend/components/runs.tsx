@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import {
   activeRun,
+  allPages,
   queries,
   type RunQuery,
   type Schema,
@@ -53,58 +54,82 @@ export function Counters({ counters }: { counters: Schema<"RunCounters"> }) {
   );
 }
 export function RunsTable({ runs }: { runs: Schema<"RunListItem">[] }) {
+  const sources = useQuery({
+    queryKey: ["source-options"],
+    queryFn: ({ signal }) =>
+      allPages((cursor) => queries.sources({ cursor, limit: 100 }, signal)),
+    enabled: runs.length > 0,
+  });
+  const domains = new Map(
+    sources.data?.map((source) => [source.id, source.domain]),
+  );
   return runs.length ? (
-    <div className="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Lượt / nguồn</th>
-            <th>Chế độ / trạng thái</th>
-            <th>Thời gian</th>
-            <th>Bộ đếm thực tế</th>
-          </tr>
-        </thead>
-        <tbody>
-          {runs.map((run) => (
-            <tr key={run.id}>
-              <td>
-                <Link
-                  className="text-link font-medium"
-                  href={`/crawl-runs/${run.id}`}
-                >
-                  {run.id}
-                </Link>
-                <p className="mt-2">
-                  Nguồn:{" "}
-                  <Link
-                    className="text-link"
-                    href={`/sources/${run.source_id}`}
-                  >
-                    {run.source_id}
-                  </Link>
-                </p>
-                <p className="mt-2">Mức: {run.levels.join(", ")}</p>
-              </td>
-              <td>
-                <Badge status={run.status} />
-                <p className="my-2">
-                  {run.mode} · {value(run.fixture_set)}
-                </p>
-                <Badge status={run.data_origin} />
-              </td>
-              <td>
-                <p>Tạo: {date(run.created_at)}</p>
-                <p>Bắt đầu: {date(run.started_at)}</p>
-                <p>Kết thúc: {date(run.finished_at)}</p>
-              </td>
-              <td className="min-w-64">
-                <Counters counters={run.counters} />
-              </td>
+    <>
+      {sources.isError && (
+        <ErrorState
+          error={sources.error}
+          retry={() => {
+            void sources.refetch();
+          }}
+        />
+      )}
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Lượt / nguồn</th>
+              <th>Chế độ / trạng thái</th>
+              <th>Thời gian</th>
+              <th>Bộ đếm thực tế</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {runs.map((run) => (
+              <tr key={run.id}>
+                <td>
+                  <Link
+                    className="text-link font-medium"
+                    href={`/crawl-runs/${run.id}`}
+                    title={run.id}
+                  >
+                    {run.id.slice(0, 8)}
+                  </Link>
+                  <p className="mt-2">
+                    Nguồn:{" "}
+                    <Link
+                      className="text-link"
+                      href={`/sources/${run.source_id}`}
+                      title={run.source_id}
+                    >
+                      {domains.get(run.source_id) ??
+                        (sources.isPending
+                          ? "Đang tải nguồn…"
+                          : "Nguồn chưa khả dụng")}
+                    </Link>
+                  </p>
+                  <p className="mt-2">Mức: {run.levels.join(", ")}</p>
+                </td>
+                <td>
+                  <Badge status={run.status} />
+                  <p className="my-2">
+                    {run.mode} · {value(run.fixture_set)}
+                  </p>
+                  <Badge status={run.data_origin} />
+                </td>
+                <td>
+                  <p>Tạo: {date(run.created_at)}</p>
+                  <p>Bắt đầu: {date(run.started_at)}</p>
+                  <p>Kết thúc: {date(run.finished_at)}</p>
+                </td>
+                <td className="min-w-64">
+                  <Counters counters={run.counters} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   ) : (
     <Empty />
   );

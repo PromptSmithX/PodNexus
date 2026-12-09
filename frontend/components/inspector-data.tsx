@@ -15,6 +15,7 @@ import {
   date,
   label,
   money,
+  rating,
   value,
 } from "./common";
 import { Button } from "./ui/button";
@@ -339,7 +340,7 @@ function PriceHistory({ items }: { items: Schema<"SnapshotItem">[] }) {
       <svg
         viewBox="0 0 600 170"
         role="img"
-        aria-label={`Giá từ ${prices[0]} đến ${prices.at(-1)} ${points[0].currency}`}
+        aria-label={`Giá từ ${money(points[0].price, points[0].currency)} đến ${money(points.at(-1)!.price, points[0].currency)}`}
         className="max-h-48 w-full"
       >
         <path d="M20 15V145H585" stroke="#d4d4d4" fill="none" />
@@ -352,7 +353,8 @@ function PriceHistory({ items }: { items: Schema<"SnapshotItem">[] }) {
       </svg>
       <p className="text-xs text-neutral-500">
         {date(points[0].captured_at)} → {date(points.at(-1)!.captured_at)} ·{" "}
-        {min}–{max} {points[0].currency}
+        {money(String(min), points[0].currency)}–
+        {money(String(max), points[0].currency)}
       </p>
     </figure>
   );
@@ -416,7 +418,7 @@ function SnapshotPage({ id, context }: { id: string; context: string }) {
                       <p>Còn hàng: {value(snapshot.available)}</p>
                     </td>
                     <td>
-                      {value(snapshot.rating_value)} ·{" "}
+                      {rating(snapshot.rating_value)} ·{" "}
                       {value(snapshot.review_count)} nhận xét
                       <p>Phạm vi: {snapshot.rating_scope}</p>
                       <p>Lượt đánh giá: {value(snapshot.rating_count)}</p>

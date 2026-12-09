@@ -4,6 +4,16 @@ export const time = "2026-12-09T04:00:00Z";
 export const sourceId = "00000000-0000-4000-8000-000000000001";
 export const productId = "00000000-0000-4000-8000-000000000002";
 export const runId = "00000000-0000-4000-8000-000000000003";
+export const collection: Schema<"CollectionItem"> = {
+  id: "00000000-0000-4000-8000-000000000004",
+  source_id: sourceId,
+  title: null,
+  canonical_url: "https://fixture.example/collections/friendship-gifts",
+  product_count: 1,
+  data_origin: "fixture",
+  first_seen_at: time,
+  last_seen_at: time,
+};
 export const market: Schema<"MarketSignals"> = {
   price: "0",
   currency: "USD",
