@@ -104,3 +104,45 @@ Addressed review items 1 and 2 in a new commit (the foundation commit is not ame
 HTTP 400 now maps to the new non-retryable AIErrorCode `invalid_request`; malformed model output continues to use `invalid_output`. Updated the frozen contract document and added a sanitized HTTP 400 regression case. Modified paths: `backend/app/ai/base.py`, `backend/app/ai/providers/gemini.py`, `backend/tests/unit/ai/test_providers.py`, `docs/architecture/phase2-contracts.md`, and this implementation log. No API DTO or database shape changed, so generated client and migration artifacts are unchanged.
 
 Validation uses `$env:TEST_DATABASE_URL='postgresql+psycopg://pod:pod@localhost:5432/pod_test_p2a'`: whole `uv run pytest -q`, focused `uv run pytest tests/unit/ai -q`, `uv run ruff check .` and `uv run mypy app`; all exited 0: whole suite 546 passed in 116.40s, focused AI suite 19 passed in 1.03s, ruff all checks passed, and mypy no issues in 92 source files. `git diff --check` also exited 0. No network or paid API calls were made.
+
+
+## Milestone C / P2C - supplier catalog, versioned import and rule matching (2026-12-10)
+
+Branch: `PromptSmithX/p2c-suppliers`.
+
+Completed the supplier registry, versioned CSV/JSON catalog importer (`MAX_BYTES = 5 MiB`, `MAX_ROWS = 5000`), immutable `BlankRevision` + `PrintTemplate` query assembly, deterministic rule-based `SupplierMatchingServiceImpl` (`matcher_version = "match.v1"`), match review workflow, synthetic fixture catalog (`DEMO-SUPPLIER` with 5 specimens), and all `/api/v1/suppliers*`, `/api/v1/blanks/{id}`, `/api/v1/matches/{id}/review`, and `/api/v1/sourcing-requests` routes. Restored four shared files (`backend/app/schemas/intelligence.py`, `backend/openapi.json`, `backend/tests/integration/migrations/test_phase2.py`, `frontend/lib/api/generated.ts`) to `main` after an earlier merge commit had dropped `main`'s P2B/P2A updates, bringing `git diff main -- backend/openapi.json` back to empty.
+
+Architecture decisions:
+
+- Public competitor products are never treated as suppliers; `seed_demo_catalog` enforces `data_origin == fixture` and imports `backend/tests/fixtures/suppliers/demo_catalog.csv` through the real `preview_import` and `commit_import` pipeline.
+- Catalog preview is side-effect-free and idempotent by `(supplier_id, file_hash)`, normalizing `dimensions_mm` (`mm`, `cm`, `in`) to `mm` while preserving `raw_rows` in `supplier_imports.report`. Commit runs in a savepoint, creates new `BlankRevision` rows only when `content_hash` changes, and defaults missing template geometry to `template_unknown`.
+- `match.v1` uses indexed SQL candidate retrieval (`product_type` + `SYNONYMS`, `market`, `approved`/`candidate` suppliers, matching `data_origin`), requires supplier-specific `tolerances.size_mm` (no universal 5% tolerance), treats `analysis.physical_hypotheses` strictly as `inferred` (never `verified`), classifies `exact_verified` / `compatible_with_changes` / `candidate_unverified` / `incompatible`, and creates idempotent `SourcingRequest` rows when no eligible match exists.
+- `review_match` requires admin role and non-empty reason, enforces optimistic `review_status == pending` (409 otherwise), and blocks accepting `incompatible` matches.
+
+Modified / added files:
+
+- `backend/app/suppliers/__init__.py`
+- `backend/app/suppliers/registry.py`
+- `backend/app/suppliers/importer.py`
+- `backend/app/suppliers/queries.py`
+- `backend/app/suppliers/matching.py`
+- `backend/app/suppliers/demo.py`
+- `backend/app/api/suppliers.py`
+- `backend/tests/fixtures/suppliers/README.md`
+- `backend/tests/fixtures/suppliers/demo_catalog.csv`
+- `backend/tests/integration/suppliers/test_catalog_matching.py`
+- `backend/tests/api/suppliers/test_suppliers_api.py`
+- `docs/modules/p2c-suppliers.md`
+- `docs/architecture/implementation-log.md`
+
+Validation (PowerShell, `$env:TEST_DATABASE_URL='postgresql+psycopg://pod:pod@localhost:5432/pod_test_p2c'`):
+
+| Directory | Exact command | Result |
+| --- | --- | --- |
+| backend | `uv run pytest -q tests/api/suppliers/test_suppliers_api.py tests/integration/suppliers/test_catalog_matching.py tests/integration/migrations/test_phase2.py` | exit 0; 32 passed in 6.22s |
+| backend | `uv run pytest -q` | exit 0; 533 passed in 167.35s |
+| backend | `uv run ruff check .` | exit 0; all checks passed |
+| backend | `uv run mypy app` | exit 0; no issues found in 98 source files |
+| root | `git diff main -- backend/openapi.json` | exit 0; empty diff |
+
+Remaining blockers: none. No live crawling, no network calls, no paid API calls, no merge, and no push were performed.
