@@ -55,10 +55,14 @@ return 401 when keys are configured. Credentials are read from `X-API-Key` using
 existing Request dependency so the frozen OpenAPI parameters do not change.
 
 With `APP_ENV=development` and no configured keys, `DEV_DEMO_ROLE=researcher` is the
-default. Set `DEV_DEMO_ROLE=admin` explicitly for local admin actions; the admin identity
-is `demo-admin`. Responses using this fallback carry `X-Demo-Mode: true`. Outside
-development, absent keys permit reads but refuse every mutation with 403, regardless of
-the demo role. This is internal demo-grade RBAC, not an SSO implementation.
+default. Local demos that create fixture runs from the UI must set `DEV_DEMO_ROLE=admin`;
+the admin identity is `demo-admin`. Responses using this fallback carry `X-Demo-Mode: true`.
+Outside development, empty or whitespace-only `API_KEYS` blocks every route except
+`GET /api/v1/health` with a 401 `auth_not_configured` error envelope, regardless of the
+demo role or supplied header. This also protects documentation and OpenAPI routes, and
+the application logs an `auth_not_configured` warning at startup. Configured researcher
+and admin keys retain their read/export and mutation permissions respectively.
+This is internal demo-grade RBAC, not an SSO implementation.
 
 `FRONTEND_ORIGIN` defaults to `http://localhost:3000`. CORS allows that exact origin,
 GET/POST/PATCH/OPTIONS, API-key/request-ID/content-type headers, and exposes request ID
@@ -111,7 +115,7 @@ uv run python -m app.scripts.export_openapi
 git diff --exit-code -- openapi.json
 ```
 
-Final result: **210 tests passed**, including direct PostgreSQL API tests, plus the
+Initial implementation: **210 tests passed**, including direct PostgreSQL API tests, plus the
 existing unit/integration suite; ruff passed; mypy passed on all 36 app source files;
 OpenAPI export exited successfully and the file is byte-identical to the base Git blob.
 The only pytest warning is the existing Starlette/httpx deprecation warning. OpenAPI
@@ -131,3 +135,30 @@ substitution; the real W1B queue implementation is developed in another branch a
 requires the coordinator's merged integration run. No live URL was fetched, and no
 source selectors or live integration are claimed verified. No outstanding API-scope
 blockers or contract change requests remain.
+
+### Coordinator review: authentication configuration
+
+Removed the anonymous researcher fallback outside development. A guard now checks
+authentication configuration before routing, including docs/OpenAPI and mutation body
+validation, while keeping `GET /api/v1/health` public. Startup logs a warning for missing
+keys outside development. Tests cover production/staging, empty/whitespace keys, both
+demo roles, supplied/missing headers, every frozen business operation, public health,
+documentation protection, CORS/error envelopes, configured roles, startup logging and
+unchanged development researcher/admin demos.
+
+Using the same `TEST_DATABASE_URL` above, the final review validation ran:
+
+```powershell
+uv run pytest -q
+uv run ruff check .
+uv run mypy app
+uv run python -m app.scripts.export_openapi
+git diff --exit-code -- openapi.json
+```
+
+Result: **228 tests passed**, one existing Starlette/httpx deprecation warning; ruff
+passed; mypy passed all 36 app source files; regenerated OpenAPI remains byte-identical.
+The earlier focused command
+`uv run pytest tests/api/test_auth_run_control.py tests/api/test_foundation.py -q --tb=short`
+passed 71 tests before the final four development-matrix cases were added. No dependencies,
+shared contracts, Docker Compose files or other worker scopes changed in this correction.

@@ -1,5 +1,6 @@
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from typing import Any
 from uuid import uuid4
 
@@ -10,7 +11,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 from starlette.middleware.cors import CORSMiddleware
 
-from app.api.auth import APISettings
+from app.api.auth import APISettings, AuthenticationNotConfigured, require_auth_configuration
 from app.api.routes import router
 from app.api.run_control import RunControlFailure
 from app.core.logging import configure_logging
@@ -44,11 +45,35 @@ def error_response(
 
 def create_app() -> FastAPI:
     configure_logging()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        settings = APISettings()
+        if settings.app_env != "development" and not settings.api_keys.strip():
+            structlog.get_logger().warning(
+                "auth_not_configured",
+                message="API_KEYS is not configured; only GET /api/v1/health is available",
+            )
+        yield
+
     app = FastAPI(
         title="POD Intelligence Studio",
         version="0.1.0",
+        lifespan=lifespan,
         description="Foundation contracts; business endpoints return 501 until M1–M3.",
     )
+
+    @app.middleware("http")
+    async def authentication_configuration(
+        request: Request, call_next: Callable[[Request], Awaitable[Any]]
+    ) -> Any:
+        if request.method != "GET" or request.url.path != "/api/v1/health":
+            try:
+                require_auth_configuration(APISettings())
+            except AuthenticationNotConfigured as exc:
+                return error_response(request, exc.status_code, exc.code, str(exc.detail))
+        return await call_next(request)
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[APISettings().frontend_origin],
@@ -80,7 +105,7 @@ def create_app() -> FastAPI:
         return error_response(
             request,
             exc.status_code,
-            f"http_{exc.status_code}",
+            exc.code if isinstance(exc, AuthenticationNotConfigured) else f"http_{exc.status_code}",
             str(exc.detail) if isinstance(exc.detail, str) else "Request failed",
         )
 

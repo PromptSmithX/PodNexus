@@ -23,8 +23,21 @@ class Principal:
     identity: str
 
 
+class AuthenticationNotConfigured(HTTPException):
+    code = "auth_not_configured"
+
+    def __init__(self) -> None:
+        super().__init__(401, "API authentication is not configured")
+
+
+def require_auth_configuration(settings: APISettings) -> None:
+    if settings.app_env != "development" and not settings.api_keys.strip():
+        raise AuthenticationNotConfigured()
+
+
 def authenticate(request: Request) -> Principal:
     settings = APISettings()
+    require_auth_configuration(settings)
     configured = settings.api_keys.strip()
     supplied = request.headers.get("X-API-Key")
     if configured:
@@ -50,10 +63,7 @@ def authenticate(request: Request) -> Principal:
             settings.dev_demo_role,
             "demo-admin" if settings.dev_demo_role == "admin" else "demo-researcher",
         )
-    if supplied is not None:
-        raise HTTPException(401, "A valid X-API-Key is required")
-    # With no production keys, reads remain available for internal inspection.
-    return Principal("researcher", "anonymous")
+    raise HTTPException(401, "A valid X-API-Key is required")
 
 
 def require_admin(principal: Annotated[Principal, Depends(authenticate)]) -> Principal:

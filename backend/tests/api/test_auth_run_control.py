@@ -120,7 +120,8 @@ def test_production_without_keys_refuses_mutations(client, monkeypatch, operatio
     monkeypatch.setenv("APP_ENV", "production")
     monkeypatch.setenv("DEV_DEMO_ROLE", "admin")
     response = mutation(client, operation)
-    assert response.status_code == 403
+    assert response.status_code == 401
+    assert response.json()["code"] == "auth_not_configured"
     assert "X-Demo-Mode" not in response.headers
 
 
@@ -247,3 +248,100 @@ def test_internal_errors_remain_readable_from_frontend_in_demo_mode(client, monk
     assert "secret" not in response.text
     assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
     assert response.headers["X-Demo-Mode"] == "true"
+
+
+@pytest.mark.parametrize("environment", ["production", "staging"])
+@pytest.mark.parametrize("keys", ["", " \t "])
+@pytest.mark.parametrize("demo_role", ["researcher", "admin"])
+def test_missing_auth_configuration_protects_every_route_except_health(
+    client, api_app, monkeypatch, environment, keys, demo_role
+):
+    monkeypatch.setenv("APP_ENV", environment)
+    monkeypatch.setenv("API_KEYS", keys)
+    monkeypatch.setenv("DEV_DEMO_ROLE", demo_role)
+    for supplied in (None, "unrecognized"):
+        headers = {"Origin": "http://localhost:3000", "X-Request-ID": "missing-auth"}
+        if supplied is not None:
+            headers["X-API-Key"] = supplied
+        for path, methods in api_app.openapi()["paths"].items():
+            for method in methods:
+                if method == "get" and path == "/api/v1/health":
+                    continue
+                response = client.request(
+                    method, path.replace("{id}", str(uuid4())), headers=headers
+                )
+                assert response.status_code == 401, (method, path, response.text)
+                assert response.json() == {
+                    "code": "auth_not_configured",
+                    "message": "API authentication is not configured",
+                    "details": None,
+                    "request_id": "missing-auth",
+                }
+                assert response.headers["X-Request-ID"] == "missing-auth"
+                assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
+                assert "X-Demo-Mode" not in response.headers
+        health = client.get("/api/v1/health", headers=headers)
+        assert health.status_code == 200 and health.json()["database"] == "ready"
+        assert "X-Demo-Mode" not in health.headers
+    for path in ("/docs", "/redoc", "/openapi.json", "/absent", "/api/v1/health/"):
+        assert client.get(path).status_code == 401
+    assert client.head("/api/v1/health").status_code == 401
+
+
+@pytest.mark.parametrize("environment", ["production", "staging"])
+def test_configured_auth_allows_researcher_and_admin_outside_development(
+    client, api_app, factory, monkeypatch, environment
+):
+    monkeypatch.setenv("APP_ENV", environment)
+    monkeypatch.setenv("API_KEYS", "a:admin:alice,r:researcher:bob")
+    fake = FakeRunControl(factory)
+    api_app.dependency_overrides[get_run_control] = lambda: fake
+    assert client.get("/api/v1/products").status_code == 401
+    assert client.get("/api/v1/products", headers={"X-API-Key": "r"}).status_code == 200
+    assert mutation(client, "create", headers={"X-API-Key": "r"}).status_code == 403
+    response = mutation(client, "create", headers={"X-API-Key": "a"})
+    assert response.status_code == 202 and "X-Demo-Mode" not in response.headers
+    assert fake.calls == [("create", "alice", None)]
+
+
+@pytest.mark.parametrize(
+    "environment,keys,expected_warning",
+    [
+        ("production", "", True),
+        ("staging", " \t ", True),
+        ("development", "", False),
+        ("production", "a:admin:alice", False),
+    ],
+)
+def test_missing_auth_logs_warning_at_startup(
+    api_app, monkeypatch, caplog, environment, keys, expected_warning
+):
+    monkeypatch.setenv("APP_ENV", environment)
+    monkeypatch.setenv("API_KEYS", keys)
+    with caplog.at_level("WARNING"), TestClient(api_app):
+        warnings = [
+            record for record in caplog.records if "auth_not_configured" in record.getMessage()
+        ]
+    assert bool(warnings) is expected_warning
+    if expected_warning:
+        assert warnings[0].levelname == "WARNING"
+        assert "only GET /api/v1/health is available" in warnings[0].getMessage()
+
+
+@pytest.mark.parametrize("keys", ["", " \t "])
+@pytest.mark.parametrize("demo_role", ["researcher", "admin"])
+def test_development_demo_role_matrix_is_preserved(
+    client, api_app, factory, monkeypatch, keys, demo_role
+):
+    monkeypatch.setenv("API_KEYS", keys)
+    monkeypatch.setenv("DEV_DEMO_ROLE", demo_role)
+    fake = FakeRunControl(factory)
+    api_app.dependency_overrides[get_run_control] = lambda: fake
+    read = client.get("/api/v1/products")
+    assert read.status_code == 200 and read.headers["X-Demo-Mode"] == "true"
+    response = mutation(client, "create")
+    assert response.status_code == (202 if demo_role == "admin" else 403)
+    assert response.headers["X-Demo-Mode"] == "true"
+    assert fake.calls == ([("create", "demo-admin", None)] if demo_role == "admin" else [])
+    rejected = client.get("/api/v1/products", headers={"X-API-Key": "unrecognized"})
+    assert rejected.status_code == 401 and "X-Demo-Mode" not in rejected.headers
