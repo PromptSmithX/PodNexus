@@ -1,6 +1,6 @@
 {
   "data_origin": "fixture",
-  "description": "Real Pawfect House pages captured 2026-12-09 (owner has permission) for offline selector development; served offline only.",
+  "description": "Real Pawfect House pages captured 2026-12-09 (owner has permission) for offline selector development; served offline only. Includes Teeinblue campaign JSON (api.teeinblue.com) and one rendered DOM snapshot for reference.",
   "urls": {
     "https://pawfecthouse.com/collections": {
       "file": "collections.html",
@@ -33,6 +33,22 @@
     "https://pawfecthouse.com/products/custom-ceramic-ornament-personalized-best-friend-christmas-birthday-gifts-for-women-besties-sisters-bff-good-vibes-great-memories": {
       "file": "p-ceramic.html",
       "content_type": "text/html"
+    },
+    "https://api.teeinblue.com/api/merchant/campaigns/10555284291873.json?shop=newpawfecthouse.myshopify.com": {
+      "file": "teeinblue/blanket.json",
+      "content_type": "application/json"
+    },
+    "https://api.teeinblue.com/api/merchant/campaigns/10508908560673.json?shop=newpawfecthouse.myshopify.com": {
+      "file": "teeinblue/long-distance-acrylic.json",
+      "content_type": "application/json"
+    },
+    "https://api.teeinblue.com/api/merchant/campaigns/10181357666593.json?shop=newpawfecthouse.myshopify.com": {
+      "file": "teeinblue/photo-acrylic.json",
+      "content_type": "application/json"
+    },
+    "https://api.teeinblue.com/api/merchant/campaigns/10510949056801.json?shop=newpawfecthouse.myshopify.com": {
+      "file": "teeinblue/ceramic.json",
+      "content_type": "application/json"
     }
   }
 }
