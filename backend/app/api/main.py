@@ -8,8 +8,11 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
+from starlette.middleware.cors import CORSMiddleware
 
+from app.api.auth import APISettings
 from app.api.routes import router
+from app.api.run_control import RunControlFailure
 from app.core.logging import configure_logging
 from app.crawlers.base.errors import AccessDenied, CrawlError, PolicyBlocked
 from app.schemas.api import ErrorEnvelope
@@ -20,10 +23,22 @@ def error_response(
 ) -> JSONResponse:
     request_id = getattr(request.state, "request_id", str(uuid4()))
     envelope = ErrorEnvelope(code=code, message=message, details=details, request_id=request_id)
+    headers = {"X-Request-ID": request_id}
+    if getattr(request.state, "demo_mode", False):
+        headers["X-Demo-Mode"] = "true"
+    # Unhandled exceptions are rendered outside Starlette's CORS middleware.
+    if status == 500 and request.headers.get("Origin") == APISettings().frontend_origin:
+        headers.update(
+            {
+                "Access-Control-Allow-Origin": APISettings().frontend_origin,
+                "Access-Control-Expose-Headers": "X-Request-ID, X-Demo-Mode",
+                "Vary": "Origin",
+            }
+        )
     return JSONResponse(
         status_code=status,
         content=envelope.model_dump(mode="json"),
-        headers={"X-Request-ID": request_id},
+        headers=headers,
     )
 
 
@@ -33,6 +48,13 @@ def create_app() -> FastAPI:
         title="POD Intelligence Studio",
         version="0.1.0",
         description="Foundation contracts; business endpoints return 501 until M1–M3.",
+    )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[APISettings().frontend_origin],
+        allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
+        allow_headers=["X-API-Key", "X-Request-ID", "Content-Type"],
+        expose_headers=["X-Request-ID", "X-Demo-Mode"],
     )
 
     @app.middleware("http")
@@ -45,7 +67,13 @@ def create_app() -> FastAPI:
         structlog.contextvars.bind_contextvars(request_id=request.state.request_id)
         response = await call_next(request)
         response.headers["X-Request-ID"] = request.state.request_id
+        if getattr(request.state, "demo_mode", False):
+            response.headers["X-Demo-Mode"] = "true"
         return response
+
+    @app.exception_handler(RunControlFailure)
+    async def run_control_error(request: Request, exc: RunControlFailure) -> JSONResponse:
+        return error_response(request, exc.status_code, exc.code, exc.message, exc.details)
 
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException) -> JSONResponse:
