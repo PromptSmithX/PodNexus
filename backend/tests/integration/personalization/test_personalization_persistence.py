@@ -10,7 +10,14 @@ from app.crawlers.base.fixture import FixtureFetcher
 from app.crawlers.browser import PlaywrightBrowserRunner
 from app.crawlers.sources.pawfecthouse.adapter import Adapter
 from app.jobs.handlers import extract, persist
-from app.models import CrawlJob, CrawlRun, MarketProduct, PersonalizationConfig, Source, SourceEvidence
+from app.models import (
+    CrawlJob,
+    CrawlRun,
+    MarketProduct,
+    PersonalizationConfig,
+    Source,
+    SourceEvidence,
+)
 from app.schemas.api import ExtractPersonalizationPayload
 from app.schemas.enums import (
     Coverage,
