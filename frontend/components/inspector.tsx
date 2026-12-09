@@ -15,6 +15,8 @@ import {
   SalesClaims,
   date,
   money,
+  rating,
+  CollectionTitle,
   value,
 } from "./common";
 import { Button } from "./ui/button";
@@ -65,7 +67,7 @@ function Overview({
       "Giá so sánh",
       money(market?.compare_at_price, market?.currency),
     ],
-    ["market_signals.rating_value", "Đánh giá", market?.rating_value],
+    ["market_signals.rating_value", "Đánh giá", rating(market?.rating_value)],
     ["market_signals.review_count", "Lượt nhận xét", market?.review_count],
     ["market_signals.available", "Còn hàng", market?.available],
   ];
@@ -116,7 +118,7 @@ function Overview({
                   className="text-link"
                   href={`/products?collection_id=${c.id}&data_origin=${c.data_origin}`}
                 >
-                  {value(c.title)}
+                  <CollectionTitle collection={c} />
                 </Link>{" "}
                 <Badge status={c.data_origin} />
               </li>
@@ -374,7 +376,7 @@ export function Inspector({ id }: { id: string }) {
       <Link className="text-link mb-5 inline-block text-sm" href="/products">
         ← Sản phẩm thị trường
       </Link>
-      <header className="mb-7 flex flex-wrap gap-6">
+      <header className="mb-7 flex flex-wrap items-start gap-6">
         <div className="w-36 shrink-0">
           <ImagePlaceholder image={p.hero_image} title={p.title} />
         </div>
@@ -395,6 +397,7 @@ export function Inspector({ id }: { id: string }) {
           </p>
         </div>
         <Button
+          className="ml-auto shrink-0 self-start"
           disabled={exportJson.isPending}
           onClick={() => exportJson.mutate()}
         >

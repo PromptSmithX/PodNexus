@@ -17,9 +17,60 @@ export function date(input?: string | null) {
     : missing;
 }
 export function money(price?: string | null, currency?: string | null) {
-  return price === null || price === undefined
-    ? missing
-    : `${price} ${currency ?? "(chưa biết tiền tệ)"}`;
+  if (price == null) return missing;
+  const amount = Number(price);
+  if (!Number.isFinite(amount)) return value(price);
+  if (currency) {
+    try {
+      // Currency defaults supply the correct fraction digits (USD 2, JPY 0, KWD 3).
+      return new Intl.NumberFormat("en-US", {
+        style: "currency",
+        currency,
+        currencyDisplay: "code",
+      }).format(amount);
+    } catch {
+      /* Preserve unrecognized currency metadata in the fallback. */
+    }
+  }
+  return `${new Intl.NumberFormat("en-US", { maximumFractionDigits: 20 }).format(amount)} ${currency ?? "(chưa biết tiền tệ)"}`;
+}
+export function rating(input?: string | null) {
+  if (input == null) return missing;
+  const amount = Number(input);
+  return Number.isFinite(amount)
+    ? new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(
+        amount,
+      )
+    : input;
+}
+export function collectionName(
+  collection: Pick<Schema<"CollectionItem">, "title" | "canonical_url">,
+) {
+  if (collection.title?.trim()) return collection.title;
+  try {
+    return new URL(collection.canonical_url).pathname;
+  } catch {
+    return collection.canonical_url;
+  }
+}
+export function CollectionTitle({
+  collection,
+}: {
+  collection: Schema<"CollectionItem">;
+}) {
+  return (
+    <>
+      {collectionName(collection)}
+      {!collection.title?.trim() && (
+        <>
+          {" "}
+          <span className="ml-2 text-xs font-normal text-neutral-500">
+            chưa có tiêu đề
+          </span>
+        </>
+      )}
+    </>
+  );
 }
 const labels: Record<string, string> = {
   fixture: "Demo / fixture",
@@ -249,7 +300,7 @@ export function SelectFilter({
   value: string;
   onChange: (value: string) => void;
   options: readonly (readonly [string, string])[];
-  all?: string;
+  all?: string | null;
 }) {
   return (
     <label className="field">
@@ -258,7 +309,7 @@ export function SelectFilter({
         value={selected}
         onChange={(event) => onChange(event.target.value)}
       >
-        <option value="">{all}</option>
+        {all !== null && <option value="">{all}</option>}
         {options.map(([v, text]) => (
           <option key={v} value={v}>
             {text}

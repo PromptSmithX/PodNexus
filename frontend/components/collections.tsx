@@ -14,7 +14,7 @@ import {
   SelectFilter,
   date,
   originOptions,
-  value,
+  CollectionTitle,
 } from "./common";
 export function Collections() {
   const url = useUrlState();
@@ -97,7 +97,7 @@ export function Collections() {
                           className="text-link font-medium"
                           href={`/products?collection_id=${c.id}&data_origin=${c.data_origin}`}
                         >
-                          {value(c.title)}
+                          <CollectionTitle collection={c} />
                         </Link>
                       </td>
                       <td>

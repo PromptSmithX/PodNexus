@@ -15,7 +15,7 @@ import { fetchMock } from "./setup";
 describe("market products", () => {
   it("keeps null distinct from zero and labels raw purchase claims", () => {
     mount(<ProductCard product={product} />);
-    expect(screen.getByText("0 USD")).toBeInTheDocument();
+    expect(screen.getByText("USD 0.00")).toBeInTheDocument();
     expect(
       screen.getByText("Đánh giá: Chưa thu thập · Lượt nhận xét: 0"),
     ).toBeInTheDocument();
@@ -25,6 +25,86 @@ describe("market products", () => {
     expect(screen.getByText("5K+ bought in past month")).toBeInTheDocument();
     expect(screen.getByText("Demo / fixture")).toBeInTheDocument();
     expect(document.querySelector("img")).toBeNull();
+  });
+  it("formats DB precision and labels observed product specs without repeating missing values", () => {
+    mount(
+      <ProductCard
+        product={{
+          ...product,
+          latest_market_snapshot: {
+            ...product.latest_market_snapshot!,
+            price: "22.990000",
+            rating_value: "4.9700",
+          },
+        }}
+      />,
+    );
+    expect(screen.getByText("USD 22.99")).toBeInTheDocument();
+    expect(
+      screen.getByText("Đánh giá: 4.97 · Lượt nhận xét: 0"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Loại: Đồ treo trang trí · Chất liệu: Acrylic"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Hình dạng:/)).not.toBeInTheDocument();
+  });
+  it("shows one missing-spec message when all three physical attributes are null", () => {
+    mount(
+      <ProductCard
+        product={{
+          ...product,
+          product_type: null,
+          material: null,
+          shape: null,
+        }}
+      />,
+    );
+    expect(screen.getByText("Thông số: Chưa thu thập")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Chưa thu thập · Chưa thu thập · Chưa thu thập"),
+    ).not.toBeInTheDocument();
+  });
+  it("defaults to an actual sort with no all option and keeps secondary filters collapsed", async () => {
+    navigate("/products");
+    mockApi();
+    mount(<Products />);
+    await screen.findByText(product.title!);
+    const sort = screen.getByLabelText("Sắp xếp");
+    expect(sort).toHaveValue("last_seen_desc");
+    expect(
+      within(sort).getByRole("option", { name: "Lần thấy gần nhất" }),
+    ).toHaveProperty("selected", true);
+    expect(
+      within(sort).queryByRole("option", { name: "Tất cả" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Bộ lọc khác" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    expect(screen.getByLabelText("Trạng thái")).not.toBeVisible();
+    expect(screen.getByText("0 bộ lọc đang dùng")).toBeInTheDocument();
+  });
+  it("keeps hidden filters active, counts them and restores disclosure state through Back", async () => {
+    navigate("/products?shape=circle&extraction_status=partial&currency=USD");
+    mockApi();
+    mount(<Products />);
+    await screen.findByText(product.title!);
+    expect(screen.getByText("3 bộ lọc đang dùng")).toBeInTheDocument();
+    expect(screen.getByLabelText("Hình dạng")).not.toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Bộ lọc khác (3)" }));
+    expect(location().searchParams.get("filters")).toBe("more");
+    expect(screen.getByLabelText("Hình dạng")).toBeVisible();
+    expect(screen.getByLabelText("Hình dạng")).toHaveValue("circle");
+    fireEvent.change(screen.getByLabelText("Hình dạng"), {
+      target: { value: "heart" },
+    });
+    expect(location().searchParams.get("shape")).toBe("heart");
+    fireEvent.click(screen.getByRole("button", { name: "Bộ lọc khác (3)" }));
+    expect(screen.getByLabelText("Hình dạng")).not.toBeVisible();
+    expect(location().searchParams.get("shape")).toBe("heart");
+    act(() => back());
+    expect(screen.getByLabelText("Hình dạng")).toBeVisible();
+    expect(screen.getByLabelText("Hình dạng")).toHaveValue("heart");
   });
   it("reads filters from URL, updates the URL and restores filters on back", async () => {
     navigate(
@@ -93,6 +173,7 @@ describe("market products", () => {
     await screen.findByText("First page");
     fireEvent.click(screen.getByRole("button", { name: "Tiếp" }));
     await screen.findByText("Second page");
+    fireEvent.click(screen.getByRole("button", { name: "Bộ lọc khác" }));
     fireEvent.change(screen.getByLabelText("Trạng thái"), {
       target: { value: "partial" },
     });
