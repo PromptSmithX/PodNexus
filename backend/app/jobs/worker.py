@@ -21,7 +21,7 @@ from app.crawlers.base.context import ExtractionContext
 from app.crawlers.base.errors import FetchError, PolicyBlocked
 from app.crawlers.base.fetcher import Fetcher, FetchResult, HttpFetcher
 from app.crawlers.base.fixture import FixtureFetcher
-from app.crawlers.pipeline.registry import factory_for
+from app.crawlers.pipeline.registry import factory_for, register_default_adapters
 from app.db import session_factory
 from app.jobs import service
 from app.jobs.handlers import extract, persist
@@ -84,6 +84,7 @@ class Worker:
         lease_seconds: float = 120,
     ) -> None:
         self.sessions = sessions or session_factory()
+        register_default_adapters()
         self.settings = settings or get_settings()
         self.store = store or LocalObjectStore(self.settings.object_storage_path)
         self.fixtures_root = fixtures_root

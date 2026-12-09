@@ -16,6 +16,7 @@ from app.api.routes import router
 from app.api.run_control import RunControlFailure
 from app.core.logging import configure_logging
 from app.crawlers.base.errors import AccessDenied, CrawlError, PolicyBlocked
+from app.crawlers.pipeline.registry import register_default_adapters
 from app.schemas.api import ErrorEnvelope
 
 
@@ -48,6 +49,7 @@ def create_app() -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        register_default_adapters()
         settings = APISettings()
         if settings.app_env != "development" and not settings.api_keys.strip():
             structlog.get_logger().warning(

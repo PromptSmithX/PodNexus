@@ -1,17 +1,20 @@
-# POD Intelligence Studio — Foundation M0
+# POD Intelligence Studio — Phase 1 (P0 Release Candidate)
 
-Shared backend/data contracts and a frontend shell for Phase 1 market research.
-This milestone includes PostgreSQL models/migration, safe fetch interfaces, offline
-fixtures, storage, health, seed tooling, generated API types and tests. Business API
-routes return **501** and shell pages say “Not implemented in foundation”. Extraction,
-queue processing, read APIs and research UI are the next wave; no live integration
-or selectors have been verified. Pawfect House stays pending and live access is off.
+Market intelligence and product research platform for Personalized Print-on-Demand (POD).
+Phase 1 implements offline-safe collection discovery, product detail extraction, normalized
+catalog & snapshot history, evidence/provenance tracking, image & retention policies, internal
+REST APIs, and the research dashboard UI.
 
-Requires Docker Desktop with Linux containers; local development also uses Python
-3.12+ (tested on 3.13), uv and Node 24/npm. Source/API/UI contracts and next-wave
-ownership are documented in [docs/CONTRACTS.md](docs/CONTRACTS.md).
+**Live crawling is disabled by default.** Pawfect House (`pawfecthouse.com`) remains `pending`,
+and all selector rules in `backend/app/crawlers/sources/pawfecthouse/selectors.yaml` carry
+`verified: false`. All demo and test runs use synthetic offline fixtures (`data_origin=fixture`).
 
-## Quick start
+Requires Docker Desktop (Linux containers), Python 3.12+ (tested on 3.13), `uv`, and Node 24/npm.
+Contracts and module notes live in [docs/CONTRACTS.md](docs/CONTRACTS.md) and `docs/modules/`.
+
+---
+
+## Quick Start (Docker Compose)
 
 From the repository root:
 
@@ -22,121 +25,194 @@ docker compose exec api python -m app.cli seed
 curl.exe http://localhost:8000/api/v1/health
 ```
 
-API: http://localhost:8000, OpenAPI UI: http://localhost:8000/docs,
-frontend: http://localhost:3000. DB is exposed on localhost:5432 with local credentials
-pod/pod, DB pod. Set `POSTGRES_HOST_PORT` (default 5432) in root `.env` to change
-the exposed DB port, and update local database URLs to match. These are local
-development services; admin authentication/SSO is
-not implemented in M0 and mutations are 501. Do not expose this stack publicly.
-API runs `alembic upgrade head` on start. Worker logs “no job handlers registered yet”
-and exits successfully; W1B will replace that entrypoint. Data uses named volumes.
-`docker compose down` stops services while keeping volumes.
+- **Frontend UI**: http://localhost:3000
+- **Backend API**: http://localhost:8000 (OpenAPI docs: http://localhost:8000/docs)
+- **PostgreSQL**: `localhost:5432` (`pod` / `pod`, database `pod`; configurable via `POSTGRES_HOST_PORT`)
 
-## Backend development and tests
+On startup, `api` runs `alembic upgrade head` and starts `uvicorn`; `worker` runs the leased
+job loop (`python -m app.jobs.worker`). Both register built-in source adapters (`pawfecthouse.com`).
+
+### Running a Fixture Crawl
+
+- **Via UI**: Open http://localhost:3000/crawl-runs, click **Chạy fixture crawl**, select
+  `pawfecthouse.com` (default `fixture_set: pawfecthouse`), and click **Xác nhận Demo / fixture**.
+  Once the worker finishes, run a second fixture crawl with `fixture_set: pawfecthouse_dynamic`
+  and only **Cá nhân hóa** (`personalization`) checked to populate dynamic personalization trees.
+  Inspect KPIs on `/`, products on `/products`, personalization trees & evidence on `/products/[id]`,
+  and export JSON.
+- **Via API**:
+  ```powershell
+  # 1. Discovery + detail (replace <SOURCE_ID> with the pawfecthouse.com UUID from GET /api/v1/sources)
+  curl.exe -X POST http://localhost:8000/api/v1/crawl-runs `
+    -H "Content-Type: application/json" `
+    -d '{"source_id":"<SOURCE_ID>","mode":"fixture","fixture_set":"pawfecthouse","levels":["discovery","detail"]}'
+
+  # 2. Dynamic personalization on already-known products
+  curl.exe -X POST http://localhost:8000/api/v1/crawl-runs `
+    -H "Content-Type: application/json" `
+    -d '{"source_id":"<SOURCE_ID>","mode":"fixture","fixture_set":"pawfecthouse_dynamic","levels":["personalization"]}'
+  ```
+- **Via CLI** (runs and drains synchronously):
+  ```powershell
+  docker compose exec api python -m app.cli run-fixture --fixture-set pawfecthouse
+  docker compose exec api python -m app.cli run-fixture --fixture-set pawfecthouse_dynamic --levels personalization
+  ```
+
+> **Docker image size note**: `backend/Dockerfile` installs Playwright Chromium and its OS
+> dependencies (`playwright install --with-deps chromium`), which adds roughly 400–500 MB to the
+> `api` and `worker` images so dynamic personalization runs work out of the box in Compose.
+
+To stop the stack while keeping volumes: `docker compose down` (add `-v` to wipe volumes).
+
+---
+
+## Local Development (Without Compose App Containers)
+
+Start PostgreSQL only (or use an existing Postgres 16 instance):
 
 ```powershell
 docker compose up -d db
+```
+
+### Backend
+
+```powershell
 cd backend
 uv sync --extra dev
 uv run alembic upgrade head
 uv run python -m app.cli seed
-uv run python -m app.cli seed
 uv run uvicorn app.api.main:app --reload
 ```
 
-Local defaults use localhost:5432/pod; Compose overrides database/object paths for
-containers. To override local settings, set environment variables or place a `.env`
-in backend (Pydantic reads `.env` relative to the current directory). Root `.env`
-provides Compose interpolation. All options are listed in `.env.example`.
-
-In another terminal, from backend:
+In a second terminal, run the worker:
 
 ```powershell
-$env:TEST_DATABASE_URL = 'postgresql+psycopg://pod:pod@localhost:5432/pod_test_w0'
+cd backend
+uv run python -m app.jobs.worker
+```
+
+Run retention purge (deletes expired blobs from `ObjectStore` and clears storage keys while
+preserving normalized product/snapshot history):
+
+```powershell
+cd backend
+uv run python -m app.jobs.retention
+```
+
+### Frontend
+
+```powershell
+cd frontend
+npm ci
+npm run dev
+```
+
+To regenerate OpenAPI and TypeScript client types after an approved schema change:
+
+```powershell
+cd backend
+uv run python -m app.scripts.export_openapi
+cd ../frontend
+npm run gen:api
+npm run typecheck
+```
+
+---
+
+## Tests & Quality Checks
+
+### Backend
+
+```powershell
+cd backend
+$env:TEST_DATABASE_URL = "postgresql+psycopg://pod:pod@localhost:5432/pod_test_w2a"
 uv run pytest -q
 uv run ruff check .
 uv run mypy app
 uv run alembic check
 ```
 
-The test fixture creates only its dedicated pod_test_* database, migrates once and
-rolls each test back. Unit tests run offline without DB using
-`uv run pytest tests/unit -q`. Pytest temp files stay under `.pytest_cache/tmp` to
-avoid host-specific shared Temp permissions. The migration test upgrades/downgrades
-only the dedicated test DB. To manually verify a fresh application database before
-loading data (downgrade removes all tables/data in that database):
+Unit tests run offline without PostgreSQL: `uv run pytest tests/unit -q`.
+
+### Frontend
 
 ```powershell
-uv run alembic upgrade head
-uv run alembic downgrade base
-uv run alembic upgrade head
-```
-
-Seed inserts one pending pawfecthouse.com source and five reference collection URLs
-as configuration only; repeated seed does not modify existing permissions or fetch.
-The foundation fixture set is `foundation`; see its manifest and the ResearchExport
-example in `backend/tests/fixtures/`. W1A owns and creates fixture_set `pawfecthouse`
-for extraction and demo runs; API/UI demo defaults must use `pawfecthouse`.
-`pawfecthouse-demo` is only an example identifier, not the demo default or a provided
-fixture set. No pipeline run command exists until W1B.
-
-### Parallel workers
-
-Workers must NOT start their own Compose stack. Use the shared PostgreSQL already
-running on localhost:5432, started by the coordinator from main, with a distinct
-`TEST_DATABASE_URL=postgresql+psycopg://pod:pod@localhost:5432/pod_test_<worker>`
-for each worker. `tests/conftest.py` creates that database automatically. The
-`docker compose up -d db` command above is for standalone development or the
-coordinator only. `POSTGRES_HOST_PORT` makes standalone stacks configurable; it
-does not change the shared worker convention. W0 stops its stack after validation
-with `docker compose down`, preserving volumes and freeing port 5432 for main.
-
-## Frontend development and generated contracts
-
-```powershell
-cd backend
-uv run python -m app.scripts.export_openapi
-cd ../frontend
-npm install
-npm run gen:api
+cd frontend
 npm run lint
 npm run typecheck
 npm test
 npm run build
-npm run dev
 ```
 
-`NEXT_PUBLIC_API_BASE_URL` defaults to http://localhost:8000/api/v1. Next.js public
-variables are fixed at build time; rebuild after changing the API URL. Tailwind v4,
-shadcn-style Radix Separator and strict TypeScript form the shell. Navigation follows
-the six Phase 1 destinations; no fake KPIs or action buttons are included.
+### Playwright E2E (Against Running Stack)
 
-## API contract inventory
+```powershell
+cd frontend
+npm run e2e
+```
 
-All paths below use `/api/v1`; schemas are committed in backend/openapi.json and
-frontend/lib/api/generated.ts. Responses use explicit nulls, decimal strings, UTC
-timestamps and cursor pages. Only health is operational in the foundation.
+Playwright blocks all non-localhost network requests and verifies crawl-run creation, worker
+completion, Overview KPIs, Products list, Product Inspector tabs, and ResearchExport JSON download.
 
-| Method | Path |
-| --- | --- |
-| GET | /health |
-| GET | /sources |
-| GET, PATCH | /sources/{id} |
-| GET | /collections |
-| POST, GET | /crawl-runs |
-| GET | /crawl-runs/{id} |
-| POST | /crawl-runs/{id}/cancel |
-| POST | /crawl-jobs/{id}/retry |
-| GET | /products |
-| GET | /products/{id} |
-| GET | /products/{id}/snapshots |
-| GET | /products/{id}/images |
-| GET | /products/{id}/personalization |
-| GET | /products/{id}/evidence |
-| GET | /products/{id}/export |
-| GET | /dashboard/summary |
+---
 
-For implementation boundaries, job payloads, context/dedup rules, statuses and fixture
-mapping, read [CONTRACTS.md](docs/CONTRACTS.md). Phase 1 deliberately leaves ai_analysis
-null and supplier_matches empty. Live authorization and selector validation remain
-open blockers for later authorized source integration, not for offline development.
+## API Endpoints (`/api/v1`)
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/v1/health` | Liveness and DB readiness check |
+| `GET` | `/api/v1/sources` | List sources, access status, and latest run |
+| `GET` | `/api/v1/sources/{id}` | Source config, scope, and access policy |
+| `PATCH` | `/api/v1/sources/{id}` | Admin update of config, rate limit, retention, or access policy (audited) |
+| `GET` | `/api/v1/collections` | List collections and product counts |
+| `POST` | `/api/v1/crawl-runs` | Queue an offline fixture run or authorized live run (`202 Accepted`) |
+| `GET` | `/api/v1/crawl-runs` | List crawl runs with counters and filters |
+| `GET` | `/api/v1/crawl-runs/{id}` | Crawl run detail, progress, and counters |
+| `POST` | `/api/v1/crawl-runs/{id}/cancel` | Cancel pending jobs for a run |
+| `POST` | `/api/v1/crawl-jobs/{id}/retry` | Retry an eligible job |
+| `GET` | `/api/v1/products` | Filter, search, sort, and paginate normalized products |
+| `GET` | `/api/v1/products/{id}` | Product detail, latest snapshot, variants, collections, and specs |
+| `GET` | `/api/v1/products/{id}/snapshots` | Historical market snapshots |
+| `GET` | `/api/v1/products/{id}/images` | Gallery metadata and opaque storage/thumbnail refs |
+| `GET` | `/api/v1/products/{id}/personalization` | Latest observed personalization schema and coverage |
+| `GET` | `/api/v1/products/{id}/evidence` | Field-level provenance and excerpts |
+| `GET` | `/api/v1/products/{id}/export` | Versioned `ResearchExport` (`1.0`) JSON |
+| `GET` | `/api/v1/dashboard/summary` | Origin-separated (`fixture` vs `authorized_live`) KPI summary |
+
+---
+
+## Environment Variables
+
+See [.env.example](.env.example) for defaults:
+
+- `APP_ENV`: `development` for local demo; non-development disables unauthenticated demo mode.
+- `API_KEYS`: Comma-separated `key:role` entries (required outside `development`).
+- `DEV_DEMO_ROLE`: `admin` (local demo compose) or `researcher` (read-only default).
+- `FRONTEND_ORIGIN`: Allowed CORS origin (default `http://localhost:3000`).
+- `DATABASE_URL` / `TEST_DATABASE_URL`: PostgreSQL connection strings (`TEST_DATABASE_URL` must use `pod_test_*`).
+- `POSTGRES_HOST_PORT`, `API_HOST_PORT`, `FRONTEND_HOST_PORT`: Host port mappings for Compose.
+- `OBJECT_STORAGE_BACKEND`, `OBJECT_STORAGE_PATH`: Local content-addressed object store (`sha256/<prefix>/<hash>`).
+- `CRAWL_LIVE_ENABLED`: Must remain `false` unless written source permission is granted.
+- `CRAWL_DEFAULT_CONCURRENCY`, `CRAWL_SCHEDULER_ENABLED`, `CRAWL_MAX_ATTEMPTS`, `APP_TIMEZONE`.
+- `CRAWL_MAX_RESPONSE_BYTES`, `CRAWL_MAX_IMAGE_BYTES`, `CRAWL_TIMEOUT_SECONDS`, `CRAWL_MAX_REDIRECTS`, `EVIDENCE_MAX_EXCERPT_CHARS`.
+- `NEXT_PUBLIC_API_BASE_URL`: Backend API URL for the Next.js frontend.
+
+---
+
+## Security & Authorization Notes
+
+1. **Live mode is disabled by default** (`CRAWL_LIVE_ENABLED=false`). `AccessGate` blocks all
+   live HTTP requests unless global live mode is enabled AND the source row in PostgreSQL is
+   `approved`, unexpired, has `permission_ref` + `approved_by`, a `rate_limit`, and explicit
+   `permission_scope` + `allowed_hosts` / `image_cdn_hosts`.
+2. **SSRF & image protections**: `HttpFetcher` validates schemes/ports, blocks private/loopback/link-local
+   IPs, pins resolved DNS per hop, disables cookies/redirects inheritance, and bounds response bytes.
+   `app.storage.images` enforces approved CDN hosts before fetching, sniffs MIME from magic bytes,
+   and guards against decompression bombs.
+3. **Entering real source approval (M6+)**: Never flip `access_status` in code or seed scripts.
+   With `API_KEYS` configured and an admin key (`X-API-Key`), an authorized administrator records
+   approval via `PATCH /api/v1/sources/{id}` supplying `access_status="approved"`, `permission_ref`
+   (written agreement reference), `permission_scope`, `rate_limit`, `expires_at`, and `reason`
+   (recorded in `source_permission_audit`), and sets `CRAWL_LIVE_ENABLED=true` in deployment config.
+4. **Local demo mode**: `DEV_DEMO_ROLE=admin` is for local Compose demos only; never deploy
+   `APP_ENV=development` or unauthenticated admin endpoints to a public network.

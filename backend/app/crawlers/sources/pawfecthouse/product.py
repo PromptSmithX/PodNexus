@@ -4,11 +4,12 @@ import re
 from collections.abc import Callable
 from decimal import Decimal
 from typing import TypeVar
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 
 from pydantic import JsonValue
 from selectolax.parser import HTMLParser
 
+from app.crawlers.parsing.context import observed_market_context
 from app.crawlers.parsing.document import Document
 from app.crawlers.parsing.jsonld import select_product, text_value
 from app.crawlers.parsing.prices import currency_code, parse_count, parse_decimal
@@ -25,7 +26,6 @@ from app.schemas.extraction import (
     ExtractedProduct,
     ExtractedVariant,
     ImageMeta,
-    MarketContext,
     MarketSignals,
     PersonalizationSchema,
     SalesSignal,
@@ -211,16 +211,8 @@ def extract(document: Document, requested_url: str) -> ExtractedProduct:
     vendor = text_value(vendor_raw)
     if vendor:
         document.add_evidence("vendor", vendor, f"{path}.brand", EvidenceMethod.JSON_LD)
-    query = parse_qs(urlsplit(source_url).query)
-    lang_node = document.tree.css_first("html[lang]")
-    locale = query.get("locale", [None])[0] or (
-        lang_node.attributes.get("lang") if lang_node else None
-    )
-    market_context = MarketContext(
-        locale=locale,
-        country=query.get("country", [None])[0],
-        variant=query.get("variant", [None])[0],
-    )
+    market_context = observed_market_context(document, source_url)
+    locale = market_context.locale
     offers = data.get("offers")
     if isinstance(offers, list):
         offers = next((offer for offer in offers if isinstance(offer, dict)), None)

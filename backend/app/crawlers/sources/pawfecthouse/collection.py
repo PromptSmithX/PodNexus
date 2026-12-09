@@ -1,9 +1,10 @@
 from urllib.parse import parse_qs, urlsplit
 
+from app.crawlers.parsing.context import observed_market_context
 from app.crawlers.parsing.document import Document
 from app.crawlers.parsing.prices import currency_code, parse_decimal
 from app.crawlers.parsing.urls import normalize_url, product_handle
-from app.schemas.extraction import DiscoveredProduct, DiscoveryPage, MarketContext
+from app.schemas.extraction import DiscoveredProduct, DiscoveryPage
 
 
 def discover(document: Document, collection_url: str) -> DiscoveryPage:
@@ -49,13 +50,14 @@ def discover(document: Document, collection_url: str) -> DiscoveryPage:
             if raw is not None and raw != []:
                 document.html_evidence(field, raw, selector)
         currency = currency_code(currency_raw) or currency_code(price_raw)
+        market_context = observed_market_context(document, current_url, currency=currency)
         products.append(
             DiscoveredProduct(
                 source_url=url,
                 canonical_url=url,
                 title=title,
                 thumbnail_url=thumbnail,
-                price=parse_decimal(price_raw),
+                price=parse_decimal(price_raw, market_context.locale),
                 currency=currency,
                 collection_url=normalize_url(collection_url),
                 position=position,
@@ -64,7 +66,7 @@ def discover(document: Document, collection_url: str) -> DiscoveryPage:
                 sort_order=parse_qs(urlsplit(current_url).query).get("sort_by", [None])[0],
                 badges=badges,
                 captured_at=document.result.fetched_at,
-                market_context=MarketContext(currency=currency),
+                market_context=market_context,
                 evidence=document.evidence[start:],
                 data_origin=document.context.data_origin,
             )

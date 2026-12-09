@@ -13,6 +13,13 @@ def register(domain: str, factory: AdapterFactory) -> None:
     _factories[domain.lower()] = factory
 
 
+def register_default_adapters() -> None:
+    """Register built-in source adapters (idempotent)."""
+    from app.crawlers.sources.pawfecthouse import build_adapter
+
+    register("pawfecthouse.com", build_adapter)
+
+
 def factory_for(domain: str) -> AdapterFactory:
     try:
         return _factories[domain.lower()]
