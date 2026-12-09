@@ -47,8 +47,31 @@ async def test_teeinblue_ceramic_campaign() -> None:
     assert design_color.label_raw == "Choose Design Color"
     assert design_color.type == "image_choice"
     assert design_color.required is True
-    assert len(design_color.options) == 3
+    assert [opt.value_raw for opt in design_color.options] == [
+        "COP-YL7016_bg1",
+        "COP-YL7016_bg2",
+        "COP-YL7016_bg3",
+    ]
     assert design_color.options[0].thumbnail_ref.startswith("https://cdn.teeinblue.com/")
+
+    quote = by_key["choose_quote"]
+    assert quote.visible_when is None
+    assert quote.constraints.get("varies_by") == "choose_design_color"
+    assert len(quote.options) == 8
+
+    outfit2 = by_key["choose_outfit_option_2"]
+    assert [opt.value_raw for opt in outfit2.options] == ["Coat", "Dress"]
+    assert outfit2.parent_group == "woman #2"
+    assert outfit2.visible_when is None
+
+    hair1 = by_key["choose_hairstyle_1"]
+    hair2 = by_key["choose_hairstyle_2"]
+    assert hair1.label_raw == "Choose Hairstyle #1"
+    assert hair2.label_raw == "Choose Hair Style #2"
+    assert hair1.parent_group == "woman #1"
+    assert hair2.parent_group == "woman #2"
+    assert len(hair1.options) == 7
+    assert len(hair2.options) == 7
 
     name1 = by_key["enter_name_1"]
     assert name1.label_raw == "Enter Name #1"
@@ -58,17 +81,21 @@ async def test_teeinblue_ceramic_campaign() -> None:
     assert name1.options is None
     assert name1.repeat_by == "template"
     assert name1.index == 1
+    assert name1.parent_group == "woman #1"
+    assert name1.visible_when is None
+    assert name1.constraints.get("varies_by") == "choose_design_color"
 
     name3 = by_key["enter_name_3"]
     assert name3.repeat_by == "template"
     assert name3.index == 3
-    assert isinstance(name3.visible_when, dict)
-    assert name3.visible_when["template"] == ["3", "4", "5", "6"]
-    assert "choose_design_color" in name3.visible_when
+    assert name3.parent_group == "woman #3"
+    assert name3.visible_when == {"template": ["3", "4", "5", "6"]}
+    assert name3.constraints.get("varies_by") == "choose_design_color"
 
     wings1 = by_key["add_wings_1"]
-    assert isinstance(wings1.visible_when, dict)
-    assert wings1.visible_when.get("show_by_default") is False
+    assert wings1.visible_when is None
+    assert wings1.constraints.get("show_by_default") is False
+    assert wings1.constraints.get("varies_by") == "choose_design_color"
 
     # Evidence points to campaign JSON URL
     campaign_url = (
@@ -102,11 +129,13 @@ async def test_teeinblue_long_distance_acrylic_campaign() -> None:
     assert state1.label_raw == "Choose State Color #1"
     assert state1.repeat_by == "template"
     assert state1.index == 1
+    assert state1.parent_group == "state #1"
     assert state1.visible_when is None
 
     state3 = by_key["choose_state_color_3"]
     assert state3.repeat_by == "template"
     assert state3.index == 3
+    assert state3.parent_group == "state #3"
     assert state3.visible_when == {"template": ["3", "4", "5", "6", "7", "8"]}
 
     state8 = by_key["choose_state_color_8"]
@@ -156,3 +185,70 @@ async def test_teeinblue_blanket_campaign() -> None:
     assert name.type == "text"
     assert name.required is True
     assert name.max_length == 12
+
+
+def test_teeinblue_partial_dependency_maps_to_option_value_raw() -> None:
+    import json
+
+    from app.crawlers.sources.pawfecthouse.teeinblue import parse_teeinblue_campaign
+
+    payload = {
+        "config": {"show_preview": True},
+        "clipart_categories": [
+            {
+                "id": 100,
+                "display_type": "image",
+                "options": [
+                    {"id": 1, "name": "Style A", "url": "users/1/a.webp"},
+                    {"id": 2, "name": "Style B", "url": "users/1/b.webp"},
+                ],
+            }
+        ],
+        "artworks": [
+            {
+                "id": 1,
+                "data": [
+                    {
+                        "name": "1",
+                        "layers": [
+                            {
+                                "id": "layer-ctrl",
+                                "type": "clipart-category",
+                                "customization_type": "normal",
+                                "visible": True,
+                                "required": True,
+                                "form_label": "Choose Style",
+                                "clipart": 100,
+                            },
+                            {
+                                "id": "layer-dep",
+                                "type": "text",
+                                "customization_type": "normal",
+                                "visible": True,
+                                "required": False,
+                                "form_label": "Extra Note",
+                                "dependency": {
+                                    "match_type": "all",
+                                    "show_by_default": False,
+                                    "dependencies": [
+                                        {"element": "layer-ctrl", "value": ["users/1/b.webp"]}
+                                    ],
+                                },
+                            },
+                        ],
+                    }
+                ],
+            }
+        ],
+    }
+    ctx = ExtractionContext(UUID(int=1), UUID(int=2), DataOrigin.FIXTURE, "0.2.0", "0.1.0")
+    res = parse_teeinblue_campaign(
+        json.dumps(payload).encode("utf-8"),
+        "https://api.teeinblue.com/api/merchant/campaigns/1.json?shop=test.myshopify.com",
+        ctx,
+        CAPTURED,
+    )
+    by_key = {f.key: f for f in res.fields}
+    note = by_key["extra_note"]
+    assert note.visible_when == {"choose_style": ["Style B"]}
+    assert note.constraints.get("show_by_default") is False

@@ -31,6 +31,17 @@ _SHOP_PATTERNS = (
 )
 _DIVIDER_RE = re.compile(r"^[-_=*\s.]+$")
 _REPEAT_INDEX_RE = re.compile(r"#(\d+)\b")
+_NUMBER_OF_RE = re.compile(r"number\s+of\s+([A-Za-z]+)", re.IGNORECASE)
+_IRREGULAR_SINGULARS = {
+    "women": "woman",
+    "men": "man",
+    "children": "child",
+    "people": "person",
+    "persons": "person",
+    "mice": "mouse",
+    "feet": "foot",
+    "teeth": "tooth",
+}
 
 
 def _slugify(text: str) -> str:
@@ -53,6 +64,51 @@ def _cdn_url(path: str | None) -> str | None:
     if path.startswith(("http://", "https://")):
         return path
     return f"{TEEINBLUE_CDN_BASE}{path.lstrip('/')}"
+
+
+def _extract_group_noun(template_label: str | None) -> str:
+    if not template_label:
+        return "item"
+    match = _NUMBER_OF_RE.search(template_label)
+    if not match:
+        return "item"
+    word = match.group(1).lower()
+    if word in _IRREGULAR_SINGULARS:
+        return _IRREGULAR_SINGULARS[word]
+    if word.endswith("ies") and len(word) > 4:
+        return word[:-3] + "y"
+    if word.endswith("s") and not word.endswith("ss") and len(word) > 2:
+        return word[:-1]
+    return word
+
+
+def _canonical_field_key(
+    layer: dict[str, Any],
+    label_raw: str,
+    cc_by_id: dict[int, dict[str, Any]],
+) -> str:
+    idx_match = _REPEAT_INDEX_RE.search(label_raw)
+    if idx_match is None:
+        return _slugify(label_raw)
+
+    idx = idx_match.group(1)
+    cid = layer.get("clipart") or layer.get("grouped_clipart")
+    cc = cc_by_id.get(cid) if isinstance(cid, int) else None
+    cc_name = str(cc.get("name") or "").lower() if cc else ""
+
+    if cc_name.endswith("-hair") or "-hair-" in cc_name:
+        return f"choose_hairstyle_{idx}"
+    if cc_name.endswith("-drink") or "-drink-" in cc_name:
+        return f"choose_drink_{idx}"
+    if "top-options" in cc_name or "-outfit" in cc_name:
+        return f"choose_outfit_option_{idx}"
+    if cc_name.endswith("-wings") or "-wings-" in cc_name:
+        return f"add_wings_{idx}"
+    if layer.get("type") == "text" and "name" in label_raw.lower():
+        return f"enter_name_{idx}"
+
+    stem = _slugify(_REPEAT_INDEX_RE.sub("", label_raw)).replace("hair_style", "hairstyle")
+    return f"{stem}_{idx}"
 
 
 def extract_teeinblue_campaign_url(document: Document) -> str | None:
@@ -103,10 +159,11 @@ def _resolve_clipart_options(
     layer: dict[str, Any],
     cc_by_id: dict[int, dict[str, Any]],
     children_by_parent: dict[int, list[dict[str, Any]]],
-) -> tuple[str, list[PersonalizationOption], str]:
+) -> tuple[str, list[PersonalizationOption], str, dict[str, JsonValue]]:
     layer_type = layer.get("type")
     display_type: str | None = None
     options: list[PersonalizationOption] = []
+    dep_aliases: dict[str, JsonValue] = {}
 
     if layer_type == "clipart-category":
         cat_id = layer.get("clipart")
@@ -114,7 +171,7 @@ def _resolve_clipart_options(
         if cc is not None:
             display_type = cc.get("display_type")
             for idx, opt in enumerate(cc.get("options") or []):
-                val = opt.get("url") or opt.get("id") or opt.get("name")
+                val = opt.get("name") or opt.get("id") or opt.get("url")
                 if val is None:
                     continue
                 options.append(
@@ -125,6 +182,9 @@ def _resolve_clipart_options(
                         thumbnail_ref=_cdn_url(opt.get("thumbnail")),
                     )
                 )
+                for raw_ref in (opt.get("url"), opt.get("id"), opt.get("name")):
+                    if raw_ref is not None:
+                        dep_aliases[str(raw_ref)] = val
     elif layer_type == "group-clipart-categories":
         group_id = layer.get("grouped_clipart")
         children = children_by_parent.get(group_id, []) if isinstance(group_id, int) else []
@@ -135,17 +195,23 @@ def _resolve_clipart_options(
             if display_type is None:
                 display_type = children[0].get("display_type")
             for idx, child in enumerate(children):
+                val = child.get("name") or child.get("id")
+                if val is None:
+                    continue
                 options.append(
                     PersonalizationOption(
-                        value_raw=child.get("id"),
+                        value_raw=val,
                         label_raw=child.get("name"),
                         position=idx,
                         thumbnail_ref=_cdn_url(child.get("thumbnail")),
                     )
                 )
+                for raw_ref in (child.get("id"), child.get("name")):
+                    if raw_ref is not None:
+                        dep_aliases[str(raw_ref)] = val
         elif parent_cc is not None:
             for idx, opt in enumerate(parent_cc.get("options") or []):
-                val = opt.get("url") or opt.get("id") or opt.get("name")
+                val = opt.get("name") or opt.get("id") or opt.get("url")
                 if val is None:
                     continue
                 options.append(
@@ -156,6 +222,9 @@ def _resolve_clipart_options(
                         thumbnail_ref=_cdn_url(opt.get("thumbnail")),
                     )
                 )
+                for raw_ref in (opt.get("url"), opt.get("id"), opt.get("name")):
+                    if raw_ref is not None:
+                        dep_aliases[str(raw_ref)] = val
 
     if display_type == "dropdown":
         mapped_type = "select"
@@ -165,7 +234,7 @@ def _resolve_clipart_options(
         mapped_type = "image_choice"
 
     status = "complete" if options else "not_observed"
-    return mapped_type, options, status
+    return mapped_type, options, status, dep_aliases
 
 
 @dataclass
@@ -177,6 +246,7 @@ class _FieldAccumulator:
     max_length: int | None = None
     constraints: dict[str, JsonValue] = field(default_factory=dict)
     options_by_val: dict[str, PersonalizationOption] = field(default_factory=dict)
+    dep_aliases: dict[str, JsonValue] = field(default_factory=dict)
     options_status: str = "not_observed"
     has_options: bool = False
     templates_seen: list[str] = field(default_factory=list)
@@ -184,6 +254,7 @@ class _FieldAccumulator:
     json_paths: list[str] = field(default_factory=list)
     index: int | None = None
     repeat_by: str | None = None
+    parent_group: str | None = None
 
 
 def parse_teeinblue_campaign(
@@ -222,10 +293,12 @@ def parse_teeinblue_campaign(
         ]
         has_template_chooser = len(named_templates) > 1
         template_key = "template" if aw_idx == 0 else f"template_{aw_idx + 1}"
+        group_noun = "item"
 
         if has_template_chooser:
             ts = aw.get("template_settings") or {}
             t_label = str(ts.get("label") or "").strip() or "Choose Template"
+            group_noun = _extract_group_noun(t_label)
             t_type = str(ts.get("display_type") or "radio")
             t_options = [
                 PersonalizationOption(
@@ -262,7 +335,7 @@ def parse_teeinblue_campaign(
             for t in named_templates:
                 observed_paths.append(f"{template_key}={t['name']}")
 
-        # Pass 1: map every active layer ID to its normalized dedupe key & field key
+        # Pass 1: map every active layer ID to its canonical field key
         layer_id_to_field_key: dict[str, str] = {}
         used_keys: dict[str, str] = {}
         for t in templates:
@@ -274,7 +347,7 @@ def parse_teeinblue_campaign(
                 lbl = _layer_label(layer)
                 dkey = _dedupe_key(lbl)
                 if dkey not in used_keys:
-                    fkey = _slugify(lbl)
+                    fkey = _canonical_field_key(layer, lbl, cc_by_id)
                     if fkey in used_keys.values():
                         fkey = f"{fkey}_{len(used_keys) + 1}"
                     used_keys[dkey] = fkey
@@ -296,9 +369,10 @@ def parse_teeinblue_campaign(
                 fkey = used_keys[dkey]
                 layer_type = str(layer.get("type") or "unknown")
                 json_path = f"artworks[{aw_idx}].data[{t_idx}].layers[{l_idx}]"
+                dep_aliases: dict[str, JsonValue] = {}
 
                 if layer_type in ("clipart-category", "group-clipart-categories"):
-                    mapped_type, opts, opt_status = _resolve_clipart_options(
+                    mapped_type, opts, opt_status, dep_aliases = _resolve_clipart_options(
                         layer, cc_by_id, children_by_parent
                     )
                     has_opts = True
@@ -347,6 +421,11 @@ def parse_teeinblue_campaign(
                         options_status=opt_status,
                         index=repeat_idx,
                         repeat_by=template_key if (repeat_idx is not None and has_template_chooser) else None,
+                        parent_group=(
+                            f"{group_noun} #{repeat_idx}"
+                            if (repeat_idx is not None and has_template_chooser)
+                            else None
+                        ),
                     )
                     accumulators[dkey] = acc
 
@@ -365,6 +444,7 @@ def parse_teeinblue_campaign(
 
                 if opt_status == "complete":
                     acc.options_status = "complete"
+                acc.dep_aliases.update(dep_aliases)
                 for opt in opts:
                     val_key = str(opt.value_raw)
                     if val_key not in acc.options_by_val:
@@ -380,13 +460,17 @@ def parse_teeinblue_campaign(
                 acc.dependencies.append(layer.get("dependency"))
                 acc.json_paths.append(json_path)
 
+        acc_by_key = {acc.key: acc for acc in accumulators.values()}
+
         # Emit PersonalizationField + EvidenceItem for each accumulated field
         for acc in accumulators.values():
             visible_when: dict[str, JsonValue] = {}
             if has_template_chooser and 0 < len(acc.templates_seen) < len(named_templates):
                 visible_when[template_key] = list(acc.templates_seen)
 
-            if acc.dependencies and all(isinstance(d, dict) and d.get("dependencies") for d in acc.dependencies):
+            if acc.dependencies and all(
+                isinstance(d, dict) and d.get("dependencies") for d in acc.dependencies
+            ):
                 dep_values: dict[str, list[JsonValue]] = {}
                 any_show_by_default = False
                 for dep in acc.dependencies:
@@ -400,14 +484,36 @@ def parse_teeinblue_campaign(
                         ctrl_key = layer_id_to_field_key.get(ctrl_id, ctrl_id)
                         if not ctrl_key:
                             continue
+                        ctrl_acc = acc_by_key.get(ctrl_key)
                         vals = dep_values.setdefault(ctrl_key, [])
-                        for v in item.get("value") or []:
-                            if v not in vals:
-                                vals.append(v)
+                        for raw_val in item.get("value") or []:
+                            mapped_val: JsonValue = (
+                                ctrl_acc.dep_aliases.get(str(raw_val), raw_val)
+                                if ctrl_acc is not None
+                                else raw_val
+                            )
+                            if mapped_val not in vals:
+                                vals.append(mapped_val)
+
+                varies_by: list[JsonValue] = []
                 for ctrl_key, vals in dep_values.items():
-                    visible_when[ctrl_key] = vals
+                    ctrl_acc = acc_by_key.get(ctrl_key)
+                    all_ctrl_vals = (
+                        {str(v) for v in ctrl_acc.options_by_val.keys()}
+                        if ctrl_acc is not None and ctrl_acc.options_by_val
+                        else set()
+                    )
+                    if all_ctrl_vals and {str(v) for v in vals} >= all_ctrl_vals:
+                        varies_by.append(ctrl_key)
+                    else:
+                        visible_when[ctrl_key] = vals
+
+                if varies_by:
+                    acc.constraints["varies_by"] = (
+                        varies_by[0] if len(varies_by) == 1 else varies_by
+                    )
                 if not any_show_by_default:
-                    visible_when["show_by_default"] = False
+                    acc.constraints["show_by_default"] = False
 
             field_path = f"personalization.fields[{_escape_field_key(acc.key)}]"
             ev = context.new_evidence(
@@ -435,6 +541,7 @@ def parse_teeinblue_campaign(
                     key=acc.key,
                     label_raw=acc.label_raw,
                     type=acc.field_type,
+                    parent_group=acc.parent_group,
                     index=acc.index,
                     required=acc.required,
                     options=field_options,
