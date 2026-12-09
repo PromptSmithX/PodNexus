@@ -57,6 +57,20 @@ describe("crawl runs", () => {
     expect(document.body.textContent).not.toContain("%");
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
   });
+  it("shows the source domain and full run ID in the run detail header", async () => {
+    navigate(`/crawl-runs/${runId}`);
+    mockApi({ [`/api/v1/crawl-runs/${runId}`]: () => respond(run) });
+    mount(<RunDetail id={runId} />);
+    expect(
+      await screen.findByRole("heading", { name: `Lượt ${runId}` }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText(new RegExp(source.domain)),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(new RegExp(`Nguồn ${sourceId}`)),
+    ).not.toBeInTheDocument();
+  });
   it("posts a confirmed fixture request with safe defaults", async () => {
     navigate("/crawl-runs");
     let body: Schema<"CrawlRunCreate"> | undefined;

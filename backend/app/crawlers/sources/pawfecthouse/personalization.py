@@ -83,6 +83,39 @@ _DOM_EXTRACT_JS = """
     return null;
   };
 
+  const groupLabelFor = (grp, firstEl) => {
+    const anchor = grp || firstEl;
+    if (anchor) {
+      const fieldset = anchor.closest('fieldset');
+      if (fieldset) {
+        const legend = fieldset.querySelector('legend');
+        if (legend && legend.textContent.trim()) return legend.textContent.trim();
+      }
+    }
+    if (grp) {
+      const labelledBy = grp.getAttribute('aria-labelledby');
+      if (labelledBy) {
+        const parts = labelledBy
+          .split(/\\s+/)
+          .map((id) => {
+            const target = document.getElementById(id);
+            return target ? target.textContent.trim() : '';
+          })
+          .filter(Boolean);
+        if (parts.length) return parts.join(' ');
+      }
+      const ariaLabel = grp.getAttribute('aria-label');
+      if (ariaLabel && ariaLabel.trim()) return ariaLabel.trim();
+      const prev = grp.previousElementSibling;
+      if (prev && /^(LABEL|H[1-6])$/.test(prev.tagName) && prev.textContent.trim()) {
+        return prev.textContent.trim();
+      }
+      const direct = grp.querySelector(':scope > span, :scope > label');
+      if (direct && direct.textContent.trim()) return direct.textContent.trim();
+    }
+    return null;
+  };
+
   const groupFor = (el) => {
     const grp = el.closest('[data-field-group]');
     return grp ? grp.getAttribute('data-field-group') : null;
@@ -158,7 +191,7 @@ _DOM_EXTRACT_JS = """
     });
     controls.push({
       key,
-      label_raw: labelFor(first),
+      label_raw: groupLabelFor(container, first),
       type: ctrlType,
       parent_group: groupFor(first),
       index: indexFor(first),
@@ -181,11 +214,7 @@ _DOM_EXTRACT_JS = """
     if (!items.length) return;
     const key = grp.getAttribute('data-field-key') || grp.getAttribute('aria-label') || 'radiogroup';
     const ctrlType = grp.getAttribute('data-control-type') || 'radio';
-    let label = grp.getAttribute('aria-label');
-    if (!label) {
-      const span = grp.querySelector(':scope > span, :scope > label');
-      if (span) label = span.textContent.trim();
-    }
+    const label = groupLabelFor(grp, items[0]);
     let defaultVal = null;
     const opts = items.map((item, idx) => {
       const val = item.getAttribute('data-value') || item.textContent.trim();

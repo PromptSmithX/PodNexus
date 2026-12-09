@@ -109,23 +109,7 @@ class Scheduler:
                 return None
 
             live_levels = self._can_run_live(source)
-            fixture_set = getattr(config, "fixture_set", None)
-            if live_levels is not None:
-                body = CrawlRunCreate(
-                    source_id=source.id,
-                    mode="live",
-                    levels=live_levels,
-                    limits=CrawlLimits(deep_crawl_budget=config.deep_crawl_budget),
-                )
-            elif isinstance(fixture_set, str) and fixture_set:
-                body = CrawlRunCreate(
-                    source_id=source.id,
-                    mode="fixture",
-                    fixture_set=fixture_set,
-                    levels=[CrawlLevel.DISCOVERY, CrawlLevel.DETAIL],
-                    limits=CrawlLimits(deep_crawl_budget=config.deep_crawl_budget),
-                )
-            else:
+            if live_levels is None:
                 logger.info(
                     "blocked: source not approved",
                     source_id=str(source.id),
@@ -133,6 +117,13 @@ class Scheduler:
                     access_status=source.access_status.value,
                 )
                 return None
+
+            body = CrawlRunCreate(
+                source_id=source.id,
+                mode="live",
+                levels=live_levels,
+                limits=CrawlLimits(deep_crawl_budget=config.deep_crawl_budget),
+            )
 
             try:
                 run = service.create_run(session, body, actor="scheduler")

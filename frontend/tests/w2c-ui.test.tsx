@@ -18,6 +18,43 @@ import { fetchMock } from "./setup";
 const productRoot = `/api/v1/products/${productId}`;
 
 describe("W2C personalization tree", () => {
+  it("falls back to field key instead of rendering a numeric stray heading like '2' for people_count", () => {
+    mount(
+      <PersonalizationTree
+        data={{
+          ...personalization,
+          version: 2,
+          personalization: {
+            schema_version: 1,
+            has_personalization: true,
+            has_live_preview: true,
+            coverage: "complete_for_observed_scope",
+            fields: [
+              {
+                key: "people_count",
+                label_raw: "2",
+                parent_group: "people_count",
+                type: "image_radio",
+                required: true,
+                default_value: 2,
+                options: [2, 3, 4, 5, 6],
+                options_status: "complete",
+              },
+            ],
+            observed_paths: ["people_count=2"],
+            unexplored_paths: [],
+          },
+        }}
+      />,
+    );
+    expect(screen.getByText(/people_count \(1 trường\)/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "people_count" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "2" }),
+    ).not.toBeInTheDocument();
+  });
   it("groups by repeat_by and visible_when branches, distinguishes null vs [] options, and shows coverage", () => {
     const onField = vi.fn();
     mount(

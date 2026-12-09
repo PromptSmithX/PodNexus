@@ -222,6 +222,11 @@ export function Runs() {
 }
 export function RunDetail({ id }: { id: string }) {
   const url = useUrlState();
+  const sources = useQuery({
+    queryKey: ["source-options"],
+    queryFn: ({ signal }) =>
+      allPages((cursor) => queries.sources({ cursor, limit: 100 }, signal)),
+  });
   const result = useQuery({
     queryKey: ["run", id, url.cursor],
     queryFn: ({ signal }) => queries.run(id, { cursor: url.cursor }, signal),
@@ -238,6 +243,9 @@ export function RunDetail({ id }: { id: string }) {
       />
     );
   const run = result.data;
+  const sourceDomain = sources.data?.find(
+    (source) => source.id === run.source_id,
+  )?.domain;
   const jobs =
     url.params.get("errors") === "true"
       ? run.jobs.items.filter((j) => j.last_error)
@@ -255,7 +263,10 @@ export function RunDetail({ id }: { id: string }) {
       </Link>
       <PageTitle
         title={`Lượt ${run.id}`}
-        description={`Nguồn ${run.source_id} · ${run.levels.join(", ")} · ${run.mode}`}
+        description={`Nguồn ${
+          sourceDomain ??
+          (sources.isPending ? "Đang tải nguồn…" : "Nguồn chưa khả dụng")
+        } · ${run.levels.join(", ")} · ${run.mode}`}
         action={
           <ConfirmAction
             title="Hủy lượt thu thập"

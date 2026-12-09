@@ -61,6 +61,7 @@ async def test_best_friends_matches_handoff_schema_and_evidence():
     assert set(fields) == {"people_count", "quote", "person.skin_color", "person.name"}
 
     assert fields["people_count"].type == "image_radio"
+    assert fields["people_count"].label_raw == "Choose Number Of People"
     assert fields["people_count"].required is True
     assert [o.value_raw for o in fields["people_count"].options] == ["2", "3", "4", "5", "6"]
 
