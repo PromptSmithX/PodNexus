@@ -8,6 +8,7 @@ from fastapi import HTTPException
 from sqlalchemy import Select, case, func, or_, select
 from sqlalchemy.orm import Session, aliased
 
+from app.api.decimal_responses import decimal_response
 from app.api.pagination import cursor_scope, paginate
 from app.models import (
     Collection,
@@ -144,6 +145,7 @@ def product_card(row: Any) -> ProductListItem:
     )
 
 
+@decimal_response
 def list_products(
     session: Session, filters: dict[str, Any], sort: str, limit: int, cursor: str | None
 ) -> Page[ProductListItem]:
@@ -275,6 +277,7 @@ def list_collections(
     )
 
 
+@decimal_response
 def detail(session: Session, identity: UUID) -> ProductDetail:
     statement, _ = product_statement()
     row = session.execute(statement.where(MarketProduct.id == identity)).first()
@@ -322,6 +325,7 @@ def detail(session: Session, identity: UUID) -> ProductDetail:
     )
 
 
+@decimal_response
 def list_snapshots(
     session: Session, identity: UUID, filters: dict[str, Any], limit: int, cursor: str | None
 ) -> Page[SnapshotItem]:
@@ -456,6 +460,7 @@ def list_evidence(
     )
 
 
+@decimal_response
 def research_export(session: Session, identity: UUID) -> ResearchExport:
     product = detail(session, identity)
     all_images = session.scalars(
