@@ -6431,6 +6431,26 @@
             },
             "type": "array",
             "title": "Diagnostics"
+          },
+          "physical_spec": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhysicalSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "market_context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MarketContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
