@@ -1,4 +1,4 @@
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlsplit, urlunsplit
 
 from app.crawlers.parsing.context import observed_market_context
 from app.crawlers.parsing.document import Document
@@ -20,8 +20,10 @@ def discover(document: Document, collection_url: str) -> DiscoveryPage:
                 "products", "missing_product_url", f"Card at position {position} has no product URL"
             )
             continue
-        url = normalize_url(raw_url, current_url)
-        if not product_handle(url) or urlsplit(url).netloc != urlsplit(current_url).netloc:
+        normalized = normalize_url(raw_url, current_url)
+        parts = urlsplit(normalized)
+        url = urlunsplit((parts.scheme, parts.netloc, parts.path.rstrip("/") or "/", "", ""))
+        if not product_handle(url) or parts.netloc != urlsplit(current_url).netloc:
             continue
         if url in seen:
             continue

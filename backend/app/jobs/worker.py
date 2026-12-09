@@ -14,7 +14,7 @@ import structlog
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.logging import configure_logging
+from app.core.logging import configure_logging, redact
 from app.core.settings import Settings, get_settings
 from app.crawlers.base.access import AccessGate, ResourceKind, SourcePolicy
 from app.crawlers.base.context import ExtractionContext
@@ -217,7 +217,7 @@ class Worker:
                 source_id=source.id,
                 crawl_run_id=run.id,
                 data_origin=run.data_origin,
-                parser_version="1.0",
+                parser_version="1.1",
                 selector_version=str(source.config.get("selector_version") or "unverified"),
             )
             result = await extract(factory_for(source.domain)(guarded, context), job)
@@ -316,6 +316,10 @@ class Worker:
                 level=job_level(job),
                 timing_ms=round((time.monotonic() - start) * 1000),
                 error_code=getattr(error, "code", "parse_error") if error else None,
+                error_type=type(error).__name__ if error else None,
+                error_message=(
+                    " ".join(str(redact(str(error))).split())[:240] if error else None
+                ),
             )
 
     async def drain(self, *, run_id: UUID | None = None) -> int:

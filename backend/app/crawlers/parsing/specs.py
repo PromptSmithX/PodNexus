@@ -66,7 +66,14 @@ def parse_specs(
         ),
         (
             "material",
-            {"ceramic": "ceramic", "acrylic": "acrylic", "wood": "wood", "fabric": "fabric"},
+            {
+                "ceramic": "ceramic",
+                "acrylic": "acrylic",
+                "wood": "wood",
+                "fabric": "fabric",
+                "fleece": "fabric",
+                "sherpa": "fabric",
+            },
         ),
         (
             "shape",
@@ -81,11 +88,17 @@ def parse_specs(
     ]
     for field, vocabulary in vocabularies:
         label = "Product type" if field == "product_type" else field
-        match = re.search(rf"\b{label}\s*:\s*([^;\n.]+)", source, re.I)
+        match = re.search(rf"\b{label}\s*:\s*\n?\s*([^;\n.]+)", source, re.I)
         if not match:
             continue
         raw = match.group(1).strip()
-        normalized = vocabulary.get(raw.lower(), "unknown")
+        lower = raw.lower()
+        normalized = vocabulary.get(lower)
+        if normalized is None:
+            normalized = next(
+                (val for key, val in vocabulary.items() if re.search(rf"\b{re.escape(key)}\b", lower)),
+                "unknown",
+            )
         if field == "product_type":
             spec.product_type = ProductType(normalized)
         elif field == "material":
@@ -102,8 +115,19 @@ def parse_specs(
             record("shape_mode", raw, inferred=True)
         record(field, raw)
 
+    if spec.material is None:
+        mat_match = re.search(
+            r"\b(?:made\s+(?:of|from)|material\s+options?[^.\n]*?)\b(ceramic|acrylic|wood|fabric|fleece|sherpa)\b",
+            source,
+            re.I,
+        ) or re.search(r"\b(fleece|sherpa)\b", source, re.I)
+        if mat_match:
+            token = mat_match.group(1).lower()
+            spec.material = Material("fabric" if token in {"fleece", "sherpa"} else token)
+            record("material", mat_match.group(0).strip())
+
     for field in ("width", "height", "diameter", "thickness"):
-        match = re.search(rf"\b{field}\s*:\s*([^;\n]+)", source, re.I)
+        match = re.search(rf"\b{field}\s*:\s*\n?\s*([^;\n]+)", source, re.I)
         if not match:
             continue
         measurements = list(MEASUREMENT.finditer(match.group(1)))
