@@ -10,15 +10,23 @@ test.describe("Phase 2 vertical slice", () => {
     page,
   }) => {
     await page.goto("/development-runs");
-    await expect(page.getByRole("heading", { name: "Tiến độ phát triển" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Tiến độ phát triển" }),
+    ).toBeVisible();
 
     await page.goto("/opportunities");
-    await expect(page.getByRole("heading", { name: "Cơ hội sản phẩm" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Cơ hội sản phẩm" }),
+    ).toBeVisible();
 
     await page.goto("/suppliers");
-    await expect(page.getByRole("heading", { name: "Catalog phôi & nhà cung cấp" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Catalog phôi & nhà cung cấp" }),
+    ).toBeVisible();
 
     await page.goto("/ideas");
-    await expect(page.getByRole("heading", { name: "Ý tưởng AI" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Ý tưởng AI" }),
+    ).toBeVisible();
   });
 });

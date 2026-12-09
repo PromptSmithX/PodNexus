@@ -133,3 +133,19 @@ Completed the Phase 2 frontend workspace on top of the frozen OpenAPI client (`f
 ### Architecture decisions & remaining blockers
 - Reused `ImagePlaceholder` for market product thumbnails and `outputBlob` (`StoredVisual`) for authenticated Muse-generated assets so no external URLs or opaque storage keys are ever used as `<img>` sources.
 - Phase 2 Playwright E2E spec (`frontend/e2e/phase2.spec.ts`) is gated behind `E2E_PHASE2=1` until P2G integrates the backend routes.
+
+
+## P2F review round 1: Prettier formatting and component decomposition (2026-12-10)
+
+Addressed all review items in a new commit without changing behaviour:
+1. Ran `npx prettier --write` on every created/modified file under `frontend/` (`app/**`, `components/**`, `lib/api/phase2.ts`, `e2e/phase2.spec.ts`, `tests/**`).
+2. Split oversized components so each component stays concise and focused:
+   - `frontend/components/ideas.tsx` -> `idea-filters.tsx`, `idea-card.tsx` (`IdeaCard`, `handleIdeaGridKeyDown`), `ideas.tsx`.
+   - `frontend/components/development-runs.tsx` -> `development-run-form.tsx` (`CreateDevelopmentRun`), `development-run-parts.tsx` (`DevelopmentCounters`, `StageRetry`, `RunEventItem`), `development-runs.tsx`.
+   - `frontend/components/idea-detail.tsx` -> `idea-brief.tsx` (`DesignerBrief`, `IdeaComparisonHeader`, `IdeaAuditPanels`), `idea-tabs.tsx` (`IdeaTabs`, `IdeaArtworkTab`, `IdeaQaTab`), `idea-detail.tsx`.
+   - `frontend/components/opportunities.tsx` -> `opportunity-views.tsx` (`MerchantClaimsList`, `OpportunityFilters`, `OpportunityCard`, `OpportunitiesTable`), `opportunities.tsx`.
+   - `frontend/components/opportunity-detail.tsx` -> `opportunity-matches.tsx` (`MatchReviewActions`, `OpportunityMatchesSection`), `opportunity-sections.tsx` (`OpportunityScoreSection`, `OpportunityAnalysisSection`), `opportunity-detail.tsx` (`OpportunitySummary`, `OpportunityDetail`).
+   - `frontend/components/suppliers.tsx` -> `supplier-detail.tsx` (`BlankFilters`, `BlanksTable`, `SupplierDetail`), `blank-detail.tsx` (`BlankDetailView`), `suppliers.tsx`.
+3. Removed stray `0.26.0` file from the worktree root.
+4. Kept the honest `Chi phí theo bước: chưa rõ` placeholder in `RunEventItem` (`development-run-parts.tsx`) without faking stage totals or spend.
+5. Re-ran in `frontend/`: `npm run lint` (0 errors, 0 warnings), `npm run typecheck` (exit 0), `npm test` (10 files, 67 passed), `npm run build` (18 routes built).

@@ -4,7 +4,11 @@ import { Ideas } from "@/components/ideas";
 import { DesignerBrief, IdeaDetail } from "@/components/idea-detail";
 import { Opportunities } from "@/components/opportunities";
 import { OpportunityDetail } from "@/components/opportunity-detail";
-import { BlankDetailView, SupplierDetail, Suppliers } from "@/components/suppliers";
+import {
+  BlankDetailView,
+  SupplierDetail,
+  Suppliers,
+} from "@/components/suppliers";
 import { CreateDevelopmentRun } from "@/components/development-runs";
 import type { Schema } from "@/lib/api/queries";
 import { mockApi, mount, respond } from "./helpers";
@@ -57,8 +61,18 @@ const sampleSpec: Schema<"ProductIdeaSpecV1"> = {
     overflow_policy: "fit_then_reject",
     defaults: { people_count: 2 },
   },
-  asset_plan: [{ key: "cup", kind: "illustration", variants: ["latte"], anchor: "center", layer_order: 1 }],
-  visual_requests: [{ role: "concept_artwork", reference_policy: "blank_geometry_only" }],
+  asset_plan: [
+    {
+      key: "cup",
+      kind: "illustration",
+      variants: ["latte"],
+      anchor: "center",
+      layer_order: 1,
+    },
+  ],
+  visual_requests: [
+    { role: "concept_artwork", reference_policy: "blank_geometry_only" },
+  ],
   production: {
     status: "concept_only",
     complexity: "medium",
@@ -131,8 +145,19 @@ describe("Phase 2 pages and flows (SYNTHETIC fixtures)", () => {
       updated_at: time,
       title_en: "SYNTHETIC Coffee Ornament",
       target: sampleSpec.target,
-      blank_summary: { blank_revision_id: "brev-1", supplier_code: "DEMO-SUP", sku: "DEMO-CIRCLE", product_type: "ornament", material: "ceramic", shape: "round" },
-      personalization_summary: { field_count: 1, repeatable: true, max_repeat: 6 },
+      blank_summary: {
+        blank_revision_id: "brev-1",
+        supplier_code: "DEMO-SUP",
+        sku: "DEMO-CIRCLE",
+        product_type: "ornament",
+        material: "ceramic",
+        shape: "round",
+      },
+      personalization_summary: {
+        field_count: 1,
+        repeatable: true,
+        max_repeat: 6,
+      },
       complexity: "medium",
       qa_status: "passed",
       match_status: "exact_verified",
@@ -147,10 +172,14 @@ describe("Phase 2 pages and flows (SYNTHETIC fixtures)", () => {
     });
 
     mount(<Ideas />);
-    expect(await screen.findByText("SYNTHETIC Coffee Ornament")).toBeInTheDocument();
+    expect(
+      await screen.findByText("SYNTHETIC Coffee Ornament"),
+    ).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("FIXTURE · SYNTHETIC");
 
-    fireEvent.change(screen.getByLabelText("Ghép phôi"), { target: { value: "exact_verified" } });
+    fireEvent.change(screen.getByLabelText("Ghép phôi"), {
+      target: { value: "exact_verified" },
+    });
     expect(push).toHaveBeenCalled();
   });
 
@@ -159,17 +188,37 @@ describe("Phase 2 pages and flows (SYNTHETIC fixtures)", () => {
       "GET /api/v1/ideas/idea-1": () => respond(sampleIdeaDetail),
     });
     mount(<IdeaDetail id="idea-1" />);
-    expect(await screen.findByRole("heading", { name: sampleSpec.title_en, level: 1 })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", {
+        name: sampleSpec.title_en,
+        level: 1,
+      }),
+    ).toBeInTheDocument();
 
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Cá nhân hóa" }), { button: 0, ctrlKey: false });
-    expect(screen.getByText("Bản thiết kế tĩnh, không phải preview")).toBeInTheDocument();
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Cá nhân hóa" }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    expect(
+      screen.getByText("Bản thiết kế tĩnh, không phải preview"),
+    ).toBeInTheDocument();
 
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Artwork" }), { button: 0, ctrlKey: false });
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Artwork" }), {
+      button: 0,
+      ctrlKey: false,
+    });
     expect(screen.getByTestId("layout-zone")).toHaveAttribute("x", "0.1");
 
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Brief" }), { button: 0, ctrlKey: false });
-    expect(screen.getByText(/chỉ khả dụng sau khi phiên bản được phê duyệt/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Tải brief .md" })).not.toBeInTheDocument();
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Brief" }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    expect(
+      screen.getByText(/chỉ khả dụng sau khi phiên bản được phê duyệt/),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Tải brief .md" }),
+    ).not.toBeInTheDocument();
   });
 
   it("allows brief download when idea revision is approved", async () => {
@@ -188,7 +237,9 @@ describe("Phase 2 pages and flows (SYNTHETIC fixtures)", () => {
       "GET /api/v1/ideas/idea-1/brief": () => respond(brief),
     });
     mount(<DesignerBrief id="idea-1" approved />);
-    expect(await screen.findByRole("button", { name: "Tải brief .md" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: "Tải brief .md" }),
+    ).toBeInTheDocument();
   });
 
   it("renders opportunities feed with grid/table toggle and insufficient evidence badge", async () => {
@@ -227,13 +278,19 @@ describe("Phase 2 pages and flows (SYNTHETIC fixtures)", () => {
         },
       ],
       analysis_status: "succeeded",
-      match_summary: { best_status: "exact_verified", eligible_count: 1, sourcing_required: false },
+      match_summary: {
+        best_status: "exact_verified",
+        eligible_count: 1,
+        sourcing_required: false,
+      },
     };
     mockApi({
       "GET /api/v1/opportunities": () => respond(page([opp])),
     });
     mount(<Opportunities />);
-    expect(await screen.findByText("SYNTHETIC Friendship Ornament")).toBeInTheDocument();
+    expect(
+      await screen.findByText("SYNTHETIC Friendship Ornament"),
+    ).toBeInTheDocument();
     expect(screen.getByText(/Merchant claim/)).toBeInTheDocument();
     expect(screen.getByText("Không đủ bằng chứng")).toBeInTheDocument();
 
@@ -277,7 +334,11 @@ describe("Phase 2 pages and flows (SYNTHETIC fixtures)", () => {
       rating_scope: "product",
       merchant_claims: [],
       analysis_status: "succeeded",
-      match_summary: { best_status: "compatible_with_changes", eligible_count: 1, sourcing_required: false },
+      match_summary: {
+        best_status: "compatible_with_changes",
+        eligible_count: 1,
+        sourcing_required: false,
+      },
       manifest: {
         schema_version: "1.0",
         product_id: "prod-1",
@@ -327,7 +388,10 @@ describe("Phase 2 pages and flows (SYNTHETIC fixtures)", () => {
       "GET /api/v1/opportunities/man-1": () => respond(detail),
       "GET /api/v1/products/prod-1/evidence": () => respond(page([])),
       "POST /api/v1/matches/match-1/review": async (req) => {
-        expect(await req.json()).toEqual({ review_status: "accepted", reason: "SYNTHETIC fits well" });
+        expect(await req.json()).toEqual({
+          review_status: "accepted",
+          reason: "SYNTHETIC fits well",
+        });
         return respond({ ...detail.matches[0], review_status: "accepted" });
       },
     });
@@ -335,13 +399,21 @@ describe("Phase 2 pages and flows (SYNTHETIC fixtures)", () => {
     expect(await screen.findByText("SYNTHETIC Detail Opp")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Xem bằng chứng (1)" }));
-    expect(await screen.findByLabelText("Ngăn bằng chứng theo trường")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Đóng ngăn bằng chứng" }));
+    expect(
+      await screen.findByLabelText("Ngăn bằng chứng theo trường"),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Đóng ngăn bằng chứng" }),
+    );
 
     fireEvent.click(screen.getByRole("button", { name: "Chấp nhận phôi" }));
-    fireEvent.change(screen.getByLabelText("Lý do đánh giá"), { target: { value: "SYNTHETIC fits well" } });
+    fireEvent.change(screen.getByLabelText("Lý do đánh giá"), {
+      target: { value: "SYNTHETIC fits well" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Xác nhận" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
   });
 
   it("renders suppliers list, blanks with missing geometry warning, and blank detail revisions", async () => {
@@ -389,26 +461,52 @@ describe("Phase 2 pages and flows (SYNTHETIC fixtures)", () => {
     expect(screen.getByText(/Thiếu thông số geometry/)).toBeInTheDocument();
 
     mount(<BlankDetailView id="blank-1" />);
-    expect(await screen.findByText("Lịch sử phiên bản (0)")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Lịch sử phiên bản (0)"),
+    ).toBeInTheDocument();
   });
 
   it("displays server validation error when creating development run fails", async () => {
     mockApi({
       "GET /api/v1/suppliers": () => respond(page([])),
       "POST /api/v1/development-runs": () =>
-        respond({ code: "invalid_request", message: "Ngân sách không hợp lệ", request_id: "r1", details: null }, 422),
+        respond(
+          {
+            code: "invalid_request",
+            message: "Ngân sách không hợp lệ",
+            request_id: "r1",
+            details: null,
+          },
+          422,
+        ),
     });
     mount(<CreateDevelopmentRun onCreated={vi.fn()} />);
-    fireEvent.click(screen.getByRole("button", { name: "Tạo lượt phát triển" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Tạo lượt phát triển" }),
+    );
     await screen.findByLabelText("Thị trường");
 
-    fireEvent.change(screen.getByLabelText("Thị trường"), { target: { value: "US" } });
-    fireEvent.change(screen.getByLabelText("Ý tưởng mục tiêu"), { target: { value: "5" } });
-    fireEvent.change(screen.getByLabelText("Ứng viên tối đa"), { target: { value: "10" } });
-    fireEvent.change(screen.getByLabelText("Ảnh tối đa"), { target: { value: "2" } });
-    fireEvent.change(screen.getByLabelText("Ngân sách tối đa (USD)"), { target: { value: "1.0" } });
-    fireEvent.submit(screen.getByRole("button", { name: "Tạo lượt" }).closest("form")!);
+    fireEvent.change(screen.getByLabelText("Thị trường"), {
+      target: { value: "US" },
+    });
+    fireEvent.change(screen.getByLabelText("Ý tưởng mục tiêu"), {
+      target: { value: "5" },
+    });
+    fireEvent.change(screen.getByLabelText("Ứng viên tối đa"), {
+      target: { value: "10" },
+    });
+    fireEvent.change(screen.getByLabelText("Ảnh tối đa"), {
+      target: { value: "2" },
+    });
+    fireEvent.change(screen.getByLabelText("Ngân sách tối đa (USD)"), {
+      target: { value: "1.0" },
+    });
+    fireEvent.submit(
+      screen.getByRole("button", { name: "Tạo lượt" }).closest("form")!,
+    );
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Ngân sách không hợp lệ");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Ngân sách không hợp lệ",
+    );
   });
 });
