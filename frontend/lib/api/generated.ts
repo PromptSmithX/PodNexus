@@ -939,6 +939,8 @@ export interface components {
       policy_version: string;
       /** Diagnostics */
       diagnostics: components["schemas"]["FieldDiagnostic"][];
+      physical_spec?: components["schemas"]["PhysicalSpec"] | null;
+      market_context?: components["schemas"]["MarketContext"] | null;
     };
     /** AnalysisItem */
     AnalysisItem: {
