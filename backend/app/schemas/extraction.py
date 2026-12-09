@@ -200,6 +200,13 @@ class EvidenceItem(Contract):
     data_origin: DataOrigin
 
 
+class PersonalizationResult(PersonalizationSchema):
+    """Adapter-level transport carrying evidence items and capture timestamp outside the API schema."""
+
+    evidence: list[EvidenceItem] = Field(default_factory=list, exclude=True)
+    captured_at: datetime | None = Field(None, exclude=True)
+
+
 class ExtractedVariant(Contract):
     external_variant_id: str | None = None
     variant_key: str

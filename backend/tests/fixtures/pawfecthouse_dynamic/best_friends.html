@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Best Friends Round Ceramic Ornament</title>
+</head>
+<body>
+  <main data-product-root>
+    <h1>Best Friends Round Ceramic Ornament</h1>
+    <div id="personalization-mount" data-personalization>
+      <div data-personalization-loading>Loading customization options</div>
+    </div>
+  </main>
+  <script>
+    (function () {
+      const mount = document.getElementById("personalization-mount");
+      const quotes = [
+        { value: "besties_forever", label: "Besties Forever" },
+        { value: "partners_in_crime", label: "Partners In Crime" },
+        { value: "soul_sisters", label: "Soul Sisters" }
+      ];
+      const skins = [
+        { value: "fair", label: "Fair" },
+        { value: "medium", label: "Medium" },
+        { value: "tan", label: "Tan" },
+        { value: "deep", label: "Deep" }
+      ];
+
+      function renderPeople(container, count) {
+        container.innerHTML = "";
+        for (let i = 1; i <= count; i++) {
+          const group = document.createElement("fieldset");
+          group.setAttribute("data-field-group", "person");
+          group.setAttribute("data-person-index", String(i));
+
+          const skinWrap = document.createElement("div");
+          skinWrap.setAttribute("role", "radiogroup");
+          skinWrap.setAttribute("aria-label", `Choose Woman's Skin Color #${i}`);
+          skinWrap.setAttribute("data-field-key", "person.skin_color");
+          skinWrap.setAttribute("data-control-type", "color_swatch");
+          const skinLabel = document.createElement("span");
+          skinLabel.textContent = `Choose Woman's Skin Color #${i}`;
+          skinWrap.appendChild(skinLabel);
+
+          skins.forEach((s) => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.setAttribute("role", "radio");
+            btn.setAttribute("aria-checked", "false");
+            btn.setAttribute("data-value", s.value);
+            btn.textContent = s.label;
+            btn.addEventListener("click", () => {
+              skinWrap.querySelectorAll('[role="radio"]').forEach((el) => el.setAttribute("aria-checked", "false"));
+              btn.setAttribute("aria-checked", "true");
+            });
+            skinWrap.appendChild(btn);
+          });
+          group.appendChild(skinWrap);
+
+          const nameLabel = document.createElement("label");
+          nameLabel.textContent = `Enter Name #${i}`;
+          const nameInput = document.createElement("input");
+          nameInput.type = "text";
+          nameInput.name = `person_name_${i}`;
+          nameInput.maxLength = 12;
+          nameInput.required = true;
+          nameInput.setAttribute("data-field-key", "person.name");
+          nameLabel.appendChild(nameInput);
+          group.appendChild(nameLabel);
+
+          container.appendChild(group);
+        }
+      }
+
+      setTimeout(() => {
+        mount.innerHTML = `
+          <form data-personalization-form data-live-preview="true" action="/cart/add" method="post">
+            <fieldset data-field-group="people_count" data-branch-control="people_count">
+              <legend>Choose Number Of People</legend>
+              <div data-control-type="image_radio" data-field-key="people_count">
+                ${[2, 3, 4, 5, 6].map((n) => `
+                  <label class="image-radio">
+                    <input type="radio" name="people_count" value="${n}" required>
+                    <span>${n}</span>
+                  </label>
+                `).join("")}
+              </div>
+            </fieldset>
+            <div data-field-group="quote">
+              <label for="quote-select">Choose Quote</label>
+              <select id="quote-select" name="quote" required data-field-key="quote">
+                <option value="">-- Select Quote --</option>
+                ${quotes.map((q) => `<option value="${q.value}">${q.label}</option>`).join("")}
+              </select>
+            </div>
+            <div id="people-fields"></div>
+            <button type="submit" data-add-to-cart>Add to Cart</button>
+          </form>
+        `;
+        const peopleContainer = document.getElementById("people-fields");
+        renderPeople(peopleContainer, 2);
+        mount.querySelectorAll('input[name="people_count"]').forEach((radio) => {
+          radio.addEventListener("change", (e) => {
+            renderPeople(peopleContainer, Number(e.target.value));
+          });
+        });
+      }, 60);
+    })();
+  </script>
+</body>
+</html>

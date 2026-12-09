@@ -86,14 +86,23 @@ async def test_full_products_snapshot(adapter, handle, expected):
 
 
 async def test_presence_only_and_absence_unknown(adapter):
+    from app.schemas.extraction import PersonalizationResult
+
     for handle, expected in [("best-friends-ceramic-ornament", True), ("minimal-ornament", None)]:
         schema = await adapter.extract_personalization(
             f"https://pawfecthouse.com/products/{handle}", DeepCrawlBudget(max_interactions=0)
         )
+        assert isinstance(schema, PersonalizationResult)
         assert schema.has_personalization is expected
         assert schema.coverage == "not_attempted" and schema.fields == []
-        # The standalone schema has no enclosing evidence container; no dangling IDs.
-        assert schema.evidence_ids == []
+        if expected:
+            assert len(schema.evidence_ids) == 1
+            assert len(schema.evidence) == 1
+            assert schema.evidence[0].id == schema.evidence_ids[0]
+            assert schema.evidence[0].field_path == "personalization.has_personalization"
+        else:
+            assert schema.evidence_ids == []
+            assert schema.evidence == []
 
 
 def test_fixture_origin_cannot_be_mislabeled(context, fetcher):

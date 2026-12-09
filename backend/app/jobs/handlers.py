@@ -22,7 +22,12 @@ from app.schemas.api import (
     ExtractProductPayload,
 )
 from app.schemas.enums import ExtractionStatus, JobState, JobType, RunState
-from app.schemas.extraction import DiscoveryPage, ExtractedProduct, PersonalizationSchema
+from app.schemas.extraction import (
+    DiscoveryPage,
+    ExtractedProduct,
+    PersonalizationResult,
+    PersonalizationSchema,
+)
 
 Result = DiscoveryPage | ExtractedProduct | PersonalizationSchema
 
@@ -227,7 +232,20 @@ def persist(
         product_personal = session.get(MarketProduct, payload_personal.product_id)
         if product_personal is None or product_personal.source_id != run.source_id:
             raise ValueError("personalization product does not belong to run source")
-        if captured_at is None:
+        if isinstance(result, PersonalizationResult):
+            if result.captured_at is not None:
+                captured_at = result.captured_at
+            if captured_at is None:
+                raise ValueError("personalization extraction must fetch its observation")
+            if result.evidence:
+                repository.evidence(
+                    run,
+                    result.evidence,
+                    product_id=product_personal.id,
+                    raw_document_id=raw_ids.get(job.target_url),
+                    excerpt_limit=settings.evidence_max_excerpt_chars,
+                )
+        elif captured_at is None:
             raise ValueError("personalization extraction must fetch its observation")
         repository.personalization(product_personal, result, captured_at=captured_at)
         if result.coverage.value in {"partial", "not_attempted"}:
