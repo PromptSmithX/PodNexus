@@ -8,10 +8,12 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import sessionmaker
+from structlog.testing import capture_logs
 
 from app.core.settings import Settings
 from app.crawlers.base.errors import AccessDenied, FetchError
 from app.crawlers.base.fixture import FixtureFetcher
+from app.crawlers.pipeline.normalize import canonical_url
 from app.crawlers.pipeline.registry import register
 from app.jobs import service
 from app.jobs.errors import RunConflict, RunInvalid, RunNotFound, RunNotPermitted
@@ -32,6 +34,7 @@ from app.models import (
 )
 from app.schemas.api import CrawlLimits, CrawlRunCreate, DiscoverCollectionPayload
 from app.schemas.enums import AccessStatus, DataOrigin, JobState, JobType, RunState
+from app.schemas.extraction import FieldDiagnostic
 from tests.fakes.adapter import FakeAdapter
 
 ROOT = Path(__file__).resolve().parents[2] / "fakes"
@@ -67,6 +70,181 @@ def request(source, **values):
     return CrawlRunCreate(source_id=source.id, fixture_set="tiny", **values)
 
 
+@pytest.fixture
+def pagination_fixture(setup, monkeypatch, tmp_path):
+    source, _, worker = setup
+
+    def configure(pages):
+        fixture_root = tmp_path / "pagination"
+        fixture_set = fixture_root / "tiny"
+        fixture_set.mkdir(parents=True)
+        urls = {}
+        for index, (url, payload) in enumerate(pages.items()):
+            filename = f"page{index}.json"
+            (fixture_set / filename).write_text(json.dumps(payload), encoding="utf-8")
+            urls[url] = {"file": filename, "content_type": "application/json"}
+        (fixture_set / "manifest.json").write_text(
+            json.dumps({"data_origin": "fixture", "urls": urls}), encoding="utf-8"
+        )
+        monkeypatch.setattr(service, "FIXTURES_ROOT", fixture_root)
+        fetcher = FixtureFetcher("tiny", fixtures_root=fixture_root, clock=lambda: NOW)
+        calls = []
+
+        class RecordingFetcher:
+            async def fetch(self, url, **kwargs):
+                calls.append(url)
+                return await fetcher.fetch(url, **kwargs)
+
+        worker.fetcher_factory = lambda run, provider: RecordingFetcher()
+        return calls
+
+    return source, worker, configure
+
+
+@pytest.mark.parametrize("select_collections", [False, True])
+def test_page_budget_is_per_collection_and_all_seeds_run(
+    pagination_fixture, db_session, select_collections
+):
+    source, worker, configure = pagination_fixture
+    seeds = [f"https://fake.example/collection/{index}" for index in range(5)]
+    pages = {}
+    for seed in seeds:
+        pages[seed] = {"products": [], "next": seed + "?page=2"}
+        # Page 3 is deliberately unmapped: a budget violation fails the run.
+        pages[seed + "?page=2"] = {"products": [], "next": seed + "?page=3"}
+    calls = configure(pages)
+    source.config = {**source.config, "seed_collection_urls": seeds}
+    collection_ids = []
+    if select_collections:
+        collections = [
+            Collection(source_id=source.id, canonical_url=seed, data_origin=DataOrigin.FIXTURE)
+            for seed in seeds
+        ]
+        db_session.add_all(collections)
+        db_session.flush()
+        collection_ids = [collection.id for collection in collections]
+    run = create_run(
+        db_session,
+        request(source, levels=["discovery"], collection_ids=collection_ids),
+        actor="test",
+    )
+    assert db_session.scalar(select(func.count()).select_from(CrawlJob)) == 5
+    with capture_logs() as logs:
+        assert asyncio.run(worker.drain(run_id=run.id)) == 10
+    db_session.expire_all()
+    assert set(calls) == set(pages) and len(calls) == 10
+    jobs = list(db_session.scalars(select(CrawlJob)))
+    for seed in seeds:
+        assert sorted(job.payload["page"] for job in jobs if job.target_url == seed) == [1, 2]
+    assert all(job.state == JobState.SUCCEEDED and job.last_error is None for job in jobs)
+    saved = db_session.get(CrawlRun, run.id)
+    assert saved.status == RunState.SUCCEEDED and saved.counters["partial"] == 0
+    stops = [entry for entry in logs if entry["event"] == "discovery_stopped"]
+    assert len(stops) == 5
+    assert all(
+        entry["stop_reason"] == "budget_exhausted" and entry["budget"] == "max_pages"
+        for entry in stops
+    )
+
+
+@pytest.mark.parametrize("stop", ["first_page", "current_page", "no_next_page"])
+def test_normal_pagination_stops_succeed_without_refetching(pagination_fixture, db_session, stop):
+    source, worker, configure = pagination_fixture
+    seed = "https://fake.example/collection?locale=en&variant=small"
+    second = "https://fake.example/collection?locale=en&page=2&variant=small"
+    next_page = {
+        "first_page": "HTTPS://FAKE.EXAMPLE/collection?variant=small&utm_source=loop&locale=en#top",
+        "current_page": "https://FAKE.EXAMPLE/collection?variant=small&page=2&locale=en&utm_source=loop#top",
+        "no_next_page": None,
+    }[stop]
+    calls = configure(
+        {
+            seed: {"products": [], "next": second},
+            second: {"products": [], "next": next_page},
+        }
+    )
+    source.config = {**source.config, "seed_collection_urls": [seed]}
+    run = create_run(
+        db_session,
+        request(source, levels=["discovery"], limits=CrawlLimits(max_pages=5)),
+        actor="test",
+    )
+    seed_job = db_session.scalars(select(CrawlJob)).one()
+    assert seed_job.payload["visited_cursors"] == [canonical_url(seed)]
+    with capture_logs() as logs:
+        assert asyncio.run(worker.drain(run_id=run.id)) == 2
+    db_session.expire_all()
+    assert calls == [seed, second]
+    assert db_session.get(CrawlRun, run.id).status == RunState.SUCCEEDED
+    assert all(
+        job.state == JobState.SUCCEEDED and job.last_error is None
+        for job in db_session.scalars(select(CrawlJob))
+    )
+    stops = [entry for entry in logs if entry["event"] == "discovery_stopped"]
+    assert len(stops) == 1
+    assert stops[0]["stop_reason"] == ("no_next_page" if stop == "no_next_page" else "cursor_loop")
+
+
+def test_product_budget_remains_run_wide_and_stops_normally(pagination_fixture, db_session):
+    source, worker, configure = pagination_fixture
+    seeds = [f"https://fake.example/collection/{index}" for index in range(3)]
+    calls = configure(
+        {
+            seed: {
+                "products": [{"url": f"https://fake.example/product/{index}", "id": str(index)}],
+                "next": seed + "?page=2",
+            }
+            for index, seed in enumerate(seeds)
+        }
+    )
+    source.config = {**source.config, "seed_collection_urls": seeds}
+    run = create_run(
+        db_session,
+        request(source, levels=["discovery"], limits=CrawlLimits(max_pages=5, max_products=1)),
+        actor="test",
+    )
+    with capture_logs() as logs:
+        assert asyncio.run(worker.drain(run_id=run.id)) == 3
+    db_session.expire_all()
+    assert set(calls) == set(seeds) and len(calls) == 3
+    assert db_session.scalar(select(func.count()).select_from(MarketProduct)) == 1
+    saved = db_session.get(CrawlRun, run.id)
+    assert saved.status == RunState.SUCCEEDED and saved.counters["discovered"] == 1
+    assert saved.counters["partial"] == 0
+    stops = [entry for entry in logs if entry["event"] == "discovery_stopped"]
+    assert len(stops) == 3
+    assert all(
+        entry["stop_reason"] == "budget_exhausted" and entry["budget"] == "max_products"
+        for entry in stops
+    )
+
+
+def test_genuine_discovery_diagnostics_still_make_run_partial(setup, db_session):
+    source, _, worker = setup
+
+    class MissingSelector(FakeAdapter):
+        async def discover(self, collection_url, cursor):
+            page = await super().discover(collection_url, cursor)
+            return page.model_copy(
+                update={
+                    "diagnostics": [
+                        FieldDiagnostic(
+                            field="title",
+                            code="missing_selector",
+                            message="Synthetic missing selector",
+                        )
+                    ]
+                }
+            )
+
+    register(source.domain, MissingSelector)
+    run = create_run(db_session, request(source, levels=["discovery"]), actor="test")
+    assert asyncio.run(worker.drain(run_id=run.id)) == 2
+    db_session.expire_all()
+    assert db_session.get(CrawlRun, run.id).status == RunState.PARTIAL
+    assert set(db_session.scalars(select(CrawlJob.state))) == {JobState.PARTIAL}
+
+
 def test_offline_end_to_end_counts_snapshots_evidence_specs(setup, db_session):
     source, sessions, worker = setup
     run = create_run(
@@ -85,8 +263,8 @@ def test_offline_end_to_end_counts_snapshots_evidence_specs(setup, db_session):
     assert saved.finished_at == NOW
     assert saved.counters["discovered"] == 2
     assert saved.counters["extracted"] == 2
-    assert saved.counters["partial"] == 2
-    assert saved.counters["succeeded"] == 4
+    assert saved.counters["partial"] == 1
+    assert saved.counters["succeeded"] == 5
     assert saved.counters["running"] == saved.counters["queued"] == 0
     assert db_session.scalar(select(func.count()).select_from(MarketProduct)) == 2
     assert db_session.scalar(select(func.count()).select_from(ProductSnapshot)) == 2

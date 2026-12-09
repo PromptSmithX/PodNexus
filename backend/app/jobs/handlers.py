@@ -3,13 +3,14 @@
 from datetime import datetime
 from uuid import UUID
 
+import structlog
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.settings import Settings
 from app.crawlers.base.adapter import SourceAdapter
 from app.crawlers.base.fetcher import FetchResult
-from app.crawlers.pipeline.normalize import canonical_url
+from app.crawlers.pipeline.normalize import canonical_url, cursor_key
 from app.jobs.queue import enqueue
 from app.jobs.runs import add_events
 from app.models import CollectionObservation, CrawlJob, CrawlRun, MarketProduct
@@ -123,27 +124,37 @@ def persist(
             session.scalar(
                 select(func.count())
                 .select_from(CrawlJob)
-                .where(CrawlJob.run_id == run.id, CrawlJob.job_type == JobType.DISCOVER_COLLECTION)
+                .where(
+                    CrawlJob.run_id == run.id,
+                    CrawlJob.job_type == JobType.DISCOVER_COLLECTION,
+                    CrawlJob.target_url == canonical_url(payload.collection_url),
+                )
             )
             or 0
         )
-        visited = [*payload.visited_cursors, *([payload.cursor] if payload.cursor else [])]
-        if result.next_cursor and (
-            result.next_cursor == payload.cursor or result.next_cursor in visited
-        ):
-            state = JobState.PARTIAL
-            job.last_error = {
-                "code": "cursor_loop",
-                "message": "Repeated discovery cursor; pagination stopped",
-                "retryable": False,
-                "details": None,
-            }
-        elif (
-            result.next_cursor
-            and pages < limits.max_pages
-            and len(seen) < limits.max_products
-            and run.status not in {RunState.CANCELED, RunState.BLOCKED}
-        ):
+        visited = list(
+            dict.fromkeys(
+                [
+                    canonical_url(payload.collection_url),
+                    *(cursor_key(cursor) for cursor in payload.visited_cursors),
+                    *([cursor_key(payload.cursor)] if payload.cursor else []),
+                ]
+            )
+        )
+        next_cursor = cursor_key(result.next_cursor) if result.next_cursor else None
+        stop_reason: str | None = None
+        budget: str | None = None
+        if next_cursor is not None and next_cursor in visited:
+            stop_reason = "cursor_loop"
+        elif len(seen) >= limits.max_products:
+            stop_reason, budget = "budget_exhausted", "max_products"
+        elif next_cursor is None:
+            stop_reason = "no_next_page"
+        elif pages >= limits.max_pages:
+            stop_reason, budget = "budget_exhausted", "max_pages"
+        elif run.status in {RunState.CANCELED, RunState.BLOCKED}:
+            stop_reason = "run_stopped"
+        else:
             enqueue(
                 session,
                 run,
@@ -152,12 +163,25 @@ def persist(
                 DiscoverCollectionPayload(
                     collection_url=payload.collection_url,
                     collection_id=collection.id,
-                    cursor=result.next_cursor,
+                    cursor=next_cursor,
                     page=payload.page + 1,
                     visited_cursors=visited,
                 ),
                 priority=10,
                 max_attempts=settings.crawl_max_attempts,
+            )
+        if stop_reason is not None:
+            job.last_error = None
+            structlog.get_logger().info(
+                "discovery_stopped",
+                run_id=str(run.id),
+                job_id=str(job.id),
+                source=str(run.source_id),
+                collection_id=str(collection.id),
+                level="discovery",
+                page=payload.page,
+                stop_reason=stop_reason,
+                budget=budget,
             )
         if result.diagnostics:
             state = JobState.PARTIAL

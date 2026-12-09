@@ -115,7 +115,7 @@ def create_run(session: Session, body: CrawlRunCreate, *, actor: str) -> CrawlRu
     )
     session.add(run)
     session.flush()
-    for target in targets[: body.limits.max_pages]:
+    for target in targets:
         collection_id = next(
             (item.id for item in collections if item.canonical_url == target), None
         )
@@ -124,7 +124,11 @@ def create_run(session: Session, body: CrawlRunCreate, *, actor: str) -> CrawlRu
             run,
             JobType.DISCOVER_COLLECTION,
             target,
-            DiscoverCollectionPayload(collection_url=target, collection_id=collection_id),
+            DiscoverCollectionPayload(
+                collection_url=target,
+                collection_id=collection_id,
+                visited_cursors=[canonical_url(target)],
+            ),
             priority=10,
             max_attempts=get_settings().crawl_max_attempts,
         )

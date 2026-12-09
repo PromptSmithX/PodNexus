@@ -95,9 +95,23 @@ share one conservative pacing envelope, including redirects. Reservations surviv
 worker restarts and can be consumed by a crash before an HTTP request is sent; they
 are never refunded automatically. Invalid accounting fails closed.
 
-Limits are global per run: unique discovered products and total discovery page jobs,
-including initial collection seeds. Repeated cursors stop pagination with a partial
-diagnostic. Counters reflect actual observation insertions and current job states:
+`max_pages` limits discovery pages per collection, including its initial page. Every
+selected seed collection receives a page-one job; seed count is independent of this
+pagination budget. `max_products` remains a run-wide cap on unique discovered products.
+Page counts are scoped to the run and normalized collection URL, so one collection
+cannot consume another's page budget.
+
+Visited cursors start with the normalized collection URL. URL cursors are normalized
+with the same canonical helper (including tracking removal and query ordering) before
+comparison and follow-up enqueue; opaque adapter tokens retain their exact value.
+Loops back to page one or any previously visited page stop before another fetch.
+Repeated cursors, no next page, and exhausted page/product budgets are normal stop
+conditions: jobs succeed with `last_error=None` and a structured `discovery_stopped`
+log containing `stop_reason` (`cursor_loop`, `no_next_page`, or `budget_exhausted`)
+and the exhausted budget, when applicable. Genuine extraction diagnostics and identity
+conflicts still make jobs partial.
+
+Counters reflect actual observation insertions and current job states:
 `discovered` counts discovery observations, `deduped` counts those resolving an
 existing identity, `extracted` counts succeeded/partial detail jobs. Job state counts
 are refreshed transactionally and do not grow on retry. Runs finish succeeded,
@@ -145,7 +159,7 @@ Final validation ran from `backend/` with
 | Exact command | Result |
 | --- | --- |
 | `uv sync --extra dev` | Installed the existing locked dependencies successfully; no dependency changes |
-| `uv run pytest -q` | 139 passed; one existing Starlette/httpx deprecation warning |
+| `uv run pytest -q` | 146 passed; one existing Starlette/httpx deprecation warning |
 | `uv run ruff check .` | All checks passed |
 | `uv run mypy app` | Success across 38 source files |
 | `uv run python -m app.cli --help` | Exit 0; seed/run-fixture/retry-job/cancel-run exposed |
@@ -161,3 +175,11 @@ Changed paths: `backend/app/crawlers/pipeline/`, `backend/app/jobs/`,
 `backend/tests/integration/pipeline/`, `backend/tests/integration/jobs/`, and this
 module document. No task scope is left unfinished; integration must register W1A's
 adapter and provide its fixture set, and authorized live acceptance remains pending.
+
+Coordinator review fixes: every configured/selected seed now runs with its own page
+budget; normalized loops back to the initial page are detected; normal pagination and
+budget stops succeed and log non-error reasons. Added seven regression cases covering
+five configured/selected collections with independent two-page budgets, normalized
+first/current-page loops, no-next-page completion, the run-wide product cap, and genuine
+diagnostics remaining partial. The focused command `uv run pytest tests/integration/jobs -q`
+passed 32 tests; full-suite and static-check results above include these fixes.

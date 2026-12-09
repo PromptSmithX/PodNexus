@@ -39,3 +39,8 @@ def content_hash(value: object) -> str:
     return hashlib.sha256(
         json.dumps(value, sort_keys=True, separators=(",", ":"), default=str).encode()
     ).hexdigest()
+
+
+def cursor_key(cursor: str) -> str:
+    """Normalize URL cursors while retaining opaque adapter tokens exactly."""
+    return canonical_url(cursor) if urlsplit(cursor).scheme in {"http", "https"} else cursor
