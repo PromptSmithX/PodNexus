@@ -104,7 +104,9 @@ async def test_teeinblue_ceramic_campaign() -> None:
     )
     assert all(ev.url == campaign_url for ev in result.evidence)
     assert all(ev.method == EvidenceMethod.JSON_LD for ev in result.evidence)
-    assert all("teeinblue_campaign_json" in (ev.selector_or_json_path or "") for ev in result.evidence)
+    assert all(
+        "teeinblue_campaign_json" in (ev.selector_or_json_path or "") for ev in result.evidence
+    )
 
 
 async def test_teeinblue_long_distance_acrylic_campaign() -> None:
@@ -252,3 +254,47 @@ def test_teeinblue_partial_dependency_maps_to_option_value_raw() -> None:
     note = by_key["extra_note"]
     assert note.visible_when == {"choose_style": ["Style B"]}
     assert note.constraints.get("show_by_default") is False
+
+
+def _parse_fixture(name: str) -> PersonalizationResult:
+    from pathlib import Path
+
+    from app.crawlers.sources.pawfecthouse.teeinblue import parse_teeinblue_campaign
+
+    path = Path(__file__).resolve().parents[2] / "fixtures/pawfecthouse_live/teeinblue" / name
+    context = ExtractionContext(
+        source_id=UUID(int=1),
+        crawl_run_id=UUID(int=2),
+        data_origin=DataOrigin.FIXTURE,
+        parser_version="0.2.0",
+        selector_version="0.1.0",
+    )
+    return parse_teeinblue_campaign(
+        path.read_bytes(), "https://api.teeinblue.com/x.json", context, CAPTURED
+    )
+
+
+def test_teeinblue_single_clipart_layer_is_a_choice_field() -> None:
+    result = _parse_fixture("clipart-skin.json")
+    assert result.coverage == Coverage.COMPLETE_FOR_OBSERVED_SCOPE
+    assert [f.key for f in result.fields] == ["choose_skin_color"]
+    field = result.fields[0]
+    assert field.type == "image_choice"
+    assert field.required is True
+    assert field.options is not None and len(field.options) == 6
+
+
+def test_teeinblue_option_layer_and_static_cliparts() -> None:
+    result = _parse_fixture("option-letter.json")
+    by_key = {f.key: f for f in result.fields}
+    # Locked/static clipart layers (backgrounds, wings art) are not fields.
+    assert set(by_key) == {"choose_your_option", "choose_initial_letter", "enter_name"}
+    option = by_key["choose_your_option"]
+    assert option.type == "select" and option.options is None
+    assert option.options_status == "not_observed"
+    # Its values live outside the campaign JSON, so coverage is honest about it.
+    assert result.coverage == Coverage.PARTIAL
+    assert any("additional option" in p for p in result.unexplored_paths)
+    letter = by_key["choose_initial_letter"]
+    assert letter.options is not None and len(letter.options) == 26
+    assert letter.visible_when == {"choose_your_option": [26351500, 26351504, 26351505]}

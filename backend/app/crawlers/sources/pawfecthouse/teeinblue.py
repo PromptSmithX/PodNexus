@@ -143,6 +143,11 @@ def _is_skipped_layer(layer: dict[str, Any]) -> bool:
         return True
     if layer.get("visible") is False:
         return True
+    if layer_type == "clipart" and (
+        layer.get("form_type") != "clipart" or not str(layer.get("form_label") or "").strip()
+    ):
+        # Fixed artwork (backgrounds, decorations): not a customer-facing field.
+        return True
     if layer_type == "additional-option":
         label = str(layer.get("form_label") or "").strip()
         if not label or _DIVIDER_RE.fullmatch(label):
@@ -165,7 +170,7 @@ def _resolve_clipart_options(
     options: list[PersonalizationOption] = []
     dep_aliases: dict[str, JsonValue] = {}
 
-    if layer_type == "clipart-category":
+    if layer_type in ("clipart-category", "clipart"):
         cat_id = layer.get("clipart")
         cc = cc_by_id.get(cat_id) if isinstance(cat_id, int) else None
         if cc is not None:
@@ -371,7 +376,7 @@ def parse_teeinblue_campaign(
                 json_path = f"artworks[{aw_idx}].data[{t_idx}].layers[{l_idx}]"
                 dep_aliases: dict[str, JsonValue] = {}
 
-                if layer_type in ("clipart-category", "group-clipart-categories"):
+                if layer_type in ("clipart-category", "clipart", "group-clipart-categories"):
                     mapped_type, opts, opt_status, dep_aliases = _resolve_clipart_options(
                         layer, cc_by_id, children_by_parent
                     )
@@ -401,6 +406,17 @@ def parse_teeinblue_campaign(
                     mapped_type = "select" if opts else "checkbox"
                     opt_status = "complete" if opts else "not_observed"
                     has_opts = bool(opts)
+                elif layer_type == "option":
+                    # Options live in a separate Teeinblue "additional option" resource that the
+                    # campaign JSON does not include: the field is known, its options are not.
+                    mapped_type = "select"
+                    opts = []
+                    opt_status = "not_observed"
+                    has_opts = False
+                    unexplored_paths.append(
+                        f"{json_path} (additional option {layer.get('additional_option')}: "
+                        "values not in campaign JSON)"
+                    )
                 else:
                     mapped_type = "unknown"
                     opts = []
@@ -420,7 +436,9 @@ def parse_teeinblue_campaign(
                         has_options=has_opts,
                         options_status=opt_status,
                         index=repeat_idx,
-                        repeat_by=template_key if (repeat_idx is not None and has_template_chooser) else None,
+                        repeat_by=template_key
+                        if (repeat_idx is not None and has_template_chooser)
+                        else None,
                         parent_group=(
                             f"{group_noun} #{repeat_idx}"
                             if (repeat_idx is not None and has_template_chooser)
@@ -545,7 +563,9 @@ def parse_teeinblue_campaign(
                     index=acc.index,
                     required=acc.required,
                     options=field_options,
-                    options_status="complete" if (acc.has_options and acc.options_by_val) else "not_observed",
+                    options_status="complete"
+                    if (acc.has_options and acc.options_by_val)
+                    else "not_observed",
                     repeat_by=acc.repeat_by,
                     visible_when=visible_when or None,
                     constraints=acc.constraints,
@@ -574,7 +594,7 @@ def parse_teeinblue_campaign(
 
     coverage = (
         Coverage.PARTIAL
-        if unmapped_types
+        if unmapped_types or unexplored_paths
         else (Coverage.COMPLETE_FOR_OBSERVED_SCOPE if has_personalization else Coverage.FAILED)
     )
 
