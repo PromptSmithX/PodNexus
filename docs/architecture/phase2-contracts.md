@@ -1198,6 +1198,42 @@ Canonical source modules and fields follow. A nullable field without a default i
 | started_at | datetime.datetime \| None | true |
 | finished_at | datetime.datetime \| None | true |
 
+**StageStateCounts**
+
+| Field | Type | Required |
+| --- | --- | --- |
+| queued | int | false |
+| running | int | false |
+| retry_wait | int | false |
+| succeeded | int | false |
+| skipped | int | false |
+| blocked | int | false |
+| failed | int | false |
+| canceled | int | false |
+| ambiguous | int | false |
+
+**WorkflowStageSummary**
+
+| Field | Type | Required |
+| --- | --- | --- |
+| stage | app.schemas.enums.StageName | true |
+| counts | app.schemas.ai.StageStateCounts | false |
+| first_started_at | datetime.datetime \| None | false |
+| last_finished_at | datetime.datetime \| None | false |
+| reserved_usd | Annotated[decimal.Decimal, PlainSerializer(func=str, return_type=str, when_used='json')] | false |
+| consumed_usd | Annotated[decimal.Decimal, PlainSerializer(func=str, return_type=str, when_used='json')] | false |
+| uncertain_usd | Annotated[decimal.Decimal, PlainSerializer(func=str, return_type=str, when_used='json')] | false |
+
+**WorkflowSpendSummary**
+
+| Field | Type | Required |
+| --- | --- | --- |
+| reserved_usd | Annotated[decimal.Decimal, PlainSerializer(func=str, return_type=str, when_used='json')] | false |
+| consumed_usd | Annotated[decimal.Decimal, PlainSerializer(func=str, return_type=str, when_used='json')] | false |
+| uncertain_usd | Annotated[decimal.Decimal, PlainSerializer(func=str, return_type=str, when_used='json')] | false |
+| images_requested | int | false |
+| images_succeeded | int | false |
+
 **DevelopmentRunDetail**
 
 | Field | Type | Required |
@@ -1215,6 +1251,8 @@ Canonical source modules and fields follow. A nullable field without a default i
 | params | app.schemas.workflow.DevelopmentRunCreate | true |
 | error | dict[str, JsonValue] \| None | true |
 | cancel_requested_at | datetime.datetime \| None | true |
+| stages | list[app.schemas.ai.WorkflowStageSummary] | false |
+| spend | app.schemas.ai.WorkflowSpendSummary | false |
 
 **WorkflowEventItem**
 

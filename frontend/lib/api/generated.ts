@@ -1508,6 +1508,9 @@ export interface components {
       } | null;
       /** Cancel Requested At */
       cancel_requested_at: string | null;
+      /** Stages */
+      stages?: components["schemas"]["WorkflowStageSummary"][];
+      spend?: components["schemas"]["WorkflowSpendSummary"];
     };
     /** DevelopmentRunItem */
     DevelopmentRunItem: {
@@ -3941,6 +3944,54 @@ export interface components {
       /** State */
       state: string;
     };
+    /** StageStateCounts */
+    StageStateCounts: {
+      /**
+       * Queued
+       * @default 0
+       */
+      queued: number;
+      /**
+       * Running
+       * @default 0
+       */
+      running: number;
+      /**
+       * Retry Wait
+       * @default 0
+       */
+      retry_wait: number;
+      /**
+       * Succeeded
+       * @default 0
+       */
+      succeeded: number;
+      /**
+       * Skipped
+       * @default 0
+       */
+      skipped: number;
+      /**
+       * Blocked
+       * @default 0
+       */
+      blocked: number;
+      /**
+       * Failed
+       * @default 0
+       */
+      failed: number;
+      /**
+       * Canceled
+       * @default 0
+       */
+      canceled: number;
+      /**
+       * Ambiguous
+       * @default 0
+       */
+      ambiguous: number;
+    };
     /**
      * SupplierApproval
      * @enum {string}
@@ -4105,6 +4156,58 @@ export interface components {
      * @enum {string}
      */
     WorkflowMode: "fixture" | "live";
+    /** WorkflowSpendSummary */
+    WorkflowSpendSummary: {
+      /**
+       * Reserved Usd
+       * @default 0
+       */
+      reserved_usd: string;
+      /**
+       * Consumed Usd
+       * @default 0
+       */
+      consumed_usd: string;
+      /**
+       * Uncertain Usd
+       * @default 0
+       */
+      uncertain_usd: string;
+      /**
+       * Images Requested
+       * @default 0
+       */
+      images_requested: number;
+      /**
+       * Images Succeeded
+       * @default 0
+       */
+      images_succeeded: number;
+    };
+    /** WorkflowStageSummary */
+    WorkflowStageSummary: {
+      stage: components["schemas"]["StageName"];
+      counts?: components["schemas"]["StageStateCounts"];
+      /** First Started At */
+      first_started_at?: string | null;
+      /** Last Finished At */
+      last_finished_at?: string | null;
+      /**
+       * Reserved Usd
+       * @default 0
+       */
+      reserved_usd: string;
+      /**
+       * Consumed Usd
+       * @default 0
+       */
+      consumed_usd: string;
+      /**
+       * Uncertain Usd
+       * @default 0
+       */
+      uncertain_usd: string;
+    };
     /**
      * WorkflowStatus
      * @enum {string}

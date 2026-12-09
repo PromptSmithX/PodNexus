@@ -6,13 +6,9 @@ import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
-from app.api import ai_status, development_runs
 from app.api.main import create_app
 
-ROUTERS = [
-    development_runs.router,
-    ai_status.router,
-]
+ROUTERS: list[object] = []
 OPERATIONS = [
     (method, route)
     for router in ROUTERS

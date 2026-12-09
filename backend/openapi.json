@@ -8086,6 +8086,16 @@
               }
             ],
             "title": "Cancel Requested At"
+          },
+          "stages": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowStageSummary"
+            },
+            "type": "array",
+            "title": "Stages"
+          },
+          "spend": {
+            "$ref": "#/components/schemas/WorkflowSpendSummary"
           }
         },
         "additionalProperties": false,
@@ -15609,6 +15619,67 @@
         ],
         "title": "StageRetryResult"
       },
+      "StageStateCounts": {
+        "properties": {
+          "queued": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Queued",
+            "default": 0
+          },
+          "running": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Running",
+            "default": 0
+          },
+          "retry_wait": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Retry Wait",
+            "default": 0
+          },
+          "succeeded": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Succeeded",
+            "default": 0
+          },
+          "skipped": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Skipped",
+            "default": 0
+          },
+          "blocked": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Blocked",
+            "default": 0
+          },
+          "failed": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Failed",
+            "default": 0
+          },
+          "canceled": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Canceled",
+            "default": 0
+          },
+          "ambiguous": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Ambiguous",
+            "default": 0
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "StageStateCounts"
+      },
       "SupplierApproval": {
         "type": "string",
         "enum": [
@@ -16084,6 +16155,95 @@
           "live"
         ],
         "title": "WorkflowMode"
+      },
+      "WorkflowSpendSummary": {
+        "properties": {
+          "reserved_usd": {
+            "type": "string",
+            "title": "Reserved Usd",
+            "default": "0"
+          },
+          "consumed_usd": {
+            "type": "string",
+            "title": "Consumed Usd",
+            "default": "0"
+          },
+          "uncertain_usd": {
+            "type": "string",
+            "title": "Uncertain Usd",
+            "default": "0"
+          },
+          "images_requested": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Images Requested",
+            "default": 0
+          },
+          "images_succeeded": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Images Succeeded",
+            "default": 0
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "WorkflowSpendSummary"
+      },
+      "WorkflowStageSummary": {
+        "properties": {
+          "stage": {
+            "$ref": "#/components/schemas/StageName"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/StageStateCounts"
+          },
+          "first_started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Started At"
+          },
+          "last_finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Finished At"
+          },
+          "reserved_usd": {
+            "type": "string",
+            "title": "Reserved Usd",
+            "default": "0"
+          },
+          "consumed_usd": {
+            "type": "string",
+            "title": "Consumed Usd",
+            "default": "0"
+          },
+          "uncertain_usd": {
+            "type": "string",
+            "title": "Uncertain Usd",
+            "default": "0"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "stage"
+        ],
+        "title": "WorkflowStageSummary"
       },
       "WorkflowStatus": {
         "type": "string",

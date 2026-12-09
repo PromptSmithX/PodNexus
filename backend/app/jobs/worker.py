@@ -32,6 +32,7 @@ from app.models import CrawlJob, CrawlRun, Source, utcnow
 from app.repositories.catalog import CatalogRepository, IdentityConflict
 from app.schemas.enums import CrawlLevel, JobState, RunState
 from app.storage import LocalObjectStore, ObjectStore
+from app.workflows.engine import process_next_workflow_job
 
 SessionFactory = Callable[[], Session]
 FetcherFactory = Callable[[CrawlRun, Callable[[], SourcePolicy]], Fetcher]
@@ -324,13 +325,23 @@ class Worker:
             )
 
     async def drain(self, *, run_id: UUID | None = None) -> int:
-        """Drain ready jobs; delayed retries remain scheduled for their due time."""
+        """Drain ready jobs in round-robin (image, workflow, crawl); delayed retries wait."""
         processed = 0
         while not self.stopping:
             image_processed = run_id is None and await process_image(
                 self.sessions, self.settings, self.store, self.owner
             )
             if image_processed:
+                processed += 1
+            workflow_processed = run_id is None and await process_next_workflow_job(
+                self.sessions,
+                self.settings,
+                self.store,
+                self.owner,
+                clock=self.clock,
+                lease_seconds=self.lease_seconds,
+            )
+            if workflow_processed:
                 processed += 1
             with self.sessions() as session, session.begin():
                 recover_expired(session, now=self.clock())
@@ -344,7 +355,7 @@ class Worker:
                 )
                 claimed_id = job.id if job else None
             if claimed_id is None:
-                if image_processed:
+                if image_processed or workflow_processed:
                     continue
                 break
             await self.execute(claimed_id)
