@@ -1,0 +1,4 @@
+repo=https://github.com/andrew-babo/muse4ai
+commit=00b898bbb8c91d190d45d430205724454c232524
+version=2.1.0-beta.3
+license=MIT (LICENSE and desktop/LICENSES/* ship with the bundled app)
