@@ -72,7 +72,7 @@ class Adapter:
                 target,
                 _run,
                 allow_screenshots=self.allow_screenshots,
-                timeout_ms=min(15_000.0, budget.timeout_seconds * 1000.0),
+                timeout_ms=min(45_000.0, budget.timeout_seconds * 1000.0),
             )
 
         # Static presence fallback when no browser runner is configured.

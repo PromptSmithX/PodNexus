@@ -305,3 +305,10 @@ def test_gate_only_requires_live_switch():
             gate.check(SourcePolicy(access_status=status), CrawlLevel.DETAIL, resource=resource)
     with pytest.raises(AccessDenied):
         AccessGate(Settings()).check(SourcePolicy(), CrawlLevel.DETAIL)
+
+
+async def test_query_tokens_only_allowed_when_opted_in():
+    url = "https://sdk.example/app.js?token=public-shop-token"
+    with pytest.raises(PolicyBlocked, match="credential-bearing"):
+        await UrlGuard(public_dns).validate(url, ["sdk.example"])
+    assert await UrlGuard(public_dns, allow_query_tokens=True).validate(url, ["sdk.example"])

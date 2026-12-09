@@ -6656,6 +6656,13 @@
             "type": "array",
             "title": "Image Cdn Hosts"
           },
+          "browser_asset_hosts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Browser Asset Hosts"
+          },
           "selector_version": {
             "anyOf": [
               {

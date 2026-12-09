@@ -252,4 +252,10 @@ def persist(
             state = JobState.PARTIAL
         elif result.coverage.value == "failed":
             state = JobState.FAILED
+            job.last_error = {
+                "code": "personalization_unreadable",
+                "message": "Personalization form could not be read",
+                "retryable": False,
+                "details": {"reasons": list(result.unexplored_paths)[:5]},
+            }
     return state

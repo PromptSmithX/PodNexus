@@ -16,8 +16,13 @@ async def resolve_host(host: str, port: int) -> list[str]:
 
 
 class UrlGuard:
-    def __init__(self, resolver: Resolver = resolve_host) -> None:
+    def __init__(
+        self, resolver: Resolver = resolve_host, *, allow_query_tokens: bool = False
+    ) -> None:
         self.resolver = resolver
+        # Browser asset hosts (e.g. personalization SDKs) carry the page's own public shop
+        # token in the query string; only those requests may opt in.
+        self.allow_query_tokens = allow_query_tokens
 
     async def validate(self, url: str, allowed_hosts: list[str]) -> str:
         from urllib.parse import parse_qsl
@@ -35,7 +40,9 @@ class UrlGuard:
         hosts = {item.encode("idna").decode("ascii").lower() for item in allowed_hosts}
         if host not in hosts:
             raise PolicyBlocked("host is not allowlisted")
-        if any(SENSITIVE.search(key) for key, _ in parse_qsl(parts.query)):
+        if not self.allow_query_tokens and any(
+            SENSITIVE.search(key) for key, _ in parse_qsl(parts.query)
+        ):
             raise PolicyBlocked("credential-bearing query is not allowed")
         try:
             addresses = await self.resolver(host, port)

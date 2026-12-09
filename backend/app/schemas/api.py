@@ -67,6 +67,8 @@ class SourceConfig(Contract):
     seed_collection_urls: list[str] = Field(default_factory=list)
     allowed_hosts: list[str] = Field(default_factory=list)
     image_cdn_hosts: list[str] = Field(default_factory=list)
+    # Hosts a live browser may load scripts/assets from (e.g. personalization apps).
+    browser_asset_hosts: list[str] = Field(default_factory=list)
     selector_version: str | None = None
     deep_crawl_budget: DeepCrawlBudget = Field(default_factory=DeepCrawlBudget)
     schedule: str | None = None

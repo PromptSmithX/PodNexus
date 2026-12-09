@@ -158,3 +158,87 @@ async def test_fixture_mode_screenshot_only_when_allowed_and_requested(tmp_path)
     unrequested, png = await runner.run(url, take, allow_screenshots=True)
     assert unrequested is None
     assert png is not None and png.startswith(b"\x89PNG")
+
+
+def _live_runner(handler, *, before=None):
+    import httpx
+
+    from app.crawlers.base.url_guard import UrlGuard
+
+    async def fake_resolve(host: str, port: int) -> list[str]:
+        return ["93.184.216.34"]
+
+    def policy_provider() -> SourcePolicy:
+        return SourcePolicy(
+            allowed_hosts=["pawfecthouse.com"],
+            browser_asset_hosts=["sdk.teeinblue.com"],
+            rate_limit=RateLimit(requests_per_second=100.0, max_requests_per_run=100),
+        )
+
+    return PlaywrightBrowserRunner(
+        settings=Settings(crawl_live_enabled=True),
+        policy_provider=policy_provider,
+        guard=UrlGuard(resolver=fake_resolve),
+        transport=httpx.MockTransport(handler),
+        before_request=before,
+    )
+
+
+PAGE = (
+    b"<html><body><div id='out'>start</div>"
+    b"<script src='https://sdk.teeinblue.com/app.js'></script>"
+    b"<script src='https://connect.facebook.net/tracker.js'></script>"
+    b"<img src='https://pawfecthouse.com/cdn/shop/files/a.webp'>"
+    b"</body></html>"
+)
+
+
+@pytest.mark.playwright
+async def test_live_mode_drops_third_party_subresources_but_keeps_job():
+    import httpx
+
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.headers["host"] + request.url.path)
+        if request.url.path == "/app.js":
+            return httpx.Response(
+                200,
+                headers={"content-type": "application/javascript"},
+                content=b"document.getElementById('out').textContent='teeinblue-loaded';",
+            )
+        if request.url.path.endswith(".webp"):
+            return httpx.Response(200, headers={"content-type": "image/webp"}, content=b"RIFF")
+        return httpx.Response(200, headers={"content-type": "text/html"}, content=PAGE)
+
+    paced: list[int] = []
+    runner = _live_runner(handler, before=lambda: paced.append(1))
+
+    async def read(session):
+        await session.page.wait_for_function(
+            "document.getElementById('out').textContent === 'teeinblue-loaded'", timeout=5000
+        )
+        return session.blocked_requests
+
+    blocked = await runner.run("https://pawfecthouse.com/products/live", read)
+    assert any(b.reason == "host_not_allowed" and "facebook" in b.url for b in blocked), blocked
+    assert "sdk.teeinblue.com/app.js" in seen
+    assert not any("facebook" in item for item in seen)
+    # Only the entry navigation is paced (by the runner); static assets are not.
+    assert len(paced) == 1
+
+
+@pytest.mark.playwright
+async def test_live_mode_main_page_outside_allowlist_still_fails():
+    import httpx
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers={"content-type": "text/html"}, content=PAGE)
+
+    runner = _live_runner(handler)
+
+    async def noop(session):
+        return True
+
+    with pytest.raises(PolicyBlocked):
+        await runner.run("https://evil.example/products/live", noop)

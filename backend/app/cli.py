@@ -26,6 +26,12 @@ SEED_COLLECTION_URLS = [
 SEED_HOSTS = {
     "allowed_hosts": ["pawfecthouse.com", "www.pawfecthouse.com"],
     "image_cdn_hosts": ["cdn.shopify.com", "pawfecthouse.com"],
+    "browser_asset_hosts": [
+        "cdn.shopify.com",
+        "sdk.teeinblue.com",
+        "cdn.teeinblue.com",
+        "snap-api.teeinblue.com",
+    ],
 }
 
 

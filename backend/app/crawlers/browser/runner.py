@@ -23,6 +23,12 @@ T = TypeVar("T")
 
 _BLOCKED_PATH_PREFIXES = ("/cart", "/checkout", "/account")
 _ALLOWED_METHODS = {"GET", "HEAD"}
+# Not needed to read form structure; skipping them keeps live pages fast.
+_SKIPPED_RESOURCE_TYPES = {"font", "media"}
+
+
+def _host(value: str) -> str:
+    return value.strip().lower().rstrip(".")
 
 
 @dataclass(frozen=True)
@@ -120,6 +126,9 @@ class PlaywrightBrowserRunner:
             self.before_request()
 
         live_fetcher: HttpFetcher | None = None
+        asset_fetcher: HttpFetcher | None = None
+        main_hosts: set[str] = set()
+        asset_hosts: set[str] = set()
         if self.fixture_fetcher is None:
             if self.settings is None or self.policy_provider is None:
                 raise AccessDenied("live browser mode requires settings and policy_provider")
@@ -130,6 +139,28 @@ class PlaywrightBrowserRunner:
                 self.settings,
                 self.policy_provider,
                 guard=self.guard,
+                transport=self.transport,
+            )
+            main_hosts = {_host(h) for h in policy.allowed_hosts}
+            asset_hosts = {_host(h) for h in policy.browser_asset_hosts} - main_hosts
+            # Subresources use a policy snapshot taken once per page: the worker's
+            # policy_provider also paces/accounts requests (sleeping ~1s each), which must
+            # only apply to the product page navigation, not to the page's own assets.
+            extra_hosts = list(policy.browser_asset_hosts)
+            asset_snapshot = policy.model_copy(
+                update={
+                    "allowed_hosts": [*policy.allowed_hosts, *extra_hosts],
+                    "image_cdn_hosts": [*policy.image_cdn_hosts, *extra_hosts],
+                }
+            )
+
+            def asset_policy() -> SourcePolicy:
+                return asset_snapshot
+
+            asset_fetcher = HttpFetcher(
+                self.settings,
+                asset_policy,
+                guard=UrlGuard(self.guard.resolver, allow_query_tokens=True),
                 transport=self.transport,
             )
 
@@ -157,7 +188,20 @@ class PlaywrightBrowserRunner:
                 await route.abort("blockedbyclient")
                 return
 
-            if self.before_request is not None:
+            req_host = _host(urlsplit(req_url).hostname or "")
+            if live_fetcher is not None:
+                if req_host not in main_hosts and req_host not in asset_hosts:
+                    # Third-party subresource (trackers, social widgets...): drop it, keep the job.
+                    blocked_requests.append(BlockedRequest(method, req_url, "host_not_allowed"))
+                    await route.abort("blockedbyclient")
+                    return
+            # Live mode paces only the product page navigation (done once before launch);
+            # the page's own subresources load like a normal visitor's browser.
+            paced = live_fetcher is None
+            if live_fetcher is not None and request.resource_type in _SKIPPED_RESOURCE_TYPES:
+                await route.abort("blockedbyclient")
+                return
+            if paced and self.before_request is not None:
                 try:
                     self.before_request()
                 except CrawlError as exc:
@@ -187,12 +231,16 @@ class PlaywrightBrowserRunner:
                 return
 
             assert live_fetcher is not None
+            fetcher = live_fetcher if req_url == url or asset_fetcher is None else asset_fetcher
             try:
-                result = await live_fetcher.fetch(
+                result = await fetcher.fetch(
                     req_url, level=CrawlLevel.PERSONALIZATION, resource=resource_kind
                 )
             except (AccessDenied, PolicyBlocked) as exc:
-                policy_failure = exc
+                # Only the product page itself (or a global live switch-off) fails the job;
+                # a refused subresource is just dropped.
+                if req_url == url or isinstance(exc, AccessDenied):
+                    policy_failure = exc
                 blocked_requests.append(BlockedRequest(method, req_url, exc.code))
                 await route.abort("blockedbyclient")
                 return
@@ -219,7 +267,11 @@ class PlaywrightBrowserRunner:
             )
 
         effective_screenshots = allow_screenshots
-        if self.fixture_fetcher is None and self.settings is not None and self.policy_provider is not None:
+        if (
+            self.fixture_fetcher is None
+            and self.settings is not None
+            and self.policy_provider is not None
+        ):
             policy = self.policy_provider()
             effective_screenshots = allow_screenshots and policy.permission_scope.screenshots
 

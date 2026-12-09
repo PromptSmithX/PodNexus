@@ -49,6 +49,7 @@ def source_policy(source: Source) -> SourcePolicy:
     policy = SourcePolicy(
         allowed_hosts=config.allowed_hosts,
         image_cdn_hosts=config.image_cdn_hosts,
+        browser_asset_hosts=config.browser_asset_hosts,
     )
     if source.rate_limit:
         policy.rate_limit = RateLimit.model_validate(source.rate_limit)

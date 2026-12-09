@@ -27,6 +27,7 @@ class SourcePolicy(Contract):
     )
     allowed_hosts: list[str] = Field(default_factory=list)
     image_cdn_hosts: list[str] = Field(default_factory=list)
+    browser_asset_hosts: list[str] = Field(default_factory=list)
 
 
 class AccessGate:
