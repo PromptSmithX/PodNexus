@@ -68,11 +68,21 @@ These synthetic paths are the supported manifest URLs, not verified storefront U
   material, shape, dimensions and printing information. Unknown observed vocabulary
   maps to `unknown`, absent observations to null. Measurements retain raw units and
   values with Decimal millimeters; differing conversions retain every measurement
-  and warn, with the first displayed dimension used for the scalar. Converted
-  dimensions have inferred FieldEvidence and derived_rule evidence; observed
-  vocabulary retains its HTML/JSON-LD source method. The acrylic fixture explicitly
-  labels its size dimension as width; without such evidence size labels do not
-  become a guessed diameter/width. “3D effect” alone leaves is_faux_3d null.
+  and warn. For a scalar dimension, prefer a value stated natively in mm, then cm,
+  then inch, regardless of display order; ties within one unit keep the first value.
+  Native mm retains its stated precision, cm conversion is exact, and inch-to-mm
+  conversion rounds to 0.1 mm with Decimal ROUND_HALF_UP. Conflict detection compares
+  exact conversions before rounding and warnings name the chosen basis, such as
+  `preferred native mm value 72`. All original values/units remain in raw_value and
+  diameter size entries. FieldEvidence `observed` means the source states a value
+  for that exact field: deterministic unit conversion remains observed, as does
+  mapping a stated shape `Round` to circle. `inferred` means indirect derivation,
+  such as shape_mode from a shape word or assigning a size label's dimension role
+  through the `Size dimension: Width` heuristic. Size-variant field evidence follows
+  the same distinction. Normalization may use derived_rule evidence independently
+  of the observed/inferred classification; observed vocabulary retains its HTML/
+  JSON-LD source method. Without dimension-role evidence, size labels do not become
+  a guessed diameter/width. “3D effect” alone leaves is_faux_3d null.
   No printable area, bleed, safe area or DPI is derived.
 - Gallery preserves DOM order and the declared rendition: data-src, then src, then
   the first srcset entry. URLs deduplicate after normalization; the first retained
@@ -123,11 +133,18 @@ The first full test run passed 138 tests and had 10 setup errors in pre-existing
 tmp_path tests because the configured `.pytest_cache/tmp` parent did not yet exist;
 creating the ignored `.pytest_cache` directory resolved those errors without changing
 shared test configuration. Final acceptance: `uv run pytest tests/unit -q` passed
-**152 tests** in 1.92 seconds; `uv run ruff check .` passed; `uv run mypy app` passed
+**160 tests** in 2.80 seconds after the measurement-semantics review corrections;
+`uv run ruff check .` passed; `uv run mypy app` passed
 with **39 source files** checked. Every new crawler test forbids construction of HTTP clients
 and transports in addition to the foundation's network-request guard. No database,
 Docker, external site or browser was accessed. Live selectors, live permissions and
 image downloading remain unverified; no live blocker prevents this offline deliverable.
+
+The review correction added assertions for observed stated thickness/diameter/shape,
+inferred shape_mode and heuristic size-variant roles, preserved raw units/values,
+unit priority independent of display order, and ROUND_HALF_UP inch conversion.
+Review validation also ran `uv run ruff format app/crawlers/parsing/specs.py
+tests/unit/crawlers/test_specs.py` and `git diff --check`, both successfully.
 
 Changed directories: `backend/app/crawlers/parsing/`,
 `backend/app/crawlers/sources/`, `backend/tests/fixtures/pawfecthouse/`,

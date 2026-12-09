@@ -1,5 +1,5 @@
 import re
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from pydantic import JsonValue
 
@@ -15,6 +15,16 @@ UNIT_MM = {
     "inches": Decimal("25.4"),
 }
 MEASUREMENT = re.compile(r"(\d+(?:[.,]\d+)?)\s*(mm|cm|inches|inch|in|\")(?![a-z])", re.I)
+UNIT_PRIORITY = {"mm": 0, "cm": 1, "in": 2, "inch": 2, "inches": 2}
+
+
+def millimeters(value: str, unit: str) -> Decimal:
+    converted = Decimal(value.replace(",", ".")) * UNIT_MM[unit]
+    return (
+        converted.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+        if UNIT_PRIORITY[unit] == 2
+        else converted
+    )
 
 
 def parse_specs(
@@ -30,12 +40,12 @@ def parse_specs(
         return spec
     source = text or ""
 
-    def record(field: str, raw: JsonValue, inferred: bool = False) -> None:
+    def record(field: str, raw: JsonValue, inferred: bool = False, derived: bool = False) -> None:
         evidence_id = document.add_evidence(
             f"physical_spec.{field}",
             raw,
             source_locator,
-            EvidenceMethod.DERIVED_RULE if inferred else source_method,
+            EvidenceMethod.DERIVED_RULE if inferred or derived else source_method,
         )
         spec.field_evidence[field] = FieldEvidence(
             evidence_ids=[evidence_id],
@@ -97,22 +107,29 @@ def parse_specs(
         if not match:
             continue
         measurements = list(MEASUREMENT.finditer(match.group(1)))
-        normalized_values: list[Decimal] = []
+        exact_values: list[Decimal] = []
+        choices: list[tuple[int, Decimal, str, str]] = []
         raw_values: list[JsonValue] = []
         for item in measurements:
             value, unit = item.group(1), item.group(2)
             unit_key = "in" if unit == '"' else unit.lower()
-            mm = Decimal(value.replace(",", ".")) * UNIT_MM[unit_key]
-            normalized_values.append(mm)
+            mm = millimeters(value, unit_key)
+            exact_values.append(Decimal(value.replace(",", ".")) * UNIT_MM[unit_key])
+            choices.append((UNIT_PRIORITY[unit_key], mm, unit_key, value))
             raw_values.append({"value": value, "unit": unit})
             # Preserve every displayed measurement, including inconsistent conversions.
             if field == "diameter":
                 index = len(spec.size_variants)
                 evidence_id = document.add_evidence(
-                    f"physical_spec.size_variants[{index}]",
+                    f"physical_spec.size_variants[{index}].diameter_mm",
                     item.group(),
                     source_locator,
                     EvidenceMethod.DERIVED_RULE,
+                )
+                spec.field_evidence[f"size_variants[{index}].diameter_mm"] = FieldEvidence(
+                    evidence_ids=[evidence_id],
+                    observation="observed",
+                    raw_value={"value": value, "unit": unit},
                 )
                 spec.size_variants.append(
                     SizeVariant(
@@ -123,8 +140,8 @@ def parse_specs(
                         evidence_ids=[evidence_id],
                     )
                 )
-        if normalized_values:
-            normalized_mm = normalized_values[0]
+        if choices:
+            _, normalized_mm, preferred_unit, preferred_raw = min(choices, key=lambda item: item[0])
             if field == "diameter":
                 spec.diameter_mm = normalized_mm
             elif field == "width":
@@ -133,10 +150,15 @@ def parse_specs(
                 spec.height_mm = normalized_mm
             else:
                 spec.thickness_mm = normalized_mm
-            record(f"{field}_mm", raw_values, inferred=True)
-            if len(set(normalized_values)) > 1:
+            record(f"{field}_mm", raw_values, derived=True)
+            if len(set(exact_values)) > 1:
+                basis = (
+                    f"preferred native mm value {preferred_raw}"
+                    if preferred_unit == "mm"
+                    else f"preferred {preferred_unit} value {preferred_raw} ({normalized_mm} mm)"
+                )
                 spec.warnings.append(
-                    f"conflicting_{field}_measurements: normalized mm values {', '.join(map(str, normalized_values))}; first displayed value retained"
+                    f"conflicting_{field}_measurements: exact converted mm values {', '.join(map(str, exact_values))}; {basis}"
                 )
 
     for label in size_labels or []:
@@ -146,13 +168,29 @@ def parse_specs(
         value, unit = match.group(1), match.group(2)
         index = len(spec.size_variants)
         dimension = re.search(r"Size dimension\s*:\s*(width|height|diameter)\b", source, re.I)
+        field = (
+            f"size_variants[{index}].{dimension.group(1).lower()}_mm"
+            if dimension
+            else f"size_variants[{index}].label_raw"
+        )
+        raw_size: JsonValue = {
+            "label": label,
+            "value": value,
+            "unit": unit,
+            "dimension": dimension.group() if dimension else None,
+        }
         evidence_id = document.add_evidence(
-            f"physical_spec.size_variants[{index}]",
-            {"label": label, "dimension": dimension.group() if dimension else None},
+            f"physical_spec.{field}",
+            raw_size,
             "description and [data-variant] [data-size]",
             EvidenceMethod.DERIVED_RULE,
         )
-        mm = Decimal(value.replace(",", ".")) * UNIT_MM["in" if unit == '"' else unit.lower()]
+        spec.field_evidence[field] = FieldEvidence(
+            evidence_ids=[evidence_id],
+            observation="inferred" if dimension else "observed",
+            raw_value=raw_size,
+        )
+        mm = millimeters(value, "in" if unit == '"' else unit.lower())
         # A size label alone does not identify width, height or diameter.
         spec.size_variants.append(
             SizeVariant(
