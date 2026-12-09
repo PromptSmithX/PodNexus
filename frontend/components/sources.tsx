@@ -16,22 +16,14 @@ import {
 import { RunDialog } from "./run-actions";
 
 export function liveBlockedReason(source: Schema<"SourceListItem">) {
-  if (source.access_status === "pending")
-    return "Live bị khóa: nguồn đang chờ phê duyệt. Liên hệ quản trị để ghi nhận căn cứ và phạm vi quyền hợp lệ.";
-  if (source.access_status === "revoked")
-    return "Live bị khóa: quyền nguồn đã bị thu hồi. Liên hệ quản trị để kiểm tra quyền trước khi chạy lại.";
-  if (source.expires_at && Date.parse(source.expires_at) <= Date.now())
-    return "Live bị khóa: quyền đã hết hạn. Liên hệ quản trị để cập nhật căn cứ quyền.";
   if (!source.live_enabled)
-    return "Live bị khóa trong cấu hình máy chủ. Quản trị cần xác nhận quyền và bật chế độ live trên máy chủ.";
-  if (!source.permission_scope.levels?.length)
-    return "Live bị khóa: chưa có mức thu thập nào được cấp phép.";
+    return "Live đang tắt trên máy chủ. Đặt CRAWL_LIVE_ENABLED=true trong .env rồi khởi động lại api và worker.";
   return undefined;
 }
 export function SourceScope({ scope }: { scope: Schema<"PermissionScope"> }) {
   return (
     <div className="space-y-1 text-xs">
-      <p>Mức: {scope.levels?.join(", ") || "Chưa cấp phép"}</p>
+      <p>Mức: {scope.levels?.join(", ") || "Tất cả"}</p>
       <p>Lưu ảnh: {value(scope.images)}</p>
       <p>Lưu raw: {value(scope.raw_storage)}</p>
       <p>Screenshot: {value(scope.screenshots)}</p>

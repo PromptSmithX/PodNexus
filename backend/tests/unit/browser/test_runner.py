@@ -8,7 +8,6 @@ from app.core.settings import Settings
 from app.crawlers.base.access import SourcePolicy
 from app.crawlers.base.errors import AccessDenied, PolicyBlocked
 from app.crawlers.base.fixture import FixtureFetcher
-from app.crawlers.base.url_guard import UrlGuard
 from app.crawlers.browser import BrowserContextConfig, PlaywrightBrowserRunner
 from app.schemas.api import PermissionScope, RateLimit
 from app.schemas.enums import AccessStatus, CrawlLevel
@@ -34,24 +33,6 @@ def _write_fixture_set(tmp_path: Path, urls: dict[str, tuple[str, str]]) -> Fixt
     return FixtureFetcher("mini_set", fixtures_root=tmp_path)
 
 
-async def test_live_mode_pending_source_never_launches_browser(monkeypatch):
-    def fail_launch(*args, **kwargs):
-        raise AssertionError("Browser must not be launched for pending source")
-
-    monkeypatch.setattr("app.crawlers.browser.runner.async_playwright", fail_launch)
-    settings = Settings(crawl_live_enabled=True)
-    runner = PlaywrightBrowserRunner(
-        settings=settings,
-        policy_provider=lambda: SourcePolicy(access_status=AccessStatus.PENDING),
-    )
-
-    async def noop(session):
-        return None
-
-    with pytest.raises(AccessDenied, match="not approved"):
-        await runner.run("https://pawfecthouse.com/products/test", noop)
-
-
 async def test_live_mode_disabled_never_launches_browser(monkeypatch):
     def fail_launch(*args, **kwargs):
         raise AssertionError("Browser must not be launched when live crawling is disabled")
@@ -74,31 +55,6 @@ async def test_live_mode_disabled_never_launches_browser(monkeypatch):
         return None
 
     with pytest.raises(AccessDenied, match="disabled"):
-        await runner.run("https://pawfecthouse.com/products/test", noop)
-
-
-async def test_live_mode_missing_personalization_scope_blocked(monkeypatch):
-    def fail_launch(*args, **kwargs):
-        raise AssertionError("Browser must not be launched outside permission scope")
-
-    monkeypatch.setattr("app.crawlers.browser.runner.async_playwright", fail_launch)
-    settings = Settings(crawl_live_enabled=True)
-    runner = PlaywrightBrowserRunner(
-        settings=settings,
-        policy_provider=lambda: SourcePolicy(
-            access_status=AccessStatus.APPROVED,
-            permission_ref="ref-1",
-            approved_by="admin",
-            permission_scope=PermissionScope(levels=[CrawlLevel.DETAIL]),
-            rate_limit=RateLimit(requests_per_second=1.0, max_requests_per_run=10),
-            allowed_hosts=["pawfecthouse.com"],
-        ),
-    )
-
-    async def noop(session):
-        return None
-
-    with pytest.raises(PolicyBlocked, match="outside permission scope"):
         await runner.run("https://pawfecthouse.com/products/test", noop)
 
 
@@ -147,9 +103,7 @@ async def test_fixture_mode_blocks_external_requests_post_and_sensitive_paths(tm
     async def inspect(session):
         await session.page.wait_for_timeout(150)
         locale = await session.page.evaluate("() => navigator.language")
-        tz = await session.page.evaluate(
-            "() => Intl.DateTimeFormat().resolvedOptions().timeZone"
-        )
+        tz = await session.page.evaluate("() => Intl.DateTimeFormat().resolvedOptions().timeZone")
         vp = session.page.viewport_size
         cookies = await session.context.cookies()
         return {
@@ -191,7 +145,9 @@ async def test_fixture_mode_blocks_external_requests_post_and_sensitive_paths(tm
 @pytest.mark.playwright
 async def test_fixture_mode_screenshot_only_when_allowed_and_requested(tmp_path):
     url = "https://pawfecthouse.com/products/shot"
-    fetcher = _write_fixture_set(tmp_path, {url: ("shot.html", "<html><body><h1>Hi</h1></body></html>")})
+    fetcher = _write_fixture_set(
+        tmp_path, {url: ("shot.html", "<html><body><h1>Hi</h1></body></html>")}
+    )
     runner = PlaywrightBrowserRunner(fixture_fetcher=fetcher)
 
     async def take(session):
@@ -202,47 +158,3 @@ async def test_fixture_mode_screenshot_only_when_allowed_and_requested(tmp_path)
     unrequested, png = await runner.run(url, take, allow_screenshots=True)
     assert unrequested is None
     assert png is not None and png.startswith(b"\x89PNG")
-
-
-@pytest.mark.playwright
-async def test_live_mode_revocation_aborts_subresource_request():
-    calls = 0
-
-    def policy_provider() -> SourcePolicy:
-        nonlocal calls
-        calls += 1
-        status = AccessStatus.APPROVED if calls <= 2 else AccessStatus.REVOKED
-        return SourcePolicy(
-            access_status=status,
-            permission_ref="ref-1",
-            approved_by="admin",
-            permission_scope=PermissionScope(levels=[CrawlLevel.PERSONALIZATION]),
-            rate_limit=RateLimit(requests_per_second=5.0, max_requests_per_run=10),
-            allowed_hosts=["pawfecthouse.com"],
-        )
-
-    async def fake_resolve(host: str, port: int) -> list[str]:
-        return ["93.184.216.34"]
-
-    import httpx
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            200,
-            headers={"content-type": "text/html"},
-            content=b'<html><body><script src="https://pawfecthouse.com/app.js"></script></body></html>',
-        )
-
-    runner = PlaywrightBrowserRunner(
-        settings=Settings(crawl_live_enabled=True),
-        policy_provider=policy_provider,
-        guard=UrlGuard(resolver=fake_resolve),
-        transport=httpx.MockTransport(handler),
-    )
-
-    async def noop(session):
-        await session.page.wait_for_timeout(100)
-        return True
-
-    with pytest.raises(AccessDenied, match="not approved"):
-        await runner.run("https://pawfecthouse.com/products/live", noop)

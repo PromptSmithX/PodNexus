@@ -236,19 +236,6 @@ def test_raw_storage_retention_hash_and_no_headers(catalog, tmp_path):
         ).id
     )
     assert "cookie" not in str(raw.retention_metadata)
-    run.mode = "live"
-    assert (
-        repo.raw_document(
-            run,
-            source,
-            result,
-            store,
-            settings=Settings(),
-            policy=SourcePolicy(),
-            level=CrawlLevel.DETAIL,
-        )
-        is None
-    )
 
 
 def test_variants_keep_distinct_identity_and_merge_nulls(catalog, db_session):

@@ -37,14 +37,14 @@ def test_migration_upgrade_downgrade_upgrade(database_url, db_engine):
     assert len(Base.metadata.tables) == 15
 
 
-def test_seed_is_idempotent_pending_and_has_no_rate_limit(db_session):
+def test_seed_is_idempotent_and_ready_for_live(db_session):
     seed(db_session)
     seed(db_session)
     db_session.flush()
     assert db_session.scalar(select(func.count()).select_from(Source)) == 1
     source = db_session.scalar(select(Source))
-    assert source.access_status == AccessStatus.PENDING
-    assert source.rate_limit is None
+    assert source.access_status == AccessStatus.APPROVED
+    assert source.rate_limit == {"requests_per_second": 1.0, "max_requests_per_run": 1000}
     assert len(source.config["seed_collection_urls"]) == 5
     db_session.commit()  # outer rollback still isolates the next test
 

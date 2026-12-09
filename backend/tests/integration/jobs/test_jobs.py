@@ -491,57 +491,6 @@ def test_404_preserves_history_and_marks_stale(setup, db_session):
     assert db_session.get(CrawlRun, second.id).status == RunState.PARTIAL
 
 
-@pytest.mark.parametrize("extra_fetch", [False, True])
-def test_revocation_between_fetches_and_durable_request_budget(setup, db_session, extra_fetch):
-    import httpx
-
-    from app.crawlers.base.fetcher import HttpFetcher
-    from app.crawlers.base.url_guard import UrlGuard
-
-    source, sessions, worker = setup
-    run = create_run(db_session, request(source), actor="test")
-    run.mode = "live"
-    run.fixture_set = None
-    run.data_origin = DataOrigin.AUTHORIZED_LIVE
-    source.access_status = AccessStatus.APPROVED
-    source.permission_ref = "synthetic-approval"
-    source.approved_by = "test-admin"
-    source.permission_scope = {"levels": ["discovery", "detail"]}
-    source.rate_limit = {"requests_per_second": 10000, "max_requests_per_run": 10}
-    db_session.flush()
-    worker.settings = Settings(crawl_live_enabled=True)
-    calls = []
-
-    async def resolver(host, port):
-        return ["8.8.8.8"]
-
-    def transport(request):
-        calls.append(str(request.url))
-        with sessions() as session, session.begin():
-            session.get(Source, source.id).access_status = AccessStatus.REVOKED
-        return httpx.Response(200, json={"products": []})
-
-    class TwoFetches(FakeAdapter):
-        async def discover(self, collection_url, cursor):
-            page = await super().discover(collection_url, cursor)
-            if extra_fetch:
-                await self.fetcher.fetch(collection_url)
-            return page
-
-    register(source.domain, TwoFetches)
-    worker.fetcher_factory = lambda run, provider: HttpFetcher(
-        worker.settings,
-        provider,
-        guard=UrlGuard(resolver),
-        transport=httpx.MockTransport(transport),
-    )
-    asyncio.run(worker.drain(run_id=run.id))
-    db_session.expire_all()
-    assert len(calls) == 1
-    assert db_session.get(CrawlRun, run.id).status == RunState.BLOCKED
-    assert json.loads(worker.store.get(f"jobs/budget/{run.id}.json"))["reserved"] == 1
-
-
 def test_request_budget_survives_worker_recreation(setup, db_session):
     import httpx
 

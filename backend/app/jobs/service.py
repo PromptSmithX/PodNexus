@@ -31,6 +31,8 @@ from app.schemas.api import (
     CrawlRunCreate,
     DiscoverCollectionPayload,
     ExtractPersonalizationPayload,
+    PermissionScope,
+    RateLimit,
     RunCounters,
     SourceConfig,
 )
@@ -41,17 +43,24 @@ FIXTURES_ROOT = Path(__file__).resolve().parents[2] / "tests" / "fixtures"
 
 
 def source_policy(source: Source) -> SourcePolicy:
+    """Build the runtime policy. No approval needed: every level/resource is allowed;
+    a stored rate_limit overrides the default pacing."""
     config = SourceConfig.model_validate(source.config)
-    return SourcePolicy(
-        access_status=source.access_status,
-        permission_ref=source.permission_ref,
-        approved_by=source.approved_by,
-        expires_at=source.expires_at,
-        permission_scope=source.permission_scope,
-        rate_limit=source.rate_limit,
+    policy = SourcePolicy(
         allowed_hosts=config.allowed_hosts,
         image_cdn_hosts=config.image_cdn_hosts,
     )
+    if source.rate_limit:
+        policy.rate_limit = RateLimit.model_validate(source.rate_limit)
+    if source.permission_scope:
+        scope = PermissionScope.model_validate(source.permission_scope)
+        policy.permission_scope = PermissionScope(
+            levels=list(CrawlLevel),
+            images=True,
+            raw_storage=True,
+            screenshots=scope.screenshots,
+        )
+    return policy
 
 
 def check_live(source: Source, levels: list[CrawlLevel]) -> None:
@@ -114,9 +123,11 @@ def create_run(session: Session, body: CrawlRunCreate, *, actor: str) -> CrawlRu
         if personalization_only:
             stmt = select(MarketProduct).where(MarketProduct.source_id == source.id)
             if body.collection_ids:
-                stmt = stmt.join(
-                    ProductCollection, ProductCollection.product_id == MarketProduct.id
-                ).where(ProductCollection.collection_id.in_(body.collection_ids)).distinct()
+                stmt = (
+                    stmt.join(ProductCollection, ProductCollection.product_id == MarketProduct.id)
+                    .where(ProductCollection.collection_id.in_(body.collection_ids))
+                    .distinct()
+                )
             stmt = stmt.order_by(MarketProduct.last_seen_at.desc(), MarketProduct.id.asc())
             candidates = list(session.scalars(stmt))
             if fixture_urls is not None:

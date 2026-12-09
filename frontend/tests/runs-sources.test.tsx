@@ -202,33 +202,38 @@ describe("crawl runs", () => {
 });
 
 describe("source access", () => {
-  it.each(["pending", "revoked"] as const)(
-    "disables live actions with the %s reason",
-    async (access_status) => {
-      navigate("/sources");
-      mockApi({
-        "/api/v1/sources": () => respond(page([{ ...source, access_status }])),
-      });
-      mount(<Sources />);
-      const button = await screen.findByRole("button", {
-        name: "Chạy live được cấp phép",
-      });
-      expect(button).toBeDisabled();
-      expect(
-        screen.getByText(
-          access_status === "pending"
-            ? /Live bị khóa: nguồn đang chờ phê duyệt/
-            : /Live bị khóa: quyền nguồn đã bị thu hồi/,
+  it("disables live actions only when live mode is off on the server", async () => {
+    navigate("/sources");
+    mockApi({
+      "/api/v1/sources": () =>
+        respond(
+          page([{ ...source, access_status: "pending", live_enabled: false }]),
         ),
-      ).toBeInTheDocument();
-      expect(
-        screen.queryByRole("button", { name: /bypass/i }),
-      ).not.toBeInTheDocument();
-      expect(
-        fetchMock.mock.calls.every(([r]) => (r as Request).method === "GET"),
-      ).toBe(true);
-    },
-  );
+    });
+    mount(<Sources />);
+    const button = await screen.findByRole("button", {
+      name: "Chạy live crawl",
+    });
+    expect(button).toBeDisabled();
+    expect(screen.getByText(/Live đang tắt trên máy chủ/)).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.every(([r]) => (r as Request).method === "GET"),
+    ).toBe(true);
+  });
+  it("enables live actions without any approval when live mode is on", async () => {
+    navigate("/sources");
+    mockApi({
+      "/api/v1/sources": () =>
+        respond(
+          page([{ ...source, access_status: "pending", live_enabled: true }]),
+        ),
+    });
+    mount(<Sources />);
+    const button = await screen.findByRole("button", {
+      name: "Chạy live crawl",
+    });
+    expect(button).toBeEnabled();
+  });
   it("keeps source config read-only when API does not grant edit permission", async () => {
     mockApi({ [`/api/v1/sources/${sourceId}`]: () => respond(source) });
     mount(<SourceDetail id={sourceId} />);

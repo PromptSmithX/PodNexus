@@ -5,9 +5,12 @@ Phase 1 implements offline-safe collection discovery, product detail extraction,
 catalog & snapshot history, evidence/provenance tracking, image & retention policies, internal
 REST APIs, and the research dashboard UI.
 
-**Live crawling is disabled by default.** Pawfect House (`pawfecthouse.com`) remains `pending`,
-and all selector rules in `backend/app/crawlers/sources/pawfecthouse/selectors.yaml` carry
-`verified: false`. All demo and test runs use synthetic offline fixtures (`data_origin=fixture`).
+**Live crawling is controlled by one switch: `CRAWL_LIVE_ENABLED` (default `false`).** The owner has
+permission from Pawfect House, so there is no in-app approval workflow: once the switch is `true`,
+live runs are allowed for every level (pages, images, raw). SSRF protection and rate limiting
+(default 1 request/second, 1000 requests/run; override via the source `rate_limit`) still apply.
+Selector rules in `backend/app/crawlers/sources/pawfecthouse/selectors.yaml` are still
+`verified: false` until checked against the live site.
 
 Requires Docker Desktop (Linux containers), Python 3.12+ (tested on 3.13), `uv`, and Node 24/npm.
 Contracts and module notes live in [docs/CONTRACTS.md](docs/CONTRACTS.md) and `docs/modules/`.
@@ -192,7 +195,7 @@ See [.env.example](.env.example) for defaults:
 - `DATABASE_URL` / `TEST_DATABASE_URL`: PostgreSQL connection strings (`TEST_DATABASE_URL` must use `pod_test_*`).
 - `POSTGRES_HOST_PORT`, `API_HOST_PORT`, `FRONTEND_HOST_PORT`: Host port mappings for Compose.
 - `OBJECT_STORAGE_BACKEND`, `OBJECT_STORAGE_PATH`: Local content-addressed object store (`sha256/<prefix>/<hash>`).
-- `CRAWL_LIVE_ENABLED`: Must remain `false` unless written source permission is granted.
+- `CRAWL_LIVE_ENABLED`: `true` enables live crawling (the only gate).
 - `CRAWL_DEFAULT_CONCURRENCY`, `CRAWL_SCHEDULER_ENABLED`, `CRAWL_MAX_ATTEMPTS`, `APP_TIMEZONE`.
 - `CRAWL_MAX_RESPONSE_BYTES`, `CRAWL_MAX_IMAGE_BYTES`, `CRAWL_TIMEOUT_SECONDS`, `CRAWL_MAX_REDIRECTS`, `EVIDENCE_MAX_EXCERPT_CHARS`.
 - `NEXT_PUBLIC_API_BASE_URL`: Backend API URL for the Next.js frontend.
@@ -209,10 +212,7 @@ See [.env.example](.env.example) for defaults:
    IPs, pins resolved DNS per hop, disables cookies/redirects inheritance, and bounds response bytes.
    `app.storage.images` enforces approved CDN hosts before fetching, sniffs MIME from magic bytes,
    and guards against decompression bombs.
-3. **Entering real source approval (M6+)**: Never flip `access_status` in code or seed scripts.
-   With `API_KEYS` configured and an admin key (`X-API-Key`), an authorized administrator records
-   approval via `PATCH /api/v1/sources/{id}` supplying `access_status="approved"`, `permission_ref`
-   (written agreement reference), `permission_scope`, `rate_limit`, `expires_at`, and `reason`
-   (recorded in `source_permission_audit`), and sets `CRAWL_LIVE_ENABLED=true` in deployment config.
+3. **Running live**: set `CRAWL_LIVE_ENABLED=true` in `.env`, restart `api` and `worker`, then create
+   a run with `"mode":"live"` from the UI (**Chạy live crawl**) or `POST /api/v1/crawl-runs`.
 4. **Local demo mode**: `DEV_DEMO_ROLE=admin` is for local Compose demos only; never deploy
    `APP_ENV=development` or unauthenticated admin endpoints to a public network.

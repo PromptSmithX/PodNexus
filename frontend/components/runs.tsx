@@ -193,7 +193,7 @@ export function Runs() {
           value={query.mode ?? ""}
           options={[
             ["fixture", "Fixture offline"],
-            ["live", "Live được cấp phép"],
+            ["live", "Live"],
           ]}
           onChange={(mode) => url.set({ mode })}
         />

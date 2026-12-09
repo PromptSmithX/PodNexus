@@ -39,18 +39,7 @@ async def public_dns(host, port):
 
 @pytest.mark.parametrize(
     "condition",
-    [
-        "disabled",
-        "pending",
-        "revoked",
-        "expired",
-        "scope",
-        "images",
-        "raw",
-        "screenshots",
-        "no_basis",
-        "no_rate_limit",
-    ],
+    ["disabled"],
 )
 async def test_denial_never_invokes_http_transport_or_dns(condition):
     settings = Settings(crawl_live_enabled=condition != "disabled")
@@ -158,20 +147,6 @@ async def test_redirect_disallowed_host_blocked_before_second_request():
         transport=httpx.MockTransport(handler),
     )
     with pytest.raises(PolicyBlocked):
-        await fetcher.fetch("https://source.example/product")
-    assert handler.call_count == 1
-
-
-async def test_permission_reloaded_and_revocation_stops_redirect():
-    policies = iter([approved(), approved(access_status=AccessStatus.REVOKED)])
-    handler = Mock(return_value=httpx.Response(302, headers={"location": "/next"}))
-    fetcher = HttpFetcher(
-        Settings(crawl_live_enabled=True),
-        lambda: next(policies),
-        guard=UrlGuard(public_dns),
-        transport=httpx.MockTransport(handler),
-    )
-    with pytest.raises(AccessDenied):
         await fetcher.fetch("https://source.example/product")
     assert handler.call_count == 1
 
@@ -317,3 +292,16 @@ def test_scope_resources_allow_when_explicitly_approved():
     )
     for resource in ["page", "image", "raw", "screenshot"]:
         AccessGate(Settings(crawl_live_enabled=True)).check(policy, CrawlLevel.DETAIL, resource)
+
+
+def test_gate_only_requires_live_switch():
+    """Approval workflow removed: any policy passes once live mode is enabled."""
+    from app.crawlers.base.access import AccessGate, SourcePolicy
+    from app.schemas.enums import CrawlLevel
+
+    gate = AccessGate(Settings(crawl_live_enabled=True))
+    for status in AccessStatus:
+        for resource in ("page", "image", "raw", "screenshot"):
+            gate.check(SourcePolicy(access_status=status), CrawlLevel.DETAIL, resource=resource)
+    with pytest.raises(AccessDenied):
+        AccessGate(Settings()).check(SourcePolicy(), CrawlLevel.DETAIL)

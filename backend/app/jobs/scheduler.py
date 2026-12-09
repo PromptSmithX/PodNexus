@@ -111,7 +111,7 @@ class Scheduler:
             live_levels = self._can_run_live(source)
             if live_levels is None:
                 logger.info(
-                    "blocked: source not approved",
+                    "blocked: live crawling disabled",
                     source_id=str(source.id),
                     domain=source.domain,
                     access_status=source.access_status.value,
@@ -136,7 +136,7 @@ class Scheduler:
                 return None
             except RunNotPermitted:
                 logger.info(
-                    "blocked: source not approved",
+                    "blocked: live crawling disabled",
                     source_id=str(source.id),
                     domain=source.domain,
                 )

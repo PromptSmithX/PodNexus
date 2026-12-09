@@ -123,12 +123,12 @@ export function RunDialog({
       router.push(`/crawl-runs/${run.id}`);
     },
   });
-  const title =
-    mode === "fixture" ? "Chạy fixture crawl" : "Chạy live được cấp phép";
-  const availableLevels: Schema<"CrawlLevel">[] =
-    mode === "live"
-      ? (source?.permission_scope.levels ?? [])
-      : ["discovery", "detail", "personalization"];
+  const title = mode === "fixture" ? "Chạy fixture crawl" : "Chạy live crawl";
+  const availableLevels: Schema<"CrawlLevel">[] = [
+    "discovery",
+    "detail",
+    "personalization",
+  ];
   return (
     <div>
       <Button
@@ -279,10 +279,8 @@ export function RunDialog({
               <input type="checkbox" required />
               <span>
                 Tôi xác nhận tạo lượt thu thập{" "}
-                {mode === "fixture"
-                  ? "Demo / fixture"
-                  : "live trong phạm vi đã cấp phép"}{" "}
-                với cấu hình trên.
+                {mode === "fixture" ? "Demo / fixture" : "live"} với cấu hình
+                trên.
               </span>
             </label>
             {mutation.isError && (

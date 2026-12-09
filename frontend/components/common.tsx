@@ -74,7 +74,7 @@ export function CollectionTitle({
 }
 const labels: Record<string, string> = {
   fixture: "Demo / fixture",
-  authorized_live: "Live được cấp phép",
+  authorized_live: "Live",
   authorized_import: "Nhập được cấp phép",
   pending: "Chờ phê duyệt",
   approved: "Đã phê duyệt",

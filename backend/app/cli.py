@@ -30,20 +30,20 @@ def seed(session: Session) -> None:
         insert(Source)
         .values(
             domain="pawfecthouse.com",
-            access_status=AccessStatus.PENDING,
+            access_status=AccessStatus.APPROVED,
             config={
                 "seed_collection_urls": SEED_COLLECTION_URLS,
-                "allowed_hosts": ["pawfecthouse.com"],
-                "image_cdn_hosts": [],
+                "allowed_hosts": ["pawfecthouse.com", "www.pawfecthouse.com"],
+                "image_cdn_hosts": ["cdn.shopify.com", "pawfecthouse.com"],
                 "selector_version": None,
             },
             permission_scope={
-                "levels": [],
-                "images": False,
-                "raw_storage": False,
+                "levels": ["discovery", "detail", "personalization"],
+                "images": True,
+                "raw_storage": True,
                 "screenshots": False,
             },
-            rate_limit=None,
+            rate_limit={"requests_per_second": 1.0, "max_requests_per_run": 1000},
         )
         .on_conflict_do_nothing(index_elements=[Source.domain])
     )

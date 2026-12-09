@@ -235,7 +235,6 @@ async def test_build_adapter_live_inherits_policy_without_eager_call(monkeypatch
     from app.crawlers.base.errors import AccessDenied
     from app.crawlers.base.fetcher import HttpFetcher
     from app.crawlers.sources.pawfecthouse import build_adapter
-    from app.schemas.enums import AccessStatus
 
     def fail_launch(*args, **kwargs):
         raise AssertionError("Browser must not be launched for pending source")
@@ -247,9 +246,9 @@ async def test_build_adapter_live_inherits_policy_without_eager_call(monkeypatch
     def policy_provider() -> SourcePolicy:
         nonlocal calls
         calls += 1
-        return SourcePolicy(access_status=AccessStatus.PENDING)
+        return SourcePolicy(allowed_hosts=["pawfecthouse.com"])
 
-    http = HttpFetcher(Settings(crawl_live_enabled=True), policy_provider)
+    http = HttpFetcher(Settings(crawl_live_enabled=False), policy_provider)
     live_ctx = ExtractionContext(
         source_id=UUID(int=10),
         crawl_run_id=UUID(int=20),
@@ -261,7 +260,7 @@ async def test_build_adapter_live_inherits_policy_without_eager_call(monkeypatch
     assert calls == 0
     assert isinstance(adapter.browser_runner, PlaywrightBrowserRunner)
     assert adapter.allow_screenshots is False
-    with pytest.raises(AccessDenied, match="not approved"):
+    with pytest.raises(AccessDenied, match="disabled"):
         await adapter.extract_personalization(
             "https://pawfecthouse.com/products/best-friends-ceramic-ornament",
             DeepCrawlBudget(),
