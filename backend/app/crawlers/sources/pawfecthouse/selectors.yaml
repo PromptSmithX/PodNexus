@@ -1,0 +1,36 @@
+source: pawfecthouse
+version: 0.1.0
+verified: false
+# Synthetic fixtures only; no live selector has been verified.
+rules:
+  canonical: {selector: 'link[rel="canonical"]', mode: attr, attr: href, scope: document, fallback: [], cardinality: zero_or_one}
+  json_ld: {selector: 'script[type="application/ld+json"]', mode: json, attr: null, scope: document, fallback: [], cardinality: many}
+  title: {selector: h1, mode: text, attr: null, scope: '[data-product-root]', fallback: [], cardinality: zero_or_one}
+  og_title: {selector: 'meta[property="og:title"]', mode: attr, attr: content, scope: document, fallback: [], cardinality: zero_or_one}
+  meta_description: {selector: 'meta[name="description"]', mode: attr, attr: content, scope: document, fallback: [], cardinality: zero_or_one}
+  og_description: {selector: 'meta[property="og:description"]', mode: attr, attr: content, scope: document, fallback: [], cardinality: zero_or_one}
+  og_price: {selector: 'meta[property="product:price:amount"]', mode: attr, attr: content, scope: document, fallback: [], cardinality: zero_or_one}
+  og_currency: {selector: 'meta[property="product:price:currency"]', mode: attr, attr: content, scope: document, fallback: [], cardinality: zero_or_one}
+  description: {selector: '[data-description]', mode: html, attr: null, scope: '[data-product-root]', fallback: [], cardinality: zero_or_one}
+  price: {selector: '[data-price]', mode: text, attr: null, scope: '[data-product-root]', fallback: [], cardinality: zero_or_one}
+  compare_at_price: {selector: '[data-compare-price]', mode: text, attr: null, scope: '[data-product-root]', fallback: [], cardinality: zero_or_one}
+  currency: {selector: '[data-currency]', mode: attr, attr: data-currency, scope: '[data-product-root]', fallback: [], cardinality: zero_or_one}
+  rating: {selector: '[data-rating]', mode: text, attr: null, scope: '[data-product-root]', fallback: [], cardinality: zero_or_one}
+  review_count: {selector: '[data-review-count]', mode: text, attr: null, scope: '[data-product-root]', fallback: [], cardinality: zero_or_one}
+  rating_count: {selector: '[data-rating-count]', mode: text, attr: null, scope: '[data-product-root]', fallback: [], cardinality: zero_or_one}
+  sales_claims: {selector: '[data-purchase-claim]', mode: text, attr: null, scope: '[data-product-root]', fallback: [], cardinality: many}
+  badges: {selector: '[data-badge]', mode: text, attr: null, scope: '[data-product-root]', fallback: [], cardinality: many}
+  gallery: {selector: img, mode: html, attr: null, scope: '[data-product-root] [data-product-media]', fallback: [], cardinality: many}
+  gallery_lazy: {selector: 'img[data-src]', mode: attr, attr: data-src, scope: '[data-product-root] [data-product-media]', fallback: [], cardinality: many}
+  gallery_srcset: {selector: 'img[srcset]', mode: attr, attr: srcset, scope: '[data-product-root] [data-product-media]', fallback: [], cardinality: many}
+  variants: {selector: '[data-variant]', mode: html, attr: null, scope: '[data-product-root] [data-variants]', fallback: [], cardinality: many}
+  form: {selector: '[data-personalization]', mode: html, attr: null, scope: '[data-product-root]', fallback: [], cardinality: zero_or_one}
+  product_cards: {selector: '[data-product-card]', mode: html, attr: null, scope: '[data-collection-grid]', fallback: [], cardinality: many}
+  product_links: {selector: 'a[href*="/products/"]', mode: attr, attr: href, scope: '[data-product-card]', fallback: [], cardinality: one}
+  card_title: {selector: '[data-title]', mode: text, attr: null, scope: '[data-product-card]', fallback: [], cardinality: zero_or_one}
+  card_price: {selector: '[data-price]', mode: text, attr: null, scope: '[data-product-card]', fallback: [], cardinality: zero_or_one}
+  card_currency: {selector: '[data-currency]', mode: attr, attr: data-currency, scope: '[data-product-card]', fallback: [], cardinality: zero_or_one}
+  card_image: {selector: img, mode: attr, attr: src, scope: '[data-product-card]', fallback: [], cardinality: zero_or_one}
+  card_badges: {selector: '[data-badge]', mode: text, attr: null, scope: '[data-product-card]', fallback: [], cardinality: many}
+  next_page: {selector: 'a[rel="next"]', mode: attr, attr: href, scope: document, fallback: [], cardinality: zero_or_one}
+  collection_links: {selector: 'a[href*="/collections/"]', mode: attr, attr: href, scope: 'nav[data-collections]', fallback: [], cardinality: many}

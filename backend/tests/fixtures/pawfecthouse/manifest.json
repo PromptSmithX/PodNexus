@@ -1,0 +1,14 @@
+{
+  "data_origin": "fixture",
+  "description": "Hand-written synthetic HTML/JSON for offline parser tests and demos; no downloaded or permission-derived content, images are metadata references only.",
+  "urls": {
+    "https://pawfecthouse.com/collections/friendship-gifts": {"file": "friendship-1.html", "content_type": "text/html"},
+    "https://pawfecthouse.com/collections/friendship-gifts?page=2": {"file": "friendship-2.html", "content_type": "text/html"},
+    "https://pawfecthouse.com/collections/trending-products": {"file": "trending.html", "content_type": "text/html"},
+    "https://pawfecthouse.com/products/best-friends-ceramic-ornament": {"file": "ceramic.html", "content_type": "text/html"},
+    "https://pawfecthouse.com/products/family-with-pets-2026": {"file": "acrylic.html", "content_type": "text/html"},
+    "https://pawfecthouse.com/products/minimal-ornament": {"file": "minimal.html", "content_type": "text/html"},
+    "https://pawfecthouse.com/products/euro-ornament": {"file": "euro.html", "content_type": "text/html"},
+    "https://pawfecthouse.com/products/euro-ornament?currency=EUR&locale=de-DE": {"file": "euro.html", "content_type": "text/html"}
+  }
+}
