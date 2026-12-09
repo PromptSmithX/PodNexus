@@ -1,5 +1,10 @@
 import { api } from "./client";
 import type { Schema } from "./queries";
+import type { operations } from "./generated";
+
+export type IdeaQuery = NonNullable<operations["get_ideas_api_v1_ideas_get"]["parameters"]["query"]>;
+export type OpportunityQuery = NonNullable<operations["get_opportunities_api_v1_opportunities_get"]["parameters"]["query"]>;
+export type BlankQuery = NonNullable<operations["get_suppliers_id_blanks_api_v1_suppliers__id__blanks_get"]["parameters"]["query"]>;
 
 async function data<T>(request: Promise<{ data?: T; response: Response }>): Promise<T> {
   const result = await request;
@@ -8,6 +13,15 @@ async function data<T>(request: Promise<{ data?: T; response: Response }>): Prom
 }
 type PageQuery = { cursor?: string | null; limit?: number };
 export const phase2 = {
+  ideas: (query: IdeaQuery = {}, signal?: AbortSignal) => data(api.GET("/api/v1/ideas", { params: { query }, signal })),
+  opportunities: (query: OpportunityQuery = {}, signal?: AbortSignal) => data(api.GET("/api/v1/opportunities", { params: { query }, signal })),
+  opportunity: (id: string, signal?: AbortSignal) => data(api.GET("/api/v1/opportunities/{id}", { params: { path: { id } }, signal })),
+  analyze: (id: string) => data(api.POST("/api/v1/products/{id}/analyses", { params: { path: { id } }, body: { provider_profile: "mock", policy_version: "manifest.v1" } })),
+  match: (id: string, analysis_id: string | null) => data(api.POST("/api/v1/opportunities/{id}/matches", { params: { path: { id } }, body: { analysis_id } })),
+  blanks: (id: string, query: BlankQuery = {}, signal?: AbortSignal) => data(api.GET("/api/v1/suppliers/{id}/blanks", { params: { path: { id }, query }, signal })),
+  blank: (id: string, signal?: AbortSignal) => data(api.GET("/api/v1/blanks/{id}", { params: { path: { id } }, signal })),
+  generation: (id: string, signal?: AbortSignal) => data(api.GET("/api/v1/image-generations/{id}", { params: { path: { id } }, signal })),
+  retryGeneration: (id: string, confirm_ambiguous: boolean) => data(api.POST("/api/v1/image-generations/{id}/retry", { params: { path: { id } }, body: { confirm_ambiguous } })),
   runs: (query: PageQuery = {}, signal?: AbortSignal) => data(api.GET("/api/v1/development-runs", { params: { query }, signal })),
   run: (id: string, signal?: AbortSignal) => data(api.GET("/api/v1/development-runs/{id}", { params: { path: { id } }, signal })),
   events: (id: string, query: PageQuery = {}, signal?: AbortSignal) => data(api.GET("/api/v1/development-runs/{id}/events", { params: { path: { id }, query }, signal })),
