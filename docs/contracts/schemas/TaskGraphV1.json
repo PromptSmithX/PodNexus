@@ -1,0 +1,260 @@
+{
+  "$defs": {
+    "Box": {
+      "additionalProperties": false,
+      "properties": {
+        "h": {
+          "minimum": 1,
+          "title": "H",
+          "type": "integer"
+        },
+        "w": {
+          "minimum": 1,
+          "title": "W",
+          "type": "integer"
+        },
+        "x": {
+          "minimum": 0,
+          "title": "X",
+          "type": "integer"
+        },
+        "y": {
+          "minimum": 0,
+          "title": "Y",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ],
+      "title": "Box",
+      "type": "object"
+    },
+    "GenerationPromptV1": {
+      "additionalProperties": false,
+      "properties": {
+        "art_direction_hash": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Art Direction Hash",
+          "type": "string"
+        },
+        "negative_constraints": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 12,
+          "title": "Negative Constraints",
+          "type": "array"
+        },
+        "prompt": {
+          "maxLength": 1800,
+          "minLength": 1,
+          "title": "Prompt",
+          "type": "string"
+        },
+        "prompt_version": {
+          "title": "Prompt Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "prompt",
+        "prompt_version",
+        "art_direction_hash"
+      ],
+      "title": "GenerationPromptV1",
+      "type": "object"
+    },
+    "JsonValue": {},
+    "TaskOperation": {
+      "enum": [
+        "generate",
+        "normalize",
+        "recolor",
+        "mask",
+        "remove_bg",
+        "align",
+        "layout_only",
+        "resolve_mockup",
+        "compose",
+        "inspect",
+        "package"
+      ],
+      "title": "TaskOperation",
+      "type": "string"
+    },
+    "TaskProvider": {
+      "enum": [
+        "muse",
+        "cpu",
+        "gemini",
+        "storage"
+      ],
+      "title": "TaskProvider",
+      "type": "string"
+    },
+    "TaskSpecV1": {
+      "additionalProperties": false,
+      "properties": {
+        "budget_units": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Budget Units",
+          "type": "integer"
+        },
+        "depends_on": {
+          "items": {
+            "maxLength": 48,
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "type": "string"
+          },
+          "title": "Depends On",
+          "type": "array"
+        },
+        "input_task_keys": {
+          "items": {
+            "maxLength": 48,
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "type": "string"
+          },
+          "title": "Input Task Keys",
+          "type": "array"
+        },
+        "layer_id": {
+          "anyOf": [
+            {
+              "maxLength": 48,
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Layer Id"
+        },
+        "max_attempts": {
+          "default": 1,
+          "maximum": 3,
+          "minimum": 1,
+          "title": "Max Attempts",
+          "type": "integer"
+        },
+        "operation": {
+          "$ref": "#/$defs/TaskOperation"
+        },
+        "option_key": {
+          "anyOf": [
+            {
+              "maxLength": 48,
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Option Key"
+        },
+        "output_box": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Box"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "output_role": {
+          "title": "Output Role",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Params",
+          "type": "object"
+        },
+        "prompt": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GenerationPromptV1"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "provider": {
+          "$ref": "#/$defs/TaskProvider"
+        },
+        "qa": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Qa",
+          "type": "array"
+        },
+        "reference_task_keys": {
+          "items": {
+            "maxLength": 48,
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "type": "string"
+          },
+          "title": "Reference Task Keys",
+          "type": "array"
+        },
+        "task_key": {
+          "maxLength": 48,
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "title": "Task Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_key",
+        "operation",
+        "provider",
+        "output_role"
+      ],
+      "title": "TaskSpecV1",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "plan_hash": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Plan Hash",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "task-graph.v1",
+      "default": "task-graph.v1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "tasks": {
+      "items": {
+        "$ref": "#/$defs/TaskSpecV1"
+      },
+      "title": "Tasks",
+      "type": "array"
+    }
+  },
+  "required": [
+    "plan_hash",
+    "tasks"
+  ],
+  "title": "TaskGraphV1",
+  "type": "object"
+}

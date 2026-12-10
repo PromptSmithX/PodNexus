@@ -3,11 +3,16 @@ from uuid import UUID
 
 from pydantic import Field
 
-from app.schemas.enums import ProviderProfile, WorkflowMode
+from app.schemas.enums import MarketMode, PipelineKind, ProviderProfile, RunProfile, WorkflowMode
 from app.schemas.extraction import Contract, DecimalString
 
 
 class DevelopmentRunCreate(Contract):
+    profile: RunProfile = RunProfile.LEGACY
+    pipeline: PipelineKind = PipelineKind.LEGACY
+    market_mode: MarketMode = MarketMode.EXISTING
+    max_muse_submissions: int = Field(0, ge=0, le=400)
+    max_artwork_ideas: int = Field(0, ge=0, le=100)
     mode: WorkflowMode
     provider_profile: ProviderProfile = ProviderProfile.MOCK
     market_source_ids: list[UUID]
@@ -32,3 +37,11 @@ class RunCountersV2(Contract):
     qa_failed: int = Field(0, ge=0)
     images_succeeded: int = Field(0, ge=0)
     review_ready: int = Field(0, ge=0)
+    plans_created: int = Field(0, ge=0)
+    tasks_succeeded: int = Field(0, ge=0)
+    tasks_failed: int = Field(0, ge=0)
+    tasks_blocked: int = Field(0, ge=0)
+    muse_submissions: int = Field(0, ge=0)
+    assets_created: int = Field(0, ge=0)
+    qa_passed: int = Field(0, ge=0)
+    packages_validated: int = Field(0, ge=0)

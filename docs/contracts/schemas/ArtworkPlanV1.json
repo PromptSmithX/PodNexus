@@ -1,0 +1,751 @@
+{
+  "$defs": {
+    "ArtDirectionV1": {
+      "additionalProperties": false,
+      "properties": {
+        "forbid_baked_personalization": {
+          "const": true,
+          "default": true,
+          "title": "Forbid Baked Personalization",
+          "type": "boolean"
+        },
+        "lighting": {
+          "title": "Lighting",
+          "type": "string"
+        },
+        "motifs": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Motifs",
+          "type": "array"
+        },
+        "palette": {
+          "items": {
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "type": "string"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "Palette",
+          "type": "array"
+        },
+        "style": {
+          "title": "Style",
+          "type": "string"
+        }
+      },
+      "required": [
+        "style",
+        "palette",
+        "lighting",
+        "motifs"
+      ],
+      "title": "ArtDirectionV1",
+      "type": "object"
+    },
+    "BlockerCode": {
+      "enum": [
+        "BLOCKED_NO_CREDENTIALS",
+        "BLOCKED_SOURCE_PERMISSION",
+        "BLOCKED_MUSE_AUTH",
+        "BLOCKED_MUSE_CAPABILITY",
+        "BLOCKED_BUDGET",
+        "BLOCKED_NO_MATCH",
+        "BLOCKED_GEOMETRY",
+        "BLOCKED_RIGHTS",
+        "WAITING_LAYRA_IMPORT"
+      ],
+      "title": "BlockerCode",
+      "type": "string"
+    },
+    "Box": {
+      "additionalProperties": false,
+      "properties": {
+        "h": {
+          "minimum": 1,
+          "title": "H",
+          "type": "integer"
+        },
+        "w": {
+          "minimum": 1,
+          "title": "W",
+          "type": "integer"
+        },
+        "x": {
+          "minimum": 0,
+          "title": "X",
+          "type": "integer"
+        },
+        "y": {
+          "minimum": 0,
+          "title": "Y",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ],
+      "title": "Box",
+      "type": "object"
+    },
+    "Canvas": {
+      "additionalProperties": false,
+      "properties": {
+        "height": {
+          "maximum": 9000,
+          "minimum": 1,
+          "title": "Height",
+          "type": "integer"
+        },
+        "width": {
+          "maximum": 9000,
+          "minimum": 1,
+          "title": "Width",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "width",
+        "height"
+      ],
+      "title": "Canvas",
+      "type": "object"
+    },
+    "ChoiceOptionV1": {
+      "additionalProperties": false,
+      "properties": {
+        "color_hex": {
+          "anyOf": [
+            {
+              "pattern": "^#[0-9a-fA-F]{6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Color Hex"
+        },
+        "derivation": {
+          "enum": [
+            "master",
+            "recolor",
+            "generate"
+          ],
+          "title": "Derivation",
+          "type": "string"
+        },
+        "key": {
+          "maxLength": 48,
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "title": "Key",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "label",
+        "derivation"
+      ],
+      "title": "ChoiceOptionV1",
+      "type": "object"
+    },
+    "Framing": {
+      "enum": [
+        "canvas",
+        "box"
+      ],
+      "title": "Framing",
+      "type": "string"
+    },
+    "LayerSpecV1": {
+      "additionalProperties": false,
+      "properties": {
+        "align": {
+          "anyOf": [
+            {
+              "enum": [
+                "left",
+                "center",
+                "right"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Align"
+        },
+        "box": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Box"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "color": {
+          "anyOf": [
+            {
+              "pattern": "^#[0-9a-fA-F]{6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Color"
+        },
+        "corner_radius": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Corner Radius"
+        },
+        "curve_radius": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Curve Radius"
+        },
+        "default": {
+          "anyOf": [
+            {
+              "maxLength": 48,
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Default"
+        },
+        "fit": {
+          "anyOf": [
+            {
+              "enum": [
+                "cover",
+                "contain"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fit"
+        },
+        "font_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Font Id"
+        },
+        "framing": {
+          "$ref": "#/$defs/Framing"
+        },
+        "id": {
+          "maxLength": 48,
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "mask_shape": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MaskShape"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "max_length": {
+          "anyOf": [
+            {
+              "maximum": 64,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Length"
+        },
+        "options": {
+          "items": {
+            "$ref": "#/$defs/ChoiceOptionV1"
+          },
+          "title": "Options",
+          "type": "array"
+        },
+        "order": {
+          "minimum": 1,
+          "title": "Order",
+          "type": "integer"
+        },
+        "role": {
+          "title": "Role",
+          "type": "string"
+        },
+        "strokes": {
+          "items": {
+            "$ref": "#/$defs/TextStrokeV1"
+          },
+          "title": "Strokes",
+          "type": "array"
+        },
+        "text_transform": {
+          "anyOf": [
+            {
+              "enum": [
+                "none",
+                "upper",
+                "lower"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Text Transform"
+        },
+        "type": {
+          "$ref": "#/$defs/LayerType"
+        }
+      },
+      "required": [
+        "id",
+        "order",
+        "type",
+        "label",
+        "framing",
+        "role"
+      ],
+      "title": "LayerSpecV1",
+      "type": "object"
+    },
+    "LayerType": {
+      "enum": [
+        "image",
+        "choice",
+        "photo",
+        "text"
+      ],
+      "title": "LayerType",
+      "type": "string"
+    },
+    "MaskShape": {
+      "enum": [
+        "rect",
+        "rounded_rect",
+        "ellipse"
+      ],
+      "title": "MaskShape",
+      "type": "string"
+    },
+    "MockupSpecV1": {
+      "additionalProperties": false,
+      "properties": {
+        "blocker": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Blocker"
+        },
+        "height": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Height"
+        },
+        "print_box": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Box"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "rotation_deg": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rotation Deg"
+        },
+        "strategy": {
+          "enum": [
+            "licensed_blank",
+            "flat_artwork_only"
+          ],
+          "title": "Strategy",
+          "type": "string"
+        },
+        "width": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Width"
+        }
+      },
+      "required": [
+        "strategy"
+      ],
+      "title": "MockupSpecV1",
+      "type": "object"
+    },
+    "PrintSpecV1": {
+      "additionalProperties": false,
+      "properties": {
+        "dpi": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dpi"
+        },
+        "height_mm": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Height Mm"
+        },
+        "source": {
+          "title": "Source",
+          "type": "string"
+        },
+        "width_mm": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Width Mm"
+        }
+      },
+      "required": [
+        "source"
+      ],
+      "title": "PrintSpecV1",
+      "type": "object"
+    },
+    "ReservedRegionV1": {
+      "additionalProperties": false,
+      "properties": {
+        "box": {
+          "$ref": "#/$defs/Box"
+        },
+        "id": {
+          "maxLength": 48,
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "photo",
+            "text",
+            "safe"
+          ],
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "box"
+      ],
+      "title": "ReservedRegionV1",
+      "type": "object"
+    },
+    "SupplierPinV1": {
+      "additionalProperties": false,
+      "properties": {
+        "blank_revision_id": {
+          "format": "uuid",
+          "title": "Blank Revision Id",
+          "type": "string"
+        },
+        "external_ids": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "External Ids",
+          "type": "object"
+        },
+        "geometry_status": {
+          "default": "unknown",
+          "enum": [
+            "verified",
+            "partial",
+            "unknown"
+          ],
+          "title": "Geometry Status",
+          "type": "string"
+        },
+        "print_template_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Print Template Id"
+        },
+        "product_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Product Url"
+        },
+        "supplier_match_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Supplier Match Id"
+        },
+        "url_kind": {
+          "default": "unknown",
+          "enum": [
+            "product_detail",
+            "catalog_fallback",
+            "unknown"
+          ],
+          "title": "Url Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "blank_revision_id"
+      ],
+      "title": "SupplierPinV1",
+      "type": "object"
+    },
+    "TextStrokeV1": {
+      "additionalProperties": false,
+      "properties": {
+        "color": {
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "title": "Color",
+          "type": "string"
+        },
+        "width": {
+          "maximum": 64,
+          "minimum": 0,
+          "title": "Width",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "color",
+        "width"
+      ],
+      "title": "TextStrokeV1",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "art_direction": {
+      "$ref": "#/$defs/ArtDirectionV1"
+    },
+    "blockers": {
+      "items": {
+        "$ref": "#/$defs/BlockerCode"
+      },
+      "title": "Blockers",
+      "type": "array"
+    },
+    "canvas": {
+      "$ref": "#/$defs/Canvas"
+    },
+    "idea_revision_id": {
+      "format": "uuid",
+      "title": "Idea Revision Id",
+      "type": "string"
+    },
+    "layers": {
+      "items": {
+        "$ref": "#/$defs/LayerSpecV1"
+      },
+      "minItems": 1,
+      "title": "Layers",
+      "type": "array"
+    },
+    "mockup": {
+      "$ref": "#/$defs/MockupSpecV1"
+    },
+    "package_grade": {
+      "enum": [
+        "production",
+        "draft"
+      ],
+      "title": "Package Grade",
+      "type": "string"
+    },
+    "planner_model": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Planner Model"
+    },
+    "print": {
+      "$ref": "#/$defs/PrintSpecV1"
+    },
+    "prompt_version": {
+      "title": "Prompt Version",
+      "type": "string"
+    },
+    "reserved_regions": {
+      "items": {
+        "$ref": "#/$defs/ReservedRegionV1"
+      },
+      "title": "Reserved Regions",
+      "type": "array"
+    },
+    "schema_version": {
+      "const": "artwork-plan.v1",
+      "default": "artwork-plan.v1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "supplier": {
+      "$ref": "#/$defs/SupplierPinV1"
+    }
+  },
+  "required": [
+    "idea_revision_id",
+    "supplier",
+    "canvas",
+    "print",
+    "art_direction",
+    "layers",
+    "mockup",
+    "package_grade",
+    "prompt_version"
+  ],
+  "title": "ArtworkPlanV1",
+  "type": "object"
+}

@@ -96,11 +96,54 @@ def test_openapi_has_all_endpoint_contracts():
         "/api/v1/image-generations/{generation_id}": ["get"],
         "/api/v1/image-generations/{generation_id}/outputs/{n}": ["get"],
         "/api/v1/image-generations/{generation_id}/retry": ["post"],
+        "/api/v1/opportunities": ["get"],
+        "/api/v1/opportunities/{id}": ["get"],
+        "/api/v1/products/{id}/analyses": ["post", "get"],
+        "/api/v1/opportunities/{id}/matches": ["post", "get"],
+        "/api/v1/suppliers": ["get", "post"],
+        "/api/v1/suppliers/{id}/blanks": ["get"],
+        "/api/v1/suppliers/{id}/imports/preview": ["post"],
+        "/api/v1/suppliers/{id}/imports/{import_id}/commit": ["post"],
+        "/api/v1/blanks/{id}": ["get"],
+        "/api/v1/matches/{id}/review": ["post"],
+        "/api/v1/sourcing-requests": ["get"],
+        "/api/v1/ideas": ["get"],
+        "/api/v1/ideas/{id}": ["get"],
+        "/api/v1/ideas/{id}/revisions": ["post"],
+        "/api/v1/ideas/{id}/reviews": ["post"],
+        "/api/v1/ideas/{id}/visuals": ["post"],
+        "/api/v1/ideas/{id}/brief": ["get"],
+        "/api/v1/ideas/{id}/brief.md": ["get"],
+        "/api/v1/development-runs": ["post", "get"],
+        "/api/v1/development-runs/{id}": ["get"],
+        "/api/v1/development-runs/{id}/events": ["get"],
+        "/api/v1/development-runs/{id}/cancel": ["post"],
+        "/api/v1/development-jobs/{id}/retry": ["post"],
+        "/api/v1/ai/providers/status": ["get"],
+        "/api/v1/ai/usage": ["get"],
     }
-    for path, methods in original_operations.items():
-        assert set(methods).issubset(schema["paths"][path])
-    assert len(schema["paths"]) == 49
-    assert sum(len(operations) for operations in schema["paths"].values()) == 56
+    new_operations = {
+        "/api/v1/suppliers/{id}/sync-runs": ["post", "get"],
+        "/api/v1/suppliers/{id}/sync-runs/{run_id}": ["get"],
+        "/api/v1/development-runs/{id}/resume": ["post"],
+        "/api/v1/setup/status": ["get"],
+        "/api/v1/settings/connections/{provider}": ["put"],
+        "/api/v1/settings/connections/{provider}/check": ["post"],
+        "/api/v1/settings/budgets": ["put"],
+        "/api/v1/ideas/{id}/artwork-plan": ["get"],
+        "/api/v1/ideas/{id}/artwork-assets": ["get"],
+        "/api/v1/artwork-assets/{asset_id}/content": ["get"],
+        "/api/v1/ideas/{id}/artwork-tasks/{task_key}/retry": ["post"],
+        "/api/v1/ideas/{id}/artwork-qa": ["get"],
+        "/api/v1/ideas/{id}/artwork-preview": ["post"],
+        "/api/v1/ideas/{id}/packages": ["get"],
+        "/api/v1/ideas/{id}/packages/{package_id}/download": ["get"],
+        "/api/v1/automation/schedule": ["get", "put"],
+    }
+    for path, methods in (original_operations | new_operations).items():
+        assert set(methods) == set(schema["paths"][path])
+    assert len(schema["paths"]) == 65
+    assert sum(len(operations) for operations in schema["paths"].values()) == 74
     assert schema["paths"]["/api/v1/crawl-runs"]["post"]["responses"]["202"]
     assert "ResearchExport" in schema["components"]["schemas"]
 

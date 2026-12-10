@@ -19,6 +19,15 @@ async function data<T>(
   if (result.data === undefined) throw new Error("API không trả về dữ liệu.");
   return result.data;
 }
+type RunCreateInput = Schema<"DevelopmentRunCreate-Input">;
+type RunDefaultKey =
+  | "profile"
+  | "pipeline"
+  | "market_mode"
+  | "max_muse_submissions"
+  | "max_artwork_ideas";
+type RunCreateBody = Omit<RunCreateInput, RunDefaultKey> &
+  Partial<Pick<RunCreateInput, RunDefaultKey>>;
 type PageQuery = { cursor?: string | null; limit?: number };
 export const phase2 = {
   ideas: (query: IdeaQuery = {}, signal?: AbortSignal) =>
@@ -85,10 +94,17 @@ export const phase2 = {
         signal,
       }),
     ),
-  createRun: (body: Schema<"DevelopmentRunCreate-Input">) =>
+  createRun: (body: RunCreateBody) =>
     data(
       api.POST("/api/v1/development-runs", {
-        body,
+        body: {
+          profile: "legacy",
+          pipeline: "legacy",
+          market_mode: "existing",
+          max_muse_submissions: 0,
+          max_artwork_ideas: 0,
+          ...body,
+        },
         headers: { "Idempotency-Key": crypto.randomUUID() },
       }),
     ),

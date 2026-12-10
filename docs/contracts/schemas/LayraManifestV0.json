@@ -1,0 +1,455 @@
+{
+  "$defs": {
+    "Box": {
+      "additionalProperties": false,
+      "properties": {
+        "h": {
+          "minimum": 1,
+          "title": "H",
+          "type": "integer"
+        },
+        "w": {
+          "minimum": 1,
+          "title": "W",
+          "type": "integer"
+        },
+        "x": {
+          "minimum": 0,
+          "title": "X",
+          "type": "integer"
+        },
+        "y": {
+          "minimum": 0,
+          "title": "Y",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ],
+      "title": "Box",
+      "type": "object"
+    },
+    "Canvas": {
+      "additionalProperties": false,
+      "properties": {
+        "height": {
+          "maximum": 9000,
+          "minimum": 1,
+          "title": "Height",
+          "type": "integer"
+        },
+        "width": {
+          "maximum": 9000,
+          "minimum": 1,
+          "title": "Width",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "width",
+        "height"
+      ],
+      "title": "Canvas",
+      "type": "object"
+    },
+    "Framing": {
+      "enum": [
+        "canvas",
+        "box"
+      ],
+      "title": "Framing",
+      "type": "string"
+    },
+    "LayerType": {
+      "enum": [
+        "image",
+        "choice",
+        "photo",
+        "text"
+      ],
+      "title": "LayerType",
+      "type": "string"
+    },
+    "LayraGenerationV0": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "title": "Model",
+          "type": "string"
+        },
+        "notes": {
+          "title": "Notes",
+          "type": "string"
+        },
+        "tool": {
+          "title": "Tool",
+          "type": "string"
+        },
+        "upscaler": {
+          "title": "Upscaler",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool",
+        "model",
+        "upscaler",
+        "notes"
+      ],
+      "title": "LayraGenerationV0",
+      "type": "object"
+    },
+    "LayraLayerV0": {
+      "additionalProperties": false,
+      "properties": {
+        "align": {
+          "anyOf": [
+            {
+              "enum": [
+                "left",
+                "center",
+                "right"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Align"
+        },
+        "box": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Box"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "color": {
+          "anyOf": [
+            {
+              "pattern": "^#[0-9a-fA-F]{6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Color"
+        },
+        "default": {
+          "anyOf": [
+            {
+              "maxLength": 48,
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Default"
+        },
+        "fit": {
+          "anyOf": [
+            {
+              "enum": [
+                "cover",
+                "contain"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fit"
+        },
+        "folder": {
+          "anyOf": [
+            {
+              "maxLength": 48,
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Folder"
+        },
+        "font": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Font"
+        },
+        "framing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Framing"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "maxLength": {
+          "anyOf": [
+            {
+              "maximum": 64,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Maxlength"
+        },
+        "strokes": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/TextStrokeV1"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Strokes"
+        },
+        "type": {
+          "$ref": "#/$defs/LayerType"
+        }
+      },
+      "required": [
+        "type",
+        "label"
+      ],
+      "title": "LayraLayerV0",
+      "type": "object"
+    },
+    "LayraMockupV0": {
+      "additionalProperties": false,
+      "properties": {
+        "folder": {
+          "maxLength": 48,
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "title": "Folder",
+          "type": "string"
+        },
+        "height": {
+          "minimum": 1,
+          "title": "Height",
+          "type": "integer"
+        },
+        "printBox": {
+          "$ref": "#/$defs/Box"
+        },
+        "rotation": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rotation"
+        },
+        "width": {
+          "minimum": 1,
+          "title": "Width",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "folder",
+        "width",
+        "height",
+        "printBox"
+      ],
+      "title": "LayraMockupV0",
+      "type": "object"
+    },
+    "LayraPrintV0": {
+      "additionalProperties": false,
+      "properties": {
+        "dpi": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dpi"
+        },
+        "heightMm": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Heightmm"
+        },
+        "widthMm": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Widthmm"
+        }
+      },
+      "title": "LayraPrintV0",
+      "type": "object"
+    },
+    "LayraRightsV0": {
+      "additionalProperties": false,
+      "properties": {
+        "fonts": {
+          "title": "Fonts",
+          "type": "string"
+        },
+        "humanEdited": {
+          "title": "Humanedited",
+          "type": "boolean"
+        },
+        "referenceImages": {
+          "title": "Referenceimages",
+          "type": "string"
+        }
+      },
+      "required": [
+        "fonts",
+        "referenceImages",
+        "humanEdited"
+      ],
+      "title": "LayraRightsV0",
+      "type": "object"
+    },
+    "TextStrokeV1": {
+      "additionalProperties": false,
+      "properties": {
+        "color": {
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "title": "Color",
+          "type": "string"
+        },
+        "width": {
+          "maximum": 64,
+          "minimum": 0,
+          "title": "Width",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "color",
+        "width"
+      ],
+      "title": "TextStrokeV1",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "canvas": {
+      "$ref": "#/$defs/Canvas"
+    },
+    "generation": {
+      "$ref": "#/$defs/LayraGenerationV0"
+    },
+    "id": {
+      "maxLength": 48,
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "title": "Id",
+      "type": "string"
+    },
+    "layers": {
+      "items": {
+        "$ref": "#/$defs/LayraLayerV0"
+      },
+      "title": "Layers",
+      "type": "array"
+    },
+    "mockups": {
+      "items": {
+        "$ref": "#/$defs/LayraMockupV0"
+      },
+      "title": "Mockups",
+      "type": "array"
+    },
+    "print": {
+      "$ref": "#/$defs/LayraPrintV0"
+    },
+    "rights": {
+      "$ref": "#/$defs/LayraRightsV0"
+    },
+    "schemaVersion": {
+      "const": "layra-artwork-package.v0",
+      "default": "layra-artwork-package.v0",
+      "title": "Schemaversion",
+      "type": "string"
+    },
+    "title": {
+      "title": "Title",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "title",
+    "canvas",
+    "print",
+    "layers",
+    "mockups",
+    "generation",
+    "rights"
+  ],
+  "title": "LayraManifestV0",
+  "type": "object"
+}

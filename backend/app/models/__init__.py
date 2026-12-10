@@ -469,6 +469,10 @@ class ProductAnalysis(Entity, Base):
 
 class Supplier(Entity, Base):
     __tablename__ = "suppliers"
+    connector: Mapped[str | None] = mapped_column(Text)
+    connector_config: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, default=dict, server_default=text("'{}'::jsonb")
+    )
     code: Mapped[str] = mapped_column(Text, unique=True)
     name: Mapped[str] = mapped_column(Text)
     approval_status: Mapped[SupplierApproval] = mapped_column(enum_type(SupplierApproval))
@@ -513,7 +517,23 @@ class SupplierBlank(Entity, Base):
 
 class BlankRevision(Entity, Base):
     __tablename__ = "blank_revisions"
+    external_ids: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, default=dict, server_default=text("'{}'::jsonb")
+    )
+    geometry_status: Mapped[str] = mapped_column(Text, default="unknown", server_default="unknown")
+    product_url: Mapped[str | None] = mapped_column(Text)
+    url_kind: Mapped[str] = mapped_column(Text, default="unknown", server_default="unknown")
+    url_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    url_evidence: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, default=dict, server_default=text("'{}'::jsonb")
+    )
     __table_args__ = (
+        CheckConstraint(
+            "geometry_status IN ('verified','partial','unknown')", name="ck_blank_geometry_status"
+        ),
+        CheckConstraint(
+            "url_kind IN ('product_detail','catalog_fallback','unknown')", name="ck_blank_url_kind"
+        ),
         UniqueConstraint("blank_id", "revision"),
         UniqueConstraint("blank_id", "content_hash"),
         Index(
@@ -773,3 +793,250 @@ class AIBudgetReservation(Entity, Base):
     status: Mapped[ReservationStatus] = mapped_column(enum_type(ReservationStatus))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ArtworkEntity(Entity):
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, server_default=text("now()")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, server_default=text("now()")
+    )
+
+
+class SupplierSyncRun(ArtworkEntity, Base):
+    __tablename__ = "supplier_sync_runs"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('queued','running','succeeded','partial','failed','blocked')",
+            name="ck_supplier_sync_status",
+        ),
+        CheckConstraint("trigger IN ('manual','schedule','run')", name="ck_supplier_sync_trigger"),
+        Index(
+            "uq_supplier_active_sync",
+            "supplier_id",
+            unique=True,
+            postgresql_where=text("status IN ('queued','running')"),
+        ),
+    )
+    supplier_id: Mapped[UUID] = mapped_column(ForeignKey("suppliers.id"))
+    connector: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text, default="queued")
+    trigger: Mapped[str] = mapped_column(Text, default="manual")
+    workflow_run_id: Mapped[UUID | None] = mapped_column(ForeignKey("workflow_runs.id"))
+    checkpoint: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, default=dict, server_default=text("'{}'::jsonb")
+    )
+    counters: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, default=dict, server_default=text("'{}'::jsonb")
+    )
+    error: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    lease_owner: Mapped[str | None] = mapped_column(Text)
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    attempt: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ArtworkPlan(ArtworkEntity, Base):
+    __tablename__ = "artwork_plans"
+    __table_args__ = (
+        UniqueConstraint("idea_revision_id", "plan_hash"),
+        UniqueConstraint("idea_revision_id", "revision"),
+        CheckConstraint(
+            "status IN ('draft','executable','blocked','superseded')", name="ck_artwork_plan_status"
+        ),
+        CheckConstraint("revision >= 1", name="ck_artwork_plan_revision"),
+    )
+    idea_revision_id: Mapped[UUID] = mapped_column(ForeignKey("idea_revisions.id"))
+    blank_revision_id: Mapped[UUID] = mapped_column(ForeignKey("blank_revisions.id"))
+    revision: Mapped[int] = mapped_column(Integer)
+    schema_version: Mapped[str] = mapped_column(Text, default="artwork-plan.v1")
+    plan: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    plan_hash: Mapped[str] = mapped_column(CHAR(64))
+    status: Mapped[str] = mapped_column(Text, default="draft")
+    blockers: Mapped[list[Any]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb")
+    )
+    workflow_run_id: Mapped[UUID | None] = mapped_column(ForeignKey("workflow_runs.id"))
+
+
+class ArtworkTask(ArtworkEntity, Base):
+    __tablename__ = "artwork_tasks"
+    __table_args__ = (
+        UniqueConstraint("plan_id", "task_key", "revision"),
+        Index("ix_artwork_tasks_state_available_at", "state", "available_at"),
+        CheckConstraint(
+            "state IN ('queued','waiting_dependencies','running','submitted','retry_wait','succeeded','failed','blocked','ambiguous','canceled','skipped')",
+            name="ck_artwork_task_state",
+        ),
+        CheckConstraint(
+            "attempt >= 0 AND max_attempts BETWEEN 1 AND 3 AND revision >= 1",
+            name="ck_artwork_task_attempt",
+        ),
+    )
+    plan_id: Mapped[UUID] = mapped_column(ForeignKey("artwork_plans.id"))
+    task_key: Mapped[str] = mapped_column(Text)
+    revision: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    operation: Mapped[str] = mapped_column(Text)
+    provider: Mapped[str] = mapped_column(Text)
+    layer_id: Mapped[str | None] = mapped_column(Text)
+    option_key: Mapped[str | None] = mapped_column(Text)
+    depends_on: Mapped[list[Any]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb")
+    )
+    spec: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    request_hash: Mapped[str] = mapped_column(CHAR(64))
+    state: Mapped[str] = mapped_column(Text, default="queued")
+    blocked_reason: Mapped[str | None] = mapped_column(Text)
+    root_task_key: Mapped[str | None] = mapped_column(Text)
+    image_generation_id: Mapped[UUID | None] = mapped_column(ForeignKey("image_generations.id"))
+    attempt: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    max_attempts: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    lease_owner: Mapped[str | None] = mapped_column(Text)
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    usage: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, default=dict, server_default=text("'{}'::jsonb")
+    )
+
+
+class ArtworkTaskAttempt(ArtworkEntity, Base):
+    __tablename__ = "artwork_task_attempts"
+    __table_args__ = (
+        UniqueConstraint("task_id", "attempt"),
+        CheckConstraint(
+            "state IN ('queued','waiting_dependencies','running','submitted','retry_wait','succeeded','failed','blocked','ambiguous','canceled','skipped')",
+            name="ck_artwork_attempt_state",
+        ),
+        CheckConstraint("attempt >= 1", name="ck_artwork_attempt_number"),
+    )
+    task_id: Mapped[UUID] = mapped_column(ForeignKey("artwork_tasks.id"))
+    attempt: Mapped[int] = mapped_column(Integer)
+    state: Mapped[str] = mapped_column(Text)
+    provider_handle: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, default=dict, server_default=text("'{}'::jsonb")
+    )
+    request_hash: Mapped[str] = mapped_column(CHAR(64))
+    error: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ArtworkAsset(ArtworkEntity, Base):
+    __tablename__ = "artwork_assets"
+    __table_args__ = (
+        Index("ix_artwork_assets_plan_layer_option", "plan_id", "layer_id", "option_key"),
+    )
+    plan_id: Mapped[UUID] = mapped_column(ForeignKey("artwork_plans.id"))
+    task_id: Mapped[UUID] = mapped_column(ForeignKey("artwork_tasks.id"))
+    layer_id: Mapped[str | None] = mapped_column(Text)
+    option_key: Mapped[str | None] = mapped_column(Text)
+    role: Mapped[str] = mapped_column(Text)
+    storage_key: Mapped[str] = mapped_column(Text)
+    sha256: Mapped[str] = mapped_column(CHAR(64))
+    mime: Mapped[str] = mapped_column(Text)
+    width: Mapped[int | None] = mapped_column(Integer)
+    height: Mapped[int | None] = mapped_column(Integer)
+    mode: Mapped[str | None] = mapped_column(Text)
+    has_alpha: Mapped[bool] = mapped_column(Boolean)
+    parent_asset_ids: Mapped[list[Any]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb")
+    )
+    provenance: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, default=dict, server_default=text("'{}'::jsonb")
+    )
+    rights: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, default=dict, server_default=text("'{}'::jsonb")
+    )
+    stale: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+
+
+class ArtworkQARun(ArtworkEntity, Base):
+    __tablename__ = "artwork_qa_runs"
+    __table_args__ = (
+        UniqueConstraint("plan_id", "input_hash", "rules_version"),
+        CheckConstraint(
+            "overall IN ('pass','warn','fail','unknown')", name="ck_artwork_qa_overall"
+        ),
+    )
+    plan_id: Mapped[UUID] = mapped_column(ForeignKey("artwork_plans.id"))
+    input_hash: Mapped[str] = mapped_column(CHAR(64))
+    rules_version: Mapped[str] = mapped_column(Text)
+    report: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    overall: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text)
+
+
+class ArtworkPackage(ArtworkEntity, Base):
+    __tablename__ = "artwork_packages"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('draft','package_validated','invalid')", name="ck_artwork_package_status"
+        ),
+        CheckConstraint(
+            "layra_status IN ('waiting_layra_import','layra_imported')",
+            name="ck_artwork_package_layra_status",
+        ),
+        UniqueConstraint("idea_id", "version"),
+    )
+    plan_id: Mapped[UUID] = mapped_column(ForeignKey("artwork_plans.id"))
+    idea_id: Mapped[UUID] = mapped_column(ForeignKey("product_ideas.id"))
+    export_key: Mapped[str] = mapped_column(CHAR(64), unique=True)
+    version: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(Text, default="draft")
+    layra_status: Mapped[str] = mapped_column(Text, default="waiting_layra_import")
+    manifest: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    manifest_sha256: Mapped[str | None] = mapped_column(CHAR(64))
+    zip_storage_key: Mapped[str | None] = mapped_column(Text)
+    zip_sha256: Mapped[str | None] = mapped_column(CHAR(64))
+    size_bytes: Mapped[int | None] = mapped_column(Integer)
+    validation: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, default=dict, server_default=text("'{}'::jsonb")
+    )
+    stale: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+
+
+class LayraReceipt(ArtworkEntity, Base):
+    __tablename__ = "layra_receipts"
+    package_id: Mapped[UUID] = mapped_column(ForeignKey("artwork_packages.id"))
+    package_sha256: Mapped[str] = mapped_column(CHAR(64))
+    template_id: Mapped[str] = mapped_column(Text)
+    schema_revision: Mapped[str] = mapped_column(Text)
+    result: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ProviderQuotaReservation(ArtworkEntity, Base):
+    __tablename__ = "provider_quota_reservations"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('reserved','consumed','released','uncertain')",
+            name="ck_provider_quota_status",
+        ),
+        CheckConstraint("units > 0", name="ck_provider_quota_units"),
+        Index("ix_provider_quota_scope_provider", "scope_key", "provider"),
+    )
+    scope_key: Mapped[str] = mapped_column(Text)
+    provider: Mapped[str] = mapped_column(Text)
+    workflow_run_id: Mapped[UUID | None] = mapped_column(ForeignKey("workflow_runs.id"))
+    artwork_task_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("artwork_tasks.id"), unique=True
+    )
+    units: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(Text, default="reserved")
+
+
+class AppSetting(Base):
+    __tablename__ = "app_settings"
+    key: Mapped[str] = mapped_column(Text, primary_key=True)
+    value: Mapped[dict[str, Any] | list[Any] | str | int | float | bool | None] = mapped_column(
+        JSONB, nullable=False
+    )
+    updated_by: Mapped[str | None] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, server_default=text("now()")
+    )

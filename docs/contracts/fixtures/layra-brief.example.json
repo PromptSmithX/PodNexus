@@ -1,0 +1,79 @@
+{
+  "schemaVersion": "layra-artwork-package.v0",
+  "id": "orn-paw-memorial-01",
+  "title": "Paw Memorial Ornament",
+  "canvas": {
+    "width": 2362,
+    "height": 1181
+  },
+  "print": {
+    "widthMm": 200,
+    "heightMm": 100,
+    "dpi": 300
+  },
+  "layers": [
+    {
+      "folder": "01-background",
+      "type": "choice",
+      "label": "Choose Background Color",
+      "framing": "canvas",
+      "default": "red"
+    },
+    {
+      "folder": "02-photo",
+      "type": "photo",
+      "label": "Upload Photo",
+      "box": {
+        "x": 301,
+        "y": 634,
+        "w": 590,
+        "h": 459
+      },
+      "fit": "cover"
+    },
+    {
+      "type": "text",
+      "label": "Enter Name",
+      "box": {
+        "x": 460,
+        "y": 980,
+        "w": 276,
+        "h": 59
+      },
+      "maxLength": 12,
+      "font": "TênFont",
+      "color": "#000000",
+      "strokes": [
+        {
+          "color": "#ffffff",
+          "width": 8
+        }
+      ],
+      "align": "center"
+    }
+  ],
+  "mockups": [
+    {
+      "folder": "tree",
+      "width": 2048,
+      "height": 2048,
+      "printBox": {
+        "x": 560,
+        "y": 420,
+        "w": 930,
+        "h": 465
+      }
+    }
+  ],
+  "generation": {
+    "tool": "",
+    "model": "",
+    "upscaler": "",
+    "notes": ""
+  },
+  "rights": {
+    "fonts": "",
+    "referenceImages": "",
+    "humanEdited": true
+  }
+}

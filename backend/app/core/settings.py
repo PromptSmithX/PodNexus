@@ -1,14 +1,59 @@
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import Field, SecretStr
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic.fields import FieldInfo
+from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
+
+from app.core.secrets_file import read_secrets, secrets_path
+
+
+class SetupSecretsSource(PydanticBaseSettingsSource):
+    def __init__(self, settings_cls: type[BaseSettings], path: Path) -> None:
+        super().__init__(settings_cls)
+        self.path = path
+
+    def get_field_value(self, field: FieldInfo, field_name: str) -> tuple[Any, str, bool]:
+        return self().get(field_name), field_name, False
+
+    def __call__(self) -> dict[str, str]:
+        return read_secrets(self.path)
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", env_ignore_empty=True)
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        path = Path(init_settings().get("podnexus_secrets_file", secrets_path()))
+        setup_source = SetupSecretsSource(settings_cls, path)
+        return init_settings, setup_source, env_settings, dotenv_settings, file_secret_settings
+
+    printify_api_token: SecretStr | None = None
+    printify_api_base: str = "https://api.printify.com"
+    printify_user_agent: str = "PodNexus/0.1"
+    printify_sync_interval_hours: int = Field(24, ge=1)
+    printify_target_market: str = "US"
+    printify_max_concurrency: int = Field(2, ge=1)
+    printify_min_delay_seconds: float = Field(0.5, ge=0)
+    printify_max_delay_seconds: float = Field(1.5, ge=0)
+    printify_max_requests_per_sync: int = Field(2000, ge=1)
+    podnexus_secrets_file: Path = Path("data/secrets/podnexus.env")
+    daily_idea_target: int = Field(100, ge=1, le=100)
+    muse_max_submissions_per_run: int = Field(0, ge=0)
+    muse_max_submissions_per_day: int = Field(0, ge=0)
+    artwork_qa_retry_max: int = Field(1, ge=0)
+    artwork_max_canvas_px: int = Field(9000, ge=1, le=9000)
+    public_ui_url: str = "http://localhost:3000"
 
     app_env: str = "development"
     database_url: str = "postgresql+psycopg://pod:pod@localhost:5432/pod"
@@ -74,6 +119,19 @@ def ai_live_ready(settings: Settings) -> tuple[bool, list[str]]:
     return not reasons, reasons
 
 
-@lru_cache
-def get_settings() -> Settings:
+@lru_cache(maxsize=1)
+def _cached_settings(path: str, mtime_ns: int | None, size: int | None) -> Settings:
     return Settings()
+
+
+def get_settings() -> Settings:
+    path = secrets_path()
+    try:
+        stat = path.stat()
+        stamp, size = stat.st_mtime_ns, stat.st_size
+    except FileNotFoundError:
+        stamp, size = None, None
+    return _cached_settings(str(path.absolute()), stamp, size)
+
+
+get_settings.cache_clear = _cached_settings.cache_clear  # type: ignore[attr-defined]

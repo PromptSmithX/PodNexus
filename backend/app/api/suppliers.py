@@ -5,12 +5,14 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, UploadFile
+from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.auth import Principal, authenticate, require_admin
 from app.api.pagination import cursor_scope, paginate
+from app.api.setup import STUB_ERRORS, artwork_not_implemented
 from app.db import get_session
 from app.models import BlankRevision, PrintTemplate, SourcingRequest, Supplier, SupplierBlank
 from app.schemas.ai import (
@@ -26,6 +28,7 @@ from app.schemas.ai import (
 )
 from app.schemas.api import ErrorEnvelope, Page
 from app.schemas.enums import Availability, SupplierApproval, TemplateStatus
+from app.schemas.setup import SupplierSyncRunV1
 from app.suppliers.importer import MAX_BYTES, commit_import, preview_import
 from app.suppliers.matching import match_item, review_match
 from app.suppliers.queries import blank_detail, blank_item
@@ -239,3 +242,34 @@ def get_sourcing_requests(
         cursor=cursor,
         convert=lambda row: SourcingRequestItem.model_validate(row[0], from_attributes=True),
     )
+
+
+@router.post(
+    "/suppliers/{id}/sync-runs",
+    status_code=202,
+    response_model=SupplierSyncRunV1,
+    responses=STUB_ERRORS,
+    dependencies=[Depends(require_admin)],
+)
+def post_supplier_sync(id: UUID) -> JSONResponse:
+    return artwork_not_implemented()
+
+
+@router.get(
+    "/suppliers/{id}/sync-runs",
+    response_model=list[SupplierSyncRunV1],
+    responses=STUB_ERRORS,
+    dependencies=[Depends(authenticate)],
+)
+def get_supplier_syncs(id: UUID) -> JSONResponse:
+    return artwork_not_implemented()
+
+
+@router.get(
+    "/suppliers/{id}/sync-runs/{run_id}",
+    response_model=SupplierSyncRunV1,
+    responses=STUB_ERRORS,
+    dependencies=[Depends(authenticate)],
+)
+def get_supplier_sync(id: UUID, run_id: UUID) -> JSONResponse:
+    return artwork_not_implemented(run_id=run_id)
