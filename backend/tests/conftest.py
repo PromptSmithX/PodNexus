@@ -19,6 +19,12 @@ BACKEND_ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture(autouse=True)
+def isolate_setup_secrets(monkeypatch, tmp_path):
+    """Tests never read the operator's real setup secrets file."""
+    monkeypatch.setenv("PODNEXUS_SECRETS_FILE", str(tmp_path / "podnexus-secrets-absent.env"))
+
+
+@pytest.fixture(autouse=True)
 def forbid_live_http(monkeypatch):
     async def blocked(*args, **kwargs):
         raise AssertionError("Live HTTP is forbidden in tests; use MockTransport or FixtureFetcher")
