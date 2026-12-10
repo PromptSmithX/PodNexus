@@ -1,11 +1,3 @@
-from uuid import UUID
-
-import pytest
-from fastapi.testclient import TestClient
-
-from app.api.main import create_app
-from app.schemas.errors import ArtworkErrorV1
-
 ID = "00000000-0000-4000-8000-000000000001"
 BUDGET = dict(
     gemini_run_usd="0",
@@ -23,44 +15,8 @@ SCHEDULE = dict(
     daily_idea_target=100,
     production_quota=0,
 )
-CASES = [
-    ("GET", "/setup/status", None, False),
-    ("PUT", "/settings/connections/gemini", {"secret": "SYNTHETIC-key", "settings": {}}, True),
-    ("POST", "/settings/connections/printify/check?live=false", None, True),
-    ("PUT", "/settings/budgets", BUDGET, True),
-    ("POST", f"/development-runs/{ID}/resume", None, True),
-    ("GET", "/automation/schedule", None, False),
-    ("PUT", "/automation/schedule", SCHEDULE, True),
-]
-
-
-@pytest.fixture
-def client(monkeypatch):
-    monkeypatch.setenv("APP_ENV", "test")
-    monkeypatch.setenv(
-        "API_KEYS", "SYNTHETIC-admin:admin:fixture,SYNTHETIC-reader:researcher:fixture"
-    )
-    with TestClient(create_app()) as client:
-        yield client
-
-
-@pytest.mark.parametrize("method,path,body,admin", CASES)
-def test_stub_contract_and_auth(client, method, path, body, admin):
-    assert client.request(method, "/api/v1" + path, json=body).status_code == 401
-    reader = client.request(
-        method, "/api/v1" + path, json=body, headers={"X-API-Key": "SYNTHETIC-reader"}
-    )
-    assert reader.status_code == (403 if admin else 501)
-    response = client.request(
-        method, "/api/v1" + path, json=body, headers={"X-API-Key": "SYNTHETIC-admin"}
-    )
-    assert response.status_code == 501
-    error = ArtworkErrorV1.model_validate(response.json())
-    assert error.code == "not_implemented" and error.action and error.message
-    assert not error.retryable
-    assert "SYNTHETIC-key" not in response.text
-    if "/resume" in path:
-        assert error.run_id == UUID(ID)
+# Every M4A stub route is now implemented; their behaviour is covered by each
+# module's own API tests. This file keeps the cross-cutting secret check.
 
 
 def test_response_schemas_never_contain_secret(client):

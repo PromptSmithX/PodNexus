@@ -94,6 +94,10 @@ class Worker:
         self.sessions = sessions or session_factory()
         register_default_adapters()
         self.settings = settings or get_settings()
+        self._reload_setup_settings = settings is None
+        from app.setup.worker import WorkerSetupHooks
+
+        self._setup_hooks = WorkerSetupHooks()
         self.store = store or LocalObjectStore(self.settings.object_storage_path)
         self.fixtures_root = fixtures_root
         self.fetcher_factory = fetcher_factory
@@ -372,6 +376,9 @@ class Worker:
         """Drain ready jobs in round-robin (image, workflow, crawl); delayed retries wait."""
         processed = 0
         while not self.stopping:
+            if self._reload_setup_settings:
+                self.settings = get_settings()
+            self._setup_hooks.tick(self.sessions, self.settings, self.owner)
             sync_processed = run_id is None and await process_next_sync(
                 self.sessions, self.settings, self.store, self.owner
             )

@@ -1,6 +1,7 @@
 import argparse
 import asyncio
 import json
+import sys
 from collections.abc import Callable
 from decimal import Decimal
 from typing import Any
@@ -277,6 +278,12 @@ def run_demo_phase2(
 
 
 def main(argv: list[str] | None = None) -> None:
+    from app.setup.cli import COMMANDS
+    from app.setup.cli import main as operator_main
+
+    arguments = sys.argv[1:] if argv is None else argv
+    if arguments and arguments[0] in COMMANDS:
+        raise SystemExit(operator_main(arguments))
     register_default_adapters()
     parser = argparse.ArgumentParser(description="POD Intelligence crawler")
     commands = parser.add_subparsers(dest="command", required=True)

@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.api.auth import Principal, authenticate, require_admin
 from app.api.pagination import cursor_scope, paginate
 from app.api.run_control import invoke
-from app.api.setup import STUB_ERRORS, artwork_not_implemented
+from app.api.setup import STUB_ERRORS, setup_error
 from app.core.settings import Settings, get_settings
 from app.db import get_session
 from app.models import (
@@ -41,6 +41,8 @@ from app.schemas.ai import (
 from app.schemas.api import ErrorEnvelope, Page
 from app.schemas.enums import ReservationStatus, StageName, StageState
 from app.schemas.workflow import DevelopmentRunCreate, RunCountersV2
+from app.setup.errors import SetupError
+from app.setup.runs import resume_run
 from app.workflows.engine import cancel_run, create_run, retry_stage_job
 
 router = APIRouter(responses={s: {"model": ErrorEnvelope} for s in [401, 403, 422, 501]})
@@ -359,5 +361,13 @@ def post_development_jobs_id_retry(
     responses=STUB_ERRORS,
     dependencies=[Depends(require_admin)],
 )
-def resume_development_run(id: UUID) -> JSONResponse:
-    return artwork_not_implemented(run_id=id)
+def resume_development_run(
+    id: UUID, session: DB, admin: AdminPrincipal
+) -> DevelopmentRunItem | JSONResponse:
+    try:
+        run = resume_run(session, id, actor=admin.identity)
+        session.commit()
+        return _to_run_item(run)
+    except SetupError as exc:
+        session.rollback()
+        return setup_error(exc)
