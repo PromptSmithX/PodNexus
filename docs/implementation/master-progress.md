@@ -150,3 +150,85 @@ CPU processing/QA/export, scheduling and product UI on these contracts. No live
 provider, exporter package, font rights, supplier geometry or Layra integration
 has been validated by this foundation task. Those are downstream milestones,
 not M4A success claims. No unresolved foundation test/lint/type blocker remains.
+
+## M4D — Gemini layer planner, prompt compiler, task DAG compiler (2026-12-10)
+
+Implemented on top of merged M4A (`c8c29b5`). M4D implements the layer-first
+planning, prompt compilation, sanitization, pixel geometry, and task DAG
+compilation services and mock fixtures; workflow stage handler wiring belongs
+to M4H, and executor/composer/QA/export belong to M4E/M4F. No live Gemini, Muse,
+Printify, or competitor calls were made. Every pytest command explicitly set
+`TEST_DATABASE_URL=postgresql+psycopg://pod:pod@localhost:5432/pod_test_m4d` and
+ran serially with live HTTP forbidden.
+
+### What works
+
+- `app/artwork/sanitize.py`: `creative_context(...)` and `source_denylist(...)`
+  keep only abstract insight fields and strip URLs, domains, HTML, image refs,
+  competitor/brand names, and instruction-like text.
+- `app/artwork/geometry_px.py`: deterministic `NormBox -> Box` pixel conversion
+  (floor origin, ceil extent, clamp to canvas) and `validate_boxes(...)`
+  checking text height (>= 3% canvas), text-photo overlap, photo aspect ratio
+  ([0.6, 1.67]), safe-area containment, and exclusion overlap.
+- `app/artwork/layer_planner.py`: `plan_artwork(sessions, settings, *, idea_revision_id, run_id, reasoning) -> UUID`
+  resolves pinned DB inputs, derives canvas from explicit pixel metadata or
+  physical dimensions + supplier DPI (respecting `artwork_max_canvas_px` without
+  violating DPI), runs budgeted Gemini calls outside DB transactions with at
+  most one schema/semantic repair round, enforces the ornament MVP template
+  guard using `APPROVED_FONTS["geist-regular"]`, and idempotently persists
+  `artwork_plans` (`executable` or `blocked` diagnostic plan).
+- `app/artwork/prompt_compiler.py` and `app/artwork/prompts/`: versioned
+  `art_direction.v1`, `layer_plan.v1`, and `task_prompts.v1` templates;
+  `compile(...)` produces `GenerationPromptV1` with shared art direction, aspect
+  wording, verbalized reserved zones, overlay flat-white background instruction,
+  denylist enforcement, and strict 1800-char contract bound.
+- `app/artwork/task_graph.py`: `compile_task_graph(plan, prompts) -> TaskGraphV1`
+  and idempotent `persist_task_graph(session, plan_id, graph) -> list[UUID]`.
+  Text, mask, and recolor tasks never map to Muse or consume image budget.
+- `app/artwork/mock_fixtures.py` + registration in `app/ai/registry.py`:
+  explicit `SYNTHETIC` fixtures for `LayerPlanDraftV1` and `PromptSetDraftV1`.
+
+### Files changed
+
+- Backend production: `app/ai/registry.py`, `app/artwork/fonts_registry.py`,
+  `app/artwork/geometry_px.py`, `app/artwork/layer_planner.py`,
+  `app/artwork/mock_fixtures.py`, `app/artwork/prompt_compiler.py`,
+  `app/artwork/prompts/{__init__,art_direction_v1,layer_plan_v1,task_prompts_v1}.py`,
+  `app/artwork/sanitize.py`, `app/artwork/task_graph.py`.
+- Backend tests: `tests/unit/artwork/test_{planner,prompt,sanitize,task_graph}.py`,
+  `tests/integration/artwork/test_planner_service.py`.
+- Documentation: `docs/modules/m4d-planning.md`, `docs/implementation/master-progress.md`.
+
+### Exact verification commands and results
+
+From `backend`:
+
+```powershell
+$env:TEST_DATABASE_URL="postgresql+psycopg://pod:pod@localhost:5432/pod_test_m4d"; uv run pytest tests/unit/artwork tests/integration/artwork -q
+uv run ruff check .
+uv run mypy app
+uv run alembic heads
+uv run ruff format --check app/ai/registry.py app/artwork/fonts_registry.py app/artwork/geometry_px.py app/artwork/layer_planner.py app/artwork/mock_fixtures.py app/artwork/prompt_compiler.py app/artwork/prompts/__init__.py app/artwork/prompts/art_direction_v1.py app/artwork/prompts/layer_plan_v1.py app/artwork/prompts/task_prompts_v1.py app/artwork/sanitize.py app/artwork/task_graph.py tests/integration/artwork/test_planner_service.py tests/unit/artwork/test_planner.py tests/unit/artwork/test_prompt.py tests/unit/artwork/test_sanitize.py tests/unit/artwork/test_task_graph.py
+$env:TEST_DATABASE_URL="postgresql+psycopg://pod:pod@localhost:5432/pod_test_m4d"; uv run pytest -q
+```
+
+- Artwork unit + integration tests: **93 passed in 100.85s**.
+- Ruff check: **All checks passed!**.
+- Mypy: **Success: no issues found in 151 source files**.
+- Alembic heads: **`b4a0f0000001 (head)`** (single head).
+- Ruff format check: **17 files already formatted**.
+- Full backend pytest suite: **700 passed, 2 skipped in 802.57s** (2 pre-existing skips from M4A baseline).
+
+### Decisions and notes
+
+- `GenerationPromptV1.prompt` in the frozen M4A contract has `max_length=1800`,
+  stricter than the 3800-char helper target in the task spec; `prompt_compiler.compile`
+  enforces `<= 1800` and rejects longer prompts rather than truncating constraints.
+- Fixed `test_missing_canvas_persisted_blocked_without_calls` to clear both
+  `blank.external_ids` and `blank.spec["dimensions_mm"]` so `canvas_from_geometry`
+  does not fall back to seeded physical dimensions + DPI.
+
+### Remaining blockers
+
+None for M4D. Downstream M4E/M4F/M4H workers wire execution, composition/QA/export,
+and workflow stage handlers.

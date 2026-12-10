@@ -4,6 +4,7 @@ from app.ai.base import AIProviderError, ImageProvider, ReasoningProvider, Visio
 from app.ai.providers.gemini import GeminiProvider
 from app.ai.providers.mock import MockStructuredProvider
 from app.ai.providers.muse_image import MuseImageProvider
+from app.artwork.mock_fixtures import register_fixtures
 from app.core.settings import Settings, ai_live_ready
 from app.imagegen.provider import MockProvider, get_provider
 from app.schemas.enums import ProviderProfile, WorkflowMode
@@ -33,6 +34,7 @@ def build_providers(
 ) -> Providers:
     if profile == ProviderProfile.MOCK:
         mock = MockStructuredProvider(fixtures={"VisualQARubricV1": _visual_qa_fixture})
+        register_fixtures(mock)
         return Providers(mock, mock, MuseImageProvider(MockProvider()))
     # A fixture run can NEVER perform paid work, even with configured requested.
     if mode == WorkflowMode.FIXTURE:
