@@ -6,7 +6,7 @@ from collections.abc import Callable
 from typing import Any, TypeVar
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
@@ -75,6 +75,21 @@ class PlanningError(ValueError):
         self.code = code
         self.diagnostics = diagnostics or []
         super().__init__(code)
+
+
+def _contract_diagnostics(error: Exception) -> list[str]:
+    """Rule names only (our validator text / error locations), never model input values."""
+    if isinstance(error, PlanningError):
+        return error.diagnostics
+    if isinstance(error, ValidationError):
+        return [
+            "invalid_plan_contract:"
+            + ".".join(str(p) for p in e["loc"])
+            + ":"
+            + str(e["msg"]).removeprefix("Value error, ")[:100]
+            for e in error.errors()[:5]
+        ]
+    return ["invalid_plan_contract:" + str(error)[:100]]
 
 
 def canvas_from_geometry(
@@ -376,15 +391,7 @@ async def plan_artwork(
         )
         if prior:
             return prior.id
-        blocked = session.scalar(
-            select(ArtworkPlan).where(
-                ArtworkPlan.idea_revision_id == idea_revision_id,
-                ArtworkPlan.status == "blocked",
-                ArtworkPlan.plan["planning_input_hash"].astext == input_hash,
-            )
-        )
-        if blocked:
-            return blocked.id
+        # A blocked plan is never a cache hit: model output varies, so a retry re-plans.
         preplan_error: PlanningError | None = None
         try:
             canvas, print_spec, geometry = canvas_from_geometry(context, blank, template, settings)
@@ -517,9 +524,7 @@ async def plan_artwork(
         )
     except (PlanningError, ValueError) as error:
         # One semantic repair only. Do not echo hostile model prose back to the model.
-        diagnostics = (
-            error.diagnostics if isinstance(error, PlanningError) else ["invalid_plan_contract"]
-        )
+        diagnostics = _contract_diagnostics(error)
         if "LayerPlanDraftV1" in repairs:
             return _persist_blocked(
                 sessions, idea_revision_id, blank.id, run_id, input_hash, diagnostics
@@ -544,9 +549,7 @@ async def plan_artwork(
                 model=model_id,
             )
         except (PlanningError, ValueError) as final:
-            diagnostics = (
-                final.diagnostics if isinstance(final, PlanningError) else ["invalid_plan_contract"]
-            )
+            diagnostics = _contract_diagnostics(final)
             return _persist_blocked(
                 sessions, idea_revision_id, blank.id, run_id, input_hash, diagnostics
             )

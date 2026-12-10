@@ -201,7 +201,8 @@ async def test_invalid_geometry_repaired_once_then_persisted_blocked(db_engine):
         )
         == plan_id
     )
-    assert len(provider.requests) == 2
+    # A blocked plan is re-planned on retry (model output varies); same result, same row.
+    assert len(provider.requests) == 4
 
 
 async def test_missing_canvas_persisted_blocked_without_calls(db_engine):

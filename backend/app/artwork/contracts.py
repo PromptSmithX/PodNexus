@@ -277,6 +277,10 @@ class DraftLayerV1(Contract):
                 if key and key not in seen:
                     seen.add(key)
                     unique.append(dict(option))
+            for o in unique:
+                # A recolor needs a target colour; without one the option is generated.
+                if o.get("derivation") == "recolor" and not o.get("color_hex"):
+                    o["derivation"] = "generate"
             if any(o.get("derivation") == "recolor" for o in unique):
                 masters = [o for o in unique if o.get("derivation") == "master"]
                 if len(masters) != 1:
