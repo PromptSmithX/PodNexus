@@ -445,6 +445,8 @@ describe("Phase 2 pages and flows (SYNTHETIC fixtures)", () => {
       revision: 1,
       approval_status: "approved",
       availability: "available",
+      geometry_status: "unknown",
+      url_kind: "unknown",
       template_readiness: [{ region_key: "front", status: "template_unknown" }],
       spec: null,
       data_origin: "fixture",

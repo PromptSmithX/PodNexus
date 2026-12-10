@@ -12,9 +12,17 @@ from sqlalchemy.orm import Session
 
 from app.api.auth import Principal, authenticate, require_admin
 from app.api.pagination import cursor_scope, paginate
-from app.api.setup import STUB_ERRORS, artwork_not_implemented
+from app.api.setup import STUB_ERRORS
+from app.core.settings import get_settings
 from app.db import get_session
-from app.models import BlankRevision, PrintTemplate, SourcingRequest, Supplier, SupplierBlank
+from app.models import (
+    BlankRevision,
+    PrintTemplate,
+    SourcingRequest,
+    Supplier,
+    SupplierBlank,
+    SupplierSyncRun,
+)
 from app.schemas.ai import (
     BlankDetail,
     BlankItem,
@@ -33,6 +41,7 @@ from app.suppliers.importer import MAX_BYTES, commit_import, preview_import
 from app.suppliers.matching import match_item, review_match
 from app.suppliers.queries import blank_detail, blank_item
 from app.suppliers.registry import CatalogError, create_supplier, supplier
+from app.suppliers.sync import request_sync, sync_freshness
 
 
 def operation[T](session: Session, action: Callable[[], T], *, write: bool = False) -> T:
@@ -67,7 +76,12 @@ def get_suppliers(
         scope=cursor_scope("suppliers"),
         limit=limit,
         cursor=cursor,
-        convert=lambda row: SupplierItem.model_validate(row[0], from_attributes=True),
+        convert=lambda row: SupplierItem(
+            **SupplierItem.model_validate(row[0], from_attributes=True).model_dump(
+                exclude={"last_sync_at", "stale"}
+            ),
+            **sync_freshness(session, row[0].id, get_settings()),
+        ),
     )
 
 
@@ -251,8 +265,18 @@ def get_sourcing_requests(
     responses=STUB_ERRORS,
     dependencies=[Depends(require_admin)],
 )
-def post_supplier_sync(id: UUID) -> JSONResponse:
-    return artwork_not_implemented()
+def post_supplier_sync(
+    id: UUID,
+    session: Annotated[Session, Depends(get_session)],
+) -> SupplierSyncRunV1 | JSONResponse:
+    return sync_operation(
+        session,
+        lambda: SupplierSyncRunV1.model_validate(
+            request_sync(session, id, trigger="manual"),
+            from_attributes=True,
+        ),
+        write=True,
+    )
 
 
 @router.get(
@@ -261,8 +285,24 @@ def post_supplier_sync(id: UUID) -> JSONResponse:
     responses=STUB_ERRORS,
     dependencies=[Depends(authenticate)],
 )
-def get_supplier_syncs(id: UUID) -> JSONResponse:
-    return artwork_not_implemented()
+def get_supplier_syncs(
+    id: UUID,
+    session: Annotated[Session, Depends(get_session)],
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[SupplierSyncRunV1] | JSONResponse:
+    if session.get(Supplier, id) is None:
+        return sync_error(404, "supplier_not_found")
+    return [
+        SupplierSyncRunV1.model_validate(row, from_attributes=True)
+        for row in session.scalars(
+            select(SupplierSyncRun)
+            .where(SupplierSyncRun.supplier_id == id)
+            .order_by(SupplierSyncRun.created_at.desc(), SupplierSyncRun.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+    ]
 
 
 @router.get(
@@ -271,5 +311,44 @@ def get_supplier_syncs(id: UUID) -> JSONResponse:
     responses=STUB_ERRORS,
     dependencies=[Depends(authenticate)],
 )
-def get_supplier_sync(id: UUID, run_id: UUID) -> JSONResponse:
-    return artwork_not_implemented(run_id=run_id)
+def get_supplier_sync(
+    id: UUID,
+    run_id: UUID,
+    session: Annotated[Session, Depends(get_session)],
+) -> SupplierSyncRunV1 | JSONResponse:
+    if session.get(Supplier, id) is None:
+        return sync_error(404, "supplier_not_found", run_id)
+    row = session.get(SupplierSyncRun, run_id)
+    if row is None or row.supplier_id != id:
+        return sync_error(404, "sync_run_not_found", run_id)
+    return SupplierSyncRunV1.model_validate(row, from_attributes=True)
+
+
+def sync_error(status: int, code: str, run_id: UUID | None = None) -> JSONResponse:
+    return JSONResponse(
+        status_code=status,
+        content={
+            "code": code,
+            "message": "Không thể xử lý yêu cầu đồng bộ nhà cung cấp.",
+            "action": "Kiểm tra nhà cung cấp và thử lại yêu cầu.",
+            "run_id": str(run_id) if run_id else None,
+            "task_id": None,
+            "retryable": status == 409,
+        },
+    )
+
+
+def sync_operation[T](
+    session: Session, action: Callable[[], T], *, write: bool = False
+) -> T | JSONResponse:
+    try:
+        result = action()
+        if write:
+            session.commit()
+        return result
+    except CatalogError as exc:
+        session.rollback()
+        return sync_error(exc.status, exc.code)
+    except IntegrityError:
+        session.rollback()
+        return sync_error(409, "sync_conflict")

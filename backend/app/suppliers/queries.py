@@ -45,6 +45,11 @@ def blank_item(
     )
     templates = templates_for(session, revision) if revision else []
     return BlankItem(
+        geometry_status=revision.geometry_status if revision else "unknown",
+        url_kind=revision.url_kind if revision else "unknown",
+        product_url=revision.product_url if revision else None,
+        url_verified_at=revision.url_verified_at if revision else None,
+        external_ids=revision.external_ids if revision else {},
         id=blank.id,
         supplier_id=blank.supplier_id,
         sku=blank.sku,
@@ -67,6 +72,11 @@ def blank_detail(session: Session, blank: SupplierBlank) -> BlankDetail:
     item = blank_item(session, blank)
     revisions = [
         BlankRevisionItem(
+            geometry_status=r.geometry_status,
+            url_kind=r.url_kind,
+            product_url=r.product_url,
+            url_verified_at=r.url_verified_at,
+            external_ids=r.external_ids,
             id=r.id,
             revision=r.revision,
             spec=revision_spec(r),

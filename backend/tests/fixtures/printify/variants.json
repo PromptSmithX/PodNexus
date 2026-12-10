@@ -1,0 +1,38 @@
+{
+  "id": 990001,
+  "title": "SYNTHETIC Ceramic Ornament",
+  "variants": [
+    {
+      "id": 990201,
+      "title": "SYNTHETIC Circle",
+      "options": {
+        "shape": "circle",
+        "size": "3\" x 3\""
+      },
+      "placeholders": [
+        {
+          "position": "front",
+          "width": 900,
+          "height": 900,
+          "decoration_method": "sublimation"
+        }
+      ],
+      "is_available": true
+    },
+    {
+      "id": 990202,
+      "title": "SYNTHETIC Heart unknown physical size",
+      "options": {
+        "shape": "heart",
+        "size": "One size"
+      },
+      "placeholders": [
+        {
+          "position": "front",
+          "width": 800,
+          "height": 900
+        }
+      ]
+    }
+  ]
+}

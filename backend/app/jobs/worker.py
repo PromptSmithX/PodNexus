@@ -35,6 +35,7 @@ from app.models import CrawlJob, CrawlRun, Source, utcnow
 from app.repositories.catalog import CatalogRepository, IdentityConflict
 from app.schemas.enums import CrawlLevel, JobState, ProviderProfile, RunState, WorkflowMode
 from app.storage import LocalObjectStore, ObjectStore
+from app.suppliers.sync import process_next_sync
 from app.workflows.engine import process_next_workflow_job
 
 SessionFactory = Callable[[], Session]
@@ -326,11 +327,7 @@ class Worker:
                 refresh_run(session, current_run, now=self.clock())
         except Exception as exc:
             error = exc
-            if (
-                run.mode == "live"
-                and isinstance(exc, FetchError)
-                and exc.code == "rate_limited"
-            ):
+            if run.mode == "live" and isinstance(exc, FetchError) and exc.code == "rate_limited":
                 self._rate_limit_cooldown(source.id, exc.retry_after)
             with self.sessions() as session, session.begin():
                 session.execute(select(Source).where(Source.id == source.id).with_for_update())
@@ -368,15 +365,18 @@ class Worker:
                 timing_ms=round((time.monotonic() - start) * 1000),
                 error_code=getattr(error, "code", "parse_error") if error else None,
                 error_type=type(error).__name__ if error else None,
-                error_message=(
-                    " ".join(str(redact(str(error))).split())[:240] if error else None
-                ),
+                error_message=(" ".join(str(redact(str(error))).split())[:240] if error else None),
             )
 
     async def drain(self, *, run_id: UUID | None = None) -> int:
         """Drain ready jobs in round-robin (image, workflow, crawl); delayed retries wait."""
         processed = 0
         while not self.stopping:
+            sync_processed = run_id is None and await process_next_sync(
+                self.sessions, self.settings, self.store, self.owner
+            )
+            if sync_processed:
+                processed += 1
             image_processed = run_id is None and await process_image(
                 self.sessions, self.settings, self.store, self.owner
             )
@@ -404,8 +404,7 @@ class Worker:
                     analysis_processed = True
                     processed += len(done_analyses)
                 elif (
-                    ai_live_ready(self.settings)[0]
-                    and self.settings.ai_vision_provider == "gemini"
+                    ai_live_ready(self.settings)[0] and self.settings.ai_vision_provider == "gemini"
                 ):
                     live_providers = build_providers(
                         self.settings, ProviderProfile.CONFIGURED, mode=WorkflowMode.LIVE
@@ -428,7 +427,7 @@ class Worker:
                 )
                 claimed_id = job.id if job else None
             if claimed_id is None:
-                if image_processed or workflow_processed or analysis_processed:
+                if sync_processed or image_processed or workflow_processed or analysis_processed:
                     continue
                 break
             await self.execute(claimed_id)

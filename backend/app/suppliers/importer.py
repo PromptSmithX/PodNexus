@@ -255,70 +255,7 @@ def commit_import(
     with session.begin_nested():
         revision_ids = []
         for row in rows:
-            blank = session.scalar(
-                select(SupplierBlank).where(
-                    SupplierBlank.supplier_id == supplier_id,
-                    SupplierBlank.sku == row.sku,
-                    SupplierBlank.variant_key == row.variant_key,
-                )
-            )
-            if blank is None:
-                blank = SupplierBlank(
-                    supplier_id=supplier_id, sku=row.sku, variant_key=row.variant_key
-                )
-                session.add(blank)
-                session.flush()
-            content_hash = digest(row.model_dump(mode="json"))
-            revision = session.scalar(
-                select(BlankRevision).where(
-                    BlankRevision.blank_id == blank.id, BlankRevision.content_hash == content_hash
-                )
-            )
-            if revision is None:
-                number = (
-                    session.scalar(
-                        select(func.max(BlankRevision.revision)).where(
-                            BlankRevision.blank_id == blank.id
-                        )
-                    )
-                    or 0
-                )
-                revision = BlankRevision(
-                    blank_id=blank.id,
-                    revision=number + 1,
-                    spec=row.model_dump(mode="json", exclude={"templates"}),
-                    product_type=row.product_type,
-                    material=row.material,
-                    shape=row.shape,
-                    market=row.market,
-                    approval_status=row.approval_status,
-                    availability=row.availability,
-                    unit_cost=row.unit_cost,
-                    currency=row.currency,
-                    content_hash=content_hash,
-                    import_id=imported.id,
-                    data_origin=owner.data_origin,
-                )
-                session.add(revision)
-                session.flush()
-                by_key = {t.region_key: t for t in row.templates}
-                for region in row.print.regions:
-                    template = by_key.get(region.key)
-                    geometry = template.geometry if template else None
-                    status = (
-                        template.status
-                        if template and geometry
-                        else TemplateStatus.TEMPLATE_UNKNOWN
-                    )
-                    session.add(
-                        PrintTemplate(
-                            blank_revision_id=revision.id,
-                            region_key=region.key,
-                            status=status,
-                            geometry=geometry.model_dump(mode="json") if geometry else None,
-                        )
-                    )
-            blank.current_revision_id = revision.id
+            revision, _ = upsert_catalog_row(session, owner.id, row, imported.id)
             revision_ids.append(str(revision.id))
         imported.status = ImportStatus.COMMITTED
         imported.actor = actor.identity
@@ -333,6 +270,102 @@ def commit_import(
         }
         session.flush()
     return imported
+
+
+def upsert_catalog_row(
+    session: Session,
+    supplier_id: UUID,
+    row: CatalogImportRowV1,
+    import_id: UUID | None,
+    *,
+    evidence: dict[str, Any] | None = None,
+) -> tuple[BlankRevision, bool]:
+    """Shared normalized-row persistence; caller holds the supplier lock.
+
+    Connector evidence participates in content addressing. Approval and manual
+    spec overrides from the current revision survive changed connector payloads.
+    """
+    owner = supplier(session, supplier_id)
+    blank = session.scalar(
+        select(SupplierBlank).where(
+            SupplierBlank.supplier_id == supplier_id,
+            SupplierBlank.sku == row.sku,
+            SupplierBlank.variant_key == row.variant_key,
+        )
+    )
+    if blank is None:
+        blank = SupplierBlank(supplier_id=supplier_id, sku=row.sku, variant_key=row.variant_key)
+        session.add(blank)
+        session.flush()
+    current = (
+        session.get(BlankRevision, blank.current_revision_id) if blank.current_revision_id else None
+    )
+    content = row.model_dump(mode="json")
+    content_hash = (
+        digest({"row": content, "evidence": evidence}) if evidence is not None else digest(content)
+    )
+    revision = session.scalar(
+        select(BlankRevision).where(
+            BlankRevision.blank_id == blank.id,
+            BlankRevision.content_hash == content_hash,
+        )
+    )
+    created = revision is None
+    if revision is None:
+        number = (
+            session.scalar(
+                select(func.max(BlankRevision.revision)).where(BlankRevision.blank_id == blank.id)
+            )
+            or 0
+        )
+        spec = row.model_dump(mode="json", exclude={"templates"})
+        approval = row.approval_status
+        if evidence is not None and current:
+            approval = current.approval_status
+            spec["approval_status"] = approval
+            # Explicit manual overrides live on the supplier connector config.
+            overrides = owner.connector_config.get("manual_overrides", {}).get(
+                f"{row.sku}:{row.variant_key}", {}
+            )
+            spec.update(overrides)
+            spec = normalize(spec, supplier_id).model_dump(mode="json", exclude={"templates"})
+        revision = BlankRevision(
+            blank_id=blank.id,
+            revision=number + 1,
+            spec=spec,
+            product_type=spec["product_type"],
+            material=spec["material"],
+            shape=spec["shape"],
+            market=spec["market"],
+            approval_status=approval,
+            availability=spec["availability"],
+            unit_cost=row.unit_cost,
+            currency=row.currency,
+            content_hash=content_hash,
+            import_id=import_id,
+            data_origin=owner.data_origin,
+        )
+        if evidence is not None:
+            revision.external_ids = evidence["external_ids"]
+            revision.geometry_status = evidence["geometry_status"]
+        session.add(revision)
+        session.flush()
+        by_key = {t.region_key: t for t in row.templates}
+        for region in row.print.regions:
+            template = by_key.get(region.key)
+            geometry = template.geometry if template else None
+            session.add(
+                PrintTemplate(
+                    blank_revision_id=revision.id,
+                    region_key=region.key,
+                    status=template.status
+                    if template and geometry
+                    else TemplateStatus.TEMPLATE_UNKNOWN,
+                    geometry=geometry.model_dump(mode="json") if geometry else None,
+                )
+            )
+    blank.current_revision_id = revision.id
+    return revision, created
 
 
 def revision_spec(revision: BlankRevision) -> BlankRevisionV1:

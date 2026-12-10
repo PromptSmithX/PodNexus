@@ -1,0 +1,27 @@
+{
+  "sizes": [
+    "3\" x 3\""
+  ],
+  "types": [
+    {
+      "name": "Width",
+      "units": "in",
+      "ranges": [
+        {
+          "from": "3",
+          "to": "3"
+        }
+      ]
+    },
+    {
+      "name": "Height",
+      "units": "in",
+      "ranges": [
+        {
+          "from": "3",
+          "to": "3"
+        }
+      ]
+    }
+  ]
+}

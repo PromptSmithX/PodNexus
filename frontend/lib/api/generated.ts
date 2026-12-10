@@ -1486,6 +1486,26 @@ export interface components {
     /** BlankDetail */
     BlankDetail: {
       /**
+       * Geometry Status
+       * @default unknown
+       * @enum {string}
+       */
+      geometry_status: "verified" | "partial" | "unknown";
+      /**
+       * Url Kind
+       * @default unknown
+       * @enum {string}
+       */
+      url_kind: "product_detail" | "catalog_fallback" | "unknown";
+      /** Product Url */
+      product_url?: string | null;
+      /** Url Verified At */
+      url_verified_at?: string | null;
+      /** External Ids */
+      external_ids?: {
+        [key: string]: components["schemas"]["JsonValue"];
+      };
+      /**
        * Id
        * Format: uuid
        */
@@ -1521,6 +1541,26 @@ export interface components {
     };
     /** BlankItem */
     BlankItem: {
+      /**
+       * Geometry Status
+       * @default unknown
+       * @enum {string}
+       */
+      geometry_status: "verified" | "partial" | "unknown";
+      /**
+       * Url Kind
+       * @default unknown
+       * @enum {string}
+       */
+      url_kind: "product_detail" | "catalog_fallback" | "unknown";
+      /** Product Url */
+      product_url?: string | null;
+      /** Url Verified At */
+      url_verified_at?: string | null;
+      /** External Ids */
+      external_ids?: {
+        [key: string]: components["schemas"]["JsonValue"];
+      };
       /**
        * Id
        * Format: uuid
@@ -1564,6 +1604,26 @@ export interface components {
     };
     /** BlankRevisionItem */
     BlankRevisionItem: {
+      /**
+       * Geometry Status
+       * @default unknown
+       * @enum {string}
+       */
+      geometry_status: "verified" | "partial" | "unknown";
+      /**
+       * Url Kind
+       * @default unknown
+       * @enum {string}
+       */
+      url_kind: "product_detail" | "catalog_fallback" | "unknown";
+      /** Product Url */
+      product_url?: string | null;
+      /** Url Verified At */
+      url_verified_at?: string | null;
+      /** External Ids */
+      external_ids?: {
+        [key: string]: components["schemas"]["JsonValue"];
+      };
       /**
        * Id
        * Format: uuid
@@ -5058,6 +5118,10 @@ export interface components {
       source_ref?: string | null;
       /** Notes */
       notes?: string | null;
+      /** Last Sync At */
+      last_sync_at?: string | null;
+      /** Stale */
+      stale?: boolean | null;
       /**
        * Id
        * Format: uuid
@@ -8471,7 +8535,10 @@ export interface operations {
   };
   get_supplier_syncs_api_v1_suppliers__id__sync_runs_get: {
     parameters: {
-      query?: never;
+      query?: {
+        limit?: number;
+        offset?: number;
+      };
       header?: never;
       path: {
         id: string;

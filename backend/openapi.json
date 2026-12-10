@@ -4758,6 +4758,29 @@
               "format": "uuid",
               "title": "Id"
             }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 25,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
           }
         ],
         "responses": {
@@ -8320,6 +8343,56 @@
       },
       "BlankDetail": {
         "properties": {
+          "geometry_status": {
+            "type": "string",
+            "enum": [
+              "verified",
+              "partial",
+              "unknown"
+            ],
+            "title": "Geometry Status",
+            "default": "unknown"
+          },
+          "url_kind": {
+            "type": "string",
+            "enum": [
+              "product_detail",
+              "catalog_fallback",
+              "unknown"
+            ],
+            "title": "Url Kind",
+            "default": "unknown"
+          },
+          "product_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Url"
+          },
+          "url_verified_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url Verified At"
+          },
+          "external_ids": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "External Ids"
+          },
           "id": {
             "type": "string",
             "format": "uuid",
@@ -8426,6 +8499,56 @@
       },
       "BlankItem": {
         "properties": {
+          "geometry_status": {
+            "type": "string",
+            "enum": [
+              "verified",
+              "partial",
+              "unknown"
+            ],
+            "title": "Geometry Status",
+            "default": "unknown"
+          },
+          "url_kind": {
+            "type": "string",
+            "enum": [
+              "product_detail",
+              "catalog_fallback",
+              "unknown"
+            ],
+            "title": "Url Kind",
+            "default": "unknown"
+          },
+          "product_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Url"
+          },
+          "url_verified_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url Verified At"
+          },
+          "external_ids": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "External Ids"
+          },
           "id": {
             "type": "string",
             "format": "uuid",
@@ -8566,6 +8689,56 @@
       },
       "BlankRevisionItem": {
         "properties": {
+          "geometry_status": {
+            "type": "string",
+            "enum": [
+              "verified",
+              "partial",
+              "unknown"
+            ],
+            "title": "Geometry Status",
+            "default": "unknown"
+          },
+          "url_kind": {
+            "type": "string",
+            "enum": [
+              "product_detail",
+              "catalog_fallback",
+              "unknown"
+            ],
+            "title": "Url Kind",
+            "default": "unknown"
+          },
+          "product_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Url"
+          },
+          "url_verified_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url Verified At"
+          },
+          "external_ids": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "External Ids"
+          },
           "id": {
             "type": "string",
             "format": "uuid",
@@ -19077,6 +19250,29 @@
               }
             ],
             "title": "Notes"
+          },
+          "last_sync_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sync At"
+          },
+          "stale": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stale"
           },
           "id": {
             "type": "string",
