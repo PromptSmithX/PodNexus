@@ -227,11 +227,15 @@ def persist_task_graph(session: Session, plan_id: UUID, graph: TaskGraphV1) -> l
     row = session.scalar(select(ArtworkPlan).where(ArtworkPlan.id == plan_id).with_for_update())
     if row is None or row.plan_hash != graph.plan_hash:
         raise ValueError("plan_hash_mismatch")
+    # Tasks carry the plan's revision: executor, retry and API read tasks of plan.revision.
+    revision = row.revision
     validate_task_graph(graph, ArtworkPlanV1.model_validate(row.plan))
     existing = {
         task.task_key: task
         for task in session.scalars(
-            select(ArtworkTask).where(ArtworkTask.plan_id == plan_id, ArtworkTask.revision == 1)
+            select(ArtworkTask).where(
+                ArtworkTask.plan_id == plan_id, ArtworkTask.revision == revision
+            )
         )
     }
     ids: list[UUID] = []
@@ -251,7 +255,7 @@ def persist_task_graph(session: Session, plan_id: UUID, graph: TaskGraphV1) -> l
             task = ArtworkTask(
                 plan_id=plan_id,
                 task_key=spec.task_key,
-                revision=1,
+                revision=revision,
                 operation=spec.operation.value,
                 provider=spec.provider.value,
                 layer_id=spec.layer_id,

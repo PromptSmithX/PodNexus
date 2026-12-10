@@ -97,6 +97,7 @@ async def test_plan_and_graph_persistence_replay_without_calls(db_engine):
         assert row.blockers == ["BLOCKED_GEOMETRY"]
         tasks = list(session.scalars(select(ArtworkTask).where(ArtworkTask.plan_id == plan_id)))
         assert len(tasks) == 12
+        assert {t.revision for t in tasks} == {row.revision}
         from app.artwork.contracts import TaskGraphV1
 
         graph = TaskGraphV1(plan_hash=row.plan_hash, tasks=[task.spec for task in tasks])
@@ -203,6 +204,35 @@ async def test_invalid_geometry_repaired_once_then_persisted_blocked(db_engine):
     )
     # A blocked plan is re-planned on retry (model output varies); same result, same row.
     assert len(provider.requests) == 4
+
+
+async def test_tasks_take_plan_revision_after_a_blocked_revision(db_engine):
+    sessions, active = tracked_factory(db_engine)
+    revision_id, ids = await seed(sessions)
+    with sessions() as session, session.begin():
+        session.add(
+            ArtworkPlan(
+                idea_revision_id=revision_id,
+                blank_revision_id=ids["blank_revision_id"],
+                revision=1,
+                plan={"planning_input_hash": "old", "executable": False},
+                plan_hash="blocked-earlier",
+                status="blocked",
+                blockers=["BLOCKED_GEOMETRY"],
+            )
+        )
+    plan_id = await plan_artwork(
+        sessions,
+        Settings(),
+        idea_revision_id=revision_id,
+        run_id=None,
+        reasoning=TrackingMock(active),
+    )
+    with sessions() as session:
+        row = session.get(ArtworkPlan, plan_id)
+        assert row.revision == 2
+        tasks = list(session.scalars(select(ArtworkTask).where(ArtworkTask.plan_id == plan_id)))
+        assert tasks and {t.revision for t in tasks} == {2}
 
 
 async def test_missing_canvas_persisted_blocked_without_calls(db_engine):
