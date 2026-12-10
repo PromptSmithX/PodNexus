@@ -124,3 +124,49 @@ def test_character_graph_is_lenient_with_too_many_options_and_wide_hair_zone():
     assert len(extracts) == 12
     zone = extracts[0].params["zone_box_normalized"]
     assert zone["y"] == 0 and zone["h"] >= 0.7 and zone["w"] >= 0.9
+
+
+def test_eyes_are_a_recolored_region_and_none_is_an_empty_layer():
+    plan = character_plan()
+    box = dict(x=10, y=10, w=150, h=150)
+    plan.layers += [
+        LayerSpecV1(
+            id="eyes",
+            order=4,
+            type="choice",
+            label="Eyes",
+            framing="box",
+            box=box,
+            role="part_eyes",
+            default="brown",
+            options=[
+                dict(key="brown", label="Brown", derivation="master"),
+                dict(key="blue", label="Blue", derivation="generate", prompt_intent="blue eyes"),
+            ],
+        ),
+        LayerSpecV1(
+            id="glasses",
+            order=5,
+            type="choice",
+            label="Glasses",
+            framing="box",
+            box=box,
+            role="part_glasses",
+            default="none",
+            options=[
+                dict(key="none", label="No Glasses", derivation="master"),
+                dict(key="round", label="Round", derivation="generate", prompt_intent="round"),
+            ],
+        ),
+    ]
+    keys = generation_keys(plan)
+    assert "eyes-master" not in keys and "glasses-master" not in keys
+    prompts = PromptSetDraftV1(
+        prompts=[dict(task_key=k, prompt="Original SYNTHETIC character part") for k in keys]
+    )
+    tasks = {t.task_key: t for t in compile_task_graph(plan, prompts).tasks}
+    assert tasks["probe-eyes"].operation == "generate"
+    assert tasks["eyes-region-layer"].depends_on == ["base-character-master", "eyes-region"]
+    assert tasks["eyes-blue"].operation == "recolor" and tasks["eyes-blue"].params["color_hex"]
+    assert tasks["glasses-none-empty"].params["empty"] is True
+    assert tasks["glasses-round-master"].operation == "generate"

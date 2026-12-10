@@ -187,6 +187,8 @@ def _cpu(
             data = overlay.region_mask(inputs[0], inputs[1])
         elif spec.operation == "base_cutout":
             data = overlay.base_cutout(inputs[0], inputs[1])
+        elif spec.operation == "region_layer" and spec.params.get("empty"):
+            data = overlay.empty_layer(inputs[0])
         elif spec.operation == "region_layer":
             data = overlay.region_layer(inputs[0], inputs[1])
         else:
@@ -333,7 +335,14 @@ def _observe(session: Session, store: ObjectStore, task: ArtworkTask) -> None:
             and not generation.muse_job_ids
         )
         settle_image(session, task, "released" if uncharged else "uncertain")
-        if code in {"needs_login", "BLOCKED_MUSE_AUTH"}:
+        if code == "quota_limited" and not generation.muse_job_ids and task.attempt < 5:
+            # Usually a short rate limit: wait 1-4 minutes and resubmit with a new key.
+            task.state = "retry_wait"
+            task.blocked_reason = code
+            task.image_generation_id = None
+            task.available_at = utcnow() + timedelta(seconds=60 * task.attempt)
+            _snapshot(session, task, code, retryable=True)
+        elif code in {"needs_login", "BLOCKED_MUSE_AUTH"}:
             task.state = "blocked"
             task.blocked_reason = "BLOCKED_MUSE_AUTH"
             task.root_task_key = task.task_key

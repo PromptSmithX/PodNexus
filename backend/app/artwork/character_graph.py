@@ -19,7 +19,23 @@ ZONE_MARGIN = {"hair": 0.2, "top": 0.15, "bottom": 0.15, "glasses": 0.1}
 PROBES = {
     "hair": "Paint all existing hair solid flat pure green (#00FF00), keeping the exact same hair shape.",
     "skin": "Paint all visible skin (face, ears, neck, hands) solid flat pure green (#00FF00); keep eyes, eyebrows, mouth and hair.",
+    "eyes": "Paint only the irises of both eyes (the coloured round part) solid flat pure green (#00FF00); keep the pupils, eye whites, eyelashes and everything else.",
 }
+# Parts whose options are colours of an existing base region: probe the region once,
+# lift it as a layer and recolor it (no generated edits, so they always line up).
+REGION_KINDS = {"skin", "eyes"}
+DEFAULT_COLORS = {
+    "skin": ["#ffdbc6", "#f1c27d", "#d19a66", "#a0662f", "#704020", "#4a2c1a"],
+    "eyes": ["#6b4423", "#2e6db4", "#3f8f4a", "#8e7a3a", "#5d6a73", "#2b1d14"],
+}
+NONE_WORDS = {"none", "no", "without", "nothing", "no-glasses", "no-accessory", "0"}
+
+
+def is_none_option(option: Any) -> bool:
+    """A "none" choice (e.g. no glasses) is an empty layer, never a Muse edit."""
+    key = str(option.key).lower()
+    label = str(option.label).strip().lower()
+    return key in NONE_WORDS or label in NONE_WORDS or label.startswith("no ")
 
 
 def arrange_layers(layers: list[LayerSpecV1]) -> list[LayerSpecV1]:
@@ -72,8 +88,10 @@ def generation_keys(plan: ArtworkPlanV1) -> list[str]:
     keys = [BASE]
     for layer in plan.layers:
         if layer.role.startswith("part_") and layer.role != "part_skin":
+            if layer.role.removeprefix("part_") in REGION_KINDS:
+                continue
             styles = [o for o in layer.options if o.derivation in {"master", "generate"}]
-            for o in styles[:MAX_STYLES]:
+            for o in [o for o in styles if not is_none_option(o)][:MAX_STYLES]:
                 keys.append(
                     layer.id + "-master"
                     if o.derivation == "master"
@@ -134,7 +152,10 @@ def build(
         task.prompt = compile(task, draft, plan.art_direction)
 
     generate(BASE, drafts[BASE], layer_id=base.id)
+    kinds = {layer.role.removeprefix("part_") for layer in plan.layers}
     for region, prompt in PROBES.items():
+        if region not in {"hair", "skin"} and region not in kinds:
+            continue
         probe = "probe-" + region
         generate(probe, TaskPromptDraftV1(task_key=probe, prompt=prompt), part=region, role=probe)
         add(region + "-region", "region_mask", [BASE, probe], output_role=region + "_region")
@@ -167,26 +188,50 @@ def build(
             x0, y0, x1, y1 = min(x0, 0.05), 0.0, max(x1, 0.95), max(y1, 0.7)
         zone = {"x": x0, "y": y0, "w": x1 - x0, "h": y1 - y0}
         # Lenient caps: keep the first options instead of rejecting the whole plan.
-        styles = [o for o in layer.options if o.derivation in {"master", "generate"}][:MAX_STYLES]
-        colors = [o for o in layer.options if o.derivation == "recolor" and o.color_hex][
-            :MAX_COLORS
-        ]
+        if kind in REGION_KINDS:
+            # One lifted region; every other option is a colour of it (default palette
+            # when the planner gave no colour).
+            first, rest = layer.options[0], layer.options[1:]
+            palette = DEFAULT_COLORS[kind]
+            styles = [first]
+            colors = [
+                o
+                if o.color_hex
+                else o.model_copy(update={"color_hex": palette[(i + 1) % len(palette)]})
+                for i, o in enumerate(rest[:MAX_COLORS])
+            ]
+        else:
+            styles = [o for o in layer.options if o.derivation in {"master", "generate"}][
+                :MAX_STYLES
+            ]
+            colors = [o for o in layer.options if o.derivation == "recolor" and o.color_hex][
+                :MAX_COLORS
+            ]
         if not styles:
             continue  # nothing to draw for this layer; it simply has no generated asset
         style_assets: dict[str, str] = {}
-        for index, style in enumerate(styles):
+        for style in styles:
             normalized = layer.id + "-" + style.key
-            if kind == "skin":
+            if kind in REGION_KINDS:
                 parent = layer.id + "-region-layer"
-                if index:
-                    break  # skin tones are recolors of the one skin region
                 add(
                     parent,
                     "region_layer",
-                    [BASE, "skin-region"],
+                    [BASE, kind + "-region"],
                     layer_id=layer.id,
                     option_key=style.key,
                     output_role="region_layer",
+                )
+            elif is_none_option(style):
+                parent = normalized + "-empty"
+                add(
+                    parent,
+                    "region_layer",
+                    [BASE],
+                    layer_id=layer.id,
+                    option_key=style.key,
+                    output_role="region_layer",
+                    params={"empty": True},
                 )
             else:
                 master = (

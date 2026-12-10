@@ -60,6 +60,25 @@ def compile(
             prompt_version=PROMPT_VERSION + "+character-edit.v1",
             art_direction_hash=canonical_hash(art_direction.model_dump(mode="json")),
         )
+    if isinstance(task, TaskSpecV1) and task.task_key == "base-character-master":
+        # Every part is later drawn onto this image, so its framing must be fixed and clean.
+        prompt = " ".join(
+            [
+                PREFIX,
+                f"Style: {art_direction.style}. Palette: {', '.join(art_direction.palette)}.",
+                draft.prompt,
+                "One single character only, front-facing, whole figure fully inside the frame "
+                "and centered with margin, very short neat cropped hair close to the head, no "
+                "glasses, no hat, a plain simple top, plain flat pure white background, no "
+                "shadow on the background, no text, no letters, no watermark.",
+            ]
+        )
+        return GenerationPromptV1(
+            prompt=prompt[:3800],
+            negative_constraints=draft.negative_constraints,
+            prompt_version=PROMPT_VERSION + "+character-base.v1",
+            art_direction_hash=canonical_hash(art_direction.model_dump(mode="json")),
+        )
     direction = f"Style: {art_direction.style}. Palette: {', '.join(art_direction.palette)}. Lighting: {art_direction.lighting}. Motifs: {', '.join(art_direction.motifs)}."
     constraints = "No text, no letters, no numbers, no watermark, no people photos, no product mockup. Keep reserved photo and text zones calm, empty and high contrast."
     if isinstance(task, TaskSpecV1):

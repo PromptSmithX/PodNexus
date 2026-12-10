@@ -264,6 +264,12 @@ def base_cutout(base_png: bytes, hair_mask: bytes) -> bytes:
     return _rgba(base, keep, 1.0)
 
 
+def empty_layer(base_png: bytes) -> bytes:
+    """A fully transparent layer the size of the base (for "none" options)."""
+    base = _bgr(base_png)
+    return _rgba(base, np.zeros(base.shape[:2], np.uint8), 0.5)
+
+
 def region_layer(base_png: bytes, mask: bytes) -> bytes:
     base = _bgr(base_png)
     return _rgba(base, _mask(mask, base.shape), 1.2)
