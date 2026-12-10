@@ -1,6 +1,7 @@
 """Explicit, bounded connection probes; local doctor does not use the network."""
 
 from collections.abc import Callable
+from decimal import Decimal
 
 import httpx
 from sqlalchemy.orm import Session
@@ -75,7 +76,7 @@ async def probe_connection(
                     raise ProviderError("needs_login")
             else:
                 cap = settings.ai_gemini_max_cost_per_call_usd
-                if (
+                if not settings.ai_budget_unlimited and (
                     not approved
                     or cap is None
                     or cap <= 0
@@ -91,7 +92,7 @@ async def probe_connection(
                         session,
                         settings=settings,
                         profile=ProviderProfile.CONFIGURED,
-                        amount_usd=cap,
+                        amount_usd=cap or Decimal(0),
                     )
                     reservation_id = reservation.id
                 try:

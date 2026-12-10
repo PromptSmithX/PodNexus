@@ -31,6 +31,8 @@ def estimate_gemini_cost(settings: Settings, profile: ProviderProfile) -> Decima
     if profile == ProviderProfile.MOCK:
         return Decimal(0)
     if settings.ai_gemini_max_cost_per_call_usd is None:
+        if settings.ai_budget_unlimited:
+            return Decimal(0)
         raise AIProviderError("disabled", diagnostics=["price_cap_missing"])
     return settings.ai_gemini_max_cost_per_call_usd
 
@@ -100,7 +102,7 @@ def reserve_budget(
         if existing is not None:
             if existing.status == ReservationStatus.RESERVED:
                 return existing
-            if existing.status == ReservationStatus.UNCERTAIN:
+            if existing.status == ReservationStatus.UNCERTAIN and not settings.ai_budget_unlimited:
                 raise AIProviderError("budget_exceeded", diagnostics=["uncertain_reservation"])
 
     # Serialize concurrent reservations for the same day scope and run.
@@ -112,7 +114,7 @@ def reserve_budget(
         if run_budget_usd is None and run_row is not None:
             run_budget_usd = run_row.budget_usd
 
-    if amount_usd > 0:
+    if amount_usd > 0 and not settings.ai_budget_unlimited:
         day_rows = list(
             session.scalars(
                 select(AIBudgetReservation)

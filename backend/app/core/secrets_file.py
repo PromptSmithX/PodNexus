@@ -18,6 +18,7 @@ ALLOWED_KEYS = frozenset(
         "AI_IMAGE_PROVIDER",
         "AI_VISION_MODEL",
         "AI_REASONING_MODEL",
+        "AI_BUDGET_UNLIMITED",
         "AI_DAILY_BUDGET_USD",
         "AI_RUN_BUDGET_USD",
         "AI_GEMINI_MAX_COST_PER_CALL_USD",

@@ -18,6 +18,7 @@ from app.schemas.enums import (
     WorkflowMode,
 )
 from app.schemas.workflow import DevelopmentRunCreate
+from app.setup.connections import UNLIMITED_MUSE_PER_RUN, UNLIMITED_RUN_USD
 from app.setup.errors import SetupError
 from app.setup.state import read_setting
 
@@ -91,10 +92,14 @@ def build_profile(
                 "Muse host chưa được cấu hình.",
                 "Chạy setup và đăng nhập Muse.",
             )
-        if (
-            not ai_live_ready(settings)[0]
-            or not settings.ai_workflow_enabled
-            or not read_setting(session, "live_approved", False)
+        if not ai_live_ready(settings)[0] or not settings.ai_workflow_enabled:
+            raise SetupError(
+                "BLOCKED_NO_CREDENTIALS",
+                "Gemini chưa sẵn sàng cho chế độ live.",
+                "Mở /setup và lưu khóa Gemini.",
+            )
+        if not settings.ai_budget_unlimited and (
+            not read_setting(session, "live_approved", False)
             or not settings.ai_gemini_max_cost_per_call_usd
             or settings.ai_gemini_max_cost_per_call_usd <= 0
             or settings.muse_max_submissions_per_run <= 0
@@ -153,7 +158,13 @@ def build_profile(
     schedule = read_setting(session, "automation_schedule", {})
     target = settings.daily_idea_target if profile == RunProfile.DAILY else 1
     quota = int(schedule.get("production_quota", 1)) if profile == RunProfile.DAILY else 1
-    maximum = 4 if offline else settings.muse_max_submissions_per_run
+    maximum = (
+        4
+        if offline
+        else UNLIMITED_MUSE_PER_RUN
+        if settings.ai_budget_unlimited
+        else settings.muse_max_submissions_per_run
+    )
     return DevelopmentRunCreate(
         profile=profile,
         pipeline=PipelineKind.LAYER_FIRST,
@@ -168,7 +179,11 @@ def build_profile(
         max_candidates=min(200, max(5, target * 2)),
         max_images=maximum,
         max_muse_submissions=maximum,
-        max_cost_usd=Decimal(0) if offline else settings.ai_run_budget_usd,
+        max_cost_usd=Decimal(0)
+        if offline
+        else UNLIMITED_RUN_USD
+        if settings.ai_budget_unlimited
+        else settings.ai_run_budget_usd,
         snapshot_cutoff=None,
         reuse_existing_crawl=True,
     )

@@ -18,13 +18,9 @@ from app.schemas.setup import (
 from app.setup.errors import SetupError
 from app.setup.state import read_setting, save_setting
 
-DEFAULT_CAPS = {
-    "run_usd": "5",
-    "daily_usd": "20",
-    "call_usd": "1",
-    "muse_run": "20",
-    "muse_day": "100",
-}
+# Unlimited mode: schema maximum for Muse, and a sentinel the engine needs (> 0) but never enforces.
+UNLIMITED_MUSE_PER_RUN = 400
+UNLIMITED_RUN_USD = Decimal(1_000_000)
 
 
 def connection_status(
@@ -154,35 +150,14 @@ async def update_connection(
                     status=422,
                 )
         updates.update(AI_VISION_PROVIDER="gemini", AI_REASONING_PROVIDER="gemini")
-        # Saving Gemini is the operator's approval to run live; there is no separate budget
-        # form. Hidden default caps still bound spend unless the operator set their own.
+        # Owner decision: saving Gemini approves live runs with no spending caps.
         updates.update(
             AI_LIVE_ENABLED="true",
             AI_WORKFLOW_ENABLED="true",
+            AI_BUDGET_UNLIMITED="true",
             AI_IMAGE_PROVIDER="muse",
             MUSE_PROVIDER="host",
         )
-        for key, current, default in (
-            ("AI_RUN_BUDGET_USD", settings.ai_run_budget_usd, DEFAULT_CAPS["run_usd"]),
-            ("AI_DAILY_BUDGET_USD", settings.ai_daily_budget_usd, DEFAULT_CAPS["daily_usd"]),
-            (
-                "AI_GEMINI_MAX_COST_PER_CALL_USD",
-                settings.ai_gemini_max_cost_per_call_usd,
-                DEFAULT_CAPS["call_usd"],
-            ),
-            (
-                "MUSE_MAX_SUBMISSIONS_PER_RUN",
-                settings.muse_max_submissions_per_run,
-                DEFAULT_CAPS["muse_run"],
-            ),
-            (
-                "MUSE_MAX_SUBMISSIONS_PER_DAY",
-                settings.muse_max_submissions_per_day,
-                DEFAULT_CAPS["muse_day"],
-            ),
-        ):
-            if not current or current <= 0:
-                updates[key] = default
         save_setting(session, "live_approved", True)
     write_secrets(updates, settings.podnexus_secrets_file)
     # Instantiate with the explicit file path; never reuse cached pre-write credentials.
@@ -194,6 +169,16 @@ async def update_connection(
 
 
 def budget_settings(session: Session, settings: Settings) -> BudgetSettingsV1:
+    if settings.ai_budget_unlimited:
+        # Values only keep run requests valid; nothing is enforced in unlimited mode.
+        return BudgetSettingsV1(
+            gemini_run_usd=UNLIMITED_RUN_USD,
+            gemini_daily_usd=UNLIMITED_RUN_USD,
+            gemini_max_call_usd=settings.ai_gemini_max_cost_per_call_usd or Decimal(0),
+            muse_max_per_run=UNLIMITED_MUSE_PER_RUN,
+            muse_max_per_day=UNLIMITED_MUSE_PER_RUN,
+            live_approved=True,
+        )
     return BudgetSettingsV1(
         gemini_run_usd=settings.ai_run_budget_usd,
         gemini_daily_usd=settings.ai_daily_budget_usd,

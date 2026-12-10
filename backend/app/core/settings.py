@@ -90,6 +90,8 @@ class Settings(BaseSettings):
     ai_reasoning_model: str | None = None
     ai_image_provider: Literal["mock", "muse"] = "mock"
     gemini_api_key: SecretStr | None = None
+    # Owner decision 2026-12-10: when true no USD or Muse cap is enforced; usage is still recorded.
+    ai_budget_unlimited: bool = False
     ai_daily_budget_usd: Decimal = Field(Decimal(0), ge=0)
     ai_run_budget_usd: Decimal = Field(Decimal(0), ge=0)
     ai_gemini_max_cost_per_call_usd: Decimal | None = Field(None, gt=0)
@@ -112,10 +114,11 @@ def ai_live_ready(settings: Settings) -> tuple[bool, list[str]]:
         reasons.append("vision_model_missing")
     if not settings.ai_reasoning_model or not settings.ai_reasoning_model.strip():
         reasons.append("reasoning_model_missing")
-    if settings.ai_daily_budget_usd <= 0 or settings.ai_run_budget_usd <= 0:
-        reasons.append("budget_zero")
-    if settings.ai_gemini_max_cost_per_call_usd is None:
-        reasons.append("price_cap_missing")
+    if not settings.ai_budget_unlimited:
+        if settings.ai_daily_budget_usd <= 0 or settings.ai_run_budget_usd <= 0:
+            reasons.append("budget_zero")
+        if settings.ai_gemini_max_cost_per_call_usd is None:
+            reasons.append("price_cap_missing")
     return not reasons, reasons
 
 

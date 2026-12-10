@@ -44,7 +44,7 @@ def reserve_image(
         and str(run.mode) == "fixture"
     )
     day_cap = None if is_offline_mock else settings.muse_max_submissions_per_day
-    if (
+    if not settings.ai_budget_unlimited and (
         cap <= 0
         or run_used + 1 > cap
         or (day_cap is not None and (day_cap <= 0 or day_used + 1 > day_cap))
@@ -59,7 +59,7 @@ def reserve_image(
     if existing:
         # Keep the original day so retries cannot erase past charges. If the day
         # changes, reserve conservatively against both the historical/current cap.
-        if existing.scope_key != scope and previous:
+        if existing.scope_key != scope and previous and not settings.ai_budget_unlimited:
             if day_used + previous + 1 > settings.muse_max_submissions_per_day:
                 raise QuotaExceeded("BLOCKED_BUDGET")
         existing.scope_key = scope

@@ -14,7 +14,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app import cli as app_cli
 from app.ai.base import AIProviderError
-from app.core.settings import Settings
+from app.ai.budget import estimate_gemini_cost, reserve_budget
+from app.core.settings import Settings, ai_live_ready
 from app.models import (
     AIBudgetReservation,
     AppSetting,
@@ -35,10 +36,22 @@ from app.models import (
     utcnow,
 )
 from app.schemas.ai import ProviderUsage, StructuredResult
-from app.schemas.enums import DataOrigin, ReservationStatus, RunProfile, StageState, WorkflowStatus
+from app.schemas.enums import (
+    DataOrigin,
+    ProviderProfile,
+    ReservationStatus,
+    RunProfile,
+    StageState,
+    WorkflowStatus,
+)
 from app.schemas.setup import AutomationScheduleV1, BudgetSettingsV1, ConnectionUpdateV1
 from app.setup import doctor, runs
-from app.setup.connections import connection_status, update_budgets, update_connection
+from app.setup.connections import (
+    budget_settings,
+    connection_status,
+    update_budgets,
+    update_connection,
+)
 from app.setup.errors import SetupError
 from app.setup.schedule import get_schedule, put_schedule
 from app.setup.service import setup_status
@@ -638,7 +651,7 @@ def test_resume_skips_non_retryable_and_ambiguous(db_session, settings, monkeypa
     assert retried == [] and ambiguous.state == "ambiguous"
 
 
-async def test_saving_gemini_approves_live_with_hidden_default_caps(db_session, tmp_path):
+async def test_saving_gemini_approves_live_without_spending_caps(db_session, tmp_path):
     bare = Settings(podnexus_secrets_file=tmp_path / "bare.env")
     await update_connection(
         db_session,
@@ -650,16 +663,37 @@ async def test_saving_gemini_approves_live_with_hidden_default_caps(db_session, 
         ),
     )
     fresh = Settings(podnexus_secrets_file=bare.podnexus_secrets_file)
-    assert fresh.ai_live_enabled and fresh.ai_workflow_enabled
-    assert fresh.ai_run_budget_usd == Decimal("5") and fresh.ai_daily_budget_usd == Decimal("20")
-    assert fresh.ai_gemini_max_cost_per_call_usd == Decimal("1")
-    assert (fresh.muse_max_submissions_per_run, fresh.muse_max_submissions_per_day) == (20, 100)
+    assert fresh.ai_live_enabled and fresh.ai_workflow_enabled and fresh.ai_budget_unlimited
+    assert ai_live_ready(fresh) == (True, [])
     assert read_setting(db_session, "live_approved", False) is True
+    budget = budget_settings(db_session, fresh)
+    assert budget.live_approved and budget.muse_max_per_run == 400
 
 
-async def test_saving_gemini_keeps_operator_caps(db_session, settings):
-    await update_connection(
-        db_session, settings, "gemini", ConnectionUpdateV1(secret="SYNTHETIC-k")
+def test_unlimited_gemini_reservations_ignore_daily_and_run_caps(db_session, tmp_path):
+    capped = Settings(
+        podnexus_secrets_file=tmp_path / "none.env",
+        ai_budget_unlimited=True,
+        ai_daily_budget_usd=Decimal("1"),
+        ai_run_budget_usd=Decimal("1"),
     )
-    text = settings.podnexus_secrets_file.read_text()
-    assert "AI_RUN_BUDGET_USD" not in text and "MUSE_MAX_SUBMISSIONS_PER_RUN" not in text
+    for _ in range(3):
+        row = reserve_budget(
+            db_session,
+            settings=capped,
+            profile=ProviderProfile.CONFIGURED,
+            amount_usd=Decimal("100"),
+        )
+        assert row.amount_usd == Decimal("100")  # still recorded for visibility
+    assert estimate_gemini_cost(capped, ProviderProfile.CONFIGURED) == Decimal(0)
+    with pytest.raises(AIProviderError):
+        reserve_budget(
+            db_session,
+            settings=Settings(
+                podnexus_secrets_file=tmp_path / "none.env",
+                ai_daily_budget_usd=Decimal("1"),
+                ai_run_budget_usd=Decimal("1"),
+            ),
+            profile=ProviderProfile.CONFIGURED,
+            amount_usd=Decimal("100"),
+        )

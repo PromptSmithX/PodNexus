@@ -168,7 +168,7 @@ def setup_status(session: Session, settings: Settings) -> SetupStatusV1:
         BlockerCode.BLOCKED_NO_MATCH,
     )
     budget = budget_settings(session, settings)
-    budget_ok = (
+    budget_ok = settings.ai_budget_unlimited or (
         all(
             v > 0
             for v in (
@@ -184,7 +184,11 @@ def setup_status(session: Session, settings: Settings) -> SetupStatusV1:
     item(
         "budgets",
         budget_ok,
-        "Ngân sách được duyệt." if budget_ok else "Chưa duyệt ngân sách live.",
+        "Không giới hạn chi phí."
+        if settings.ai_budget_unlimited
+        else "Ngân sách được duyệt."
+        if budget_ok
+        else "Chưa duyệt ngân sách live.",
         "Mở /setup và duyệt hạn mức Gemini/Muse.",
         BlockerCode.BLOCKED_BUDGET,
     )
