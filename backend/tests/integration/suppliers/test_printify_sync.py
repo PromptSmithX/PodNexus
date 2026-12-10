@@ -359,6 +359,7 @@ async def test_reverify_geometry_is_idempotent(harness):
     with sessions() as session, session.begin():
         for revision in session.scalars(select(BlankRevision)):
             revision.geometry_status = "partial"
+            revision.approval_status = "candidate"
         for template in session.scalars(select(PrintTemplate)):
             template.status = "unverified"
             template.geometry = {**template.geometry, "safe": []}
@@ -369,4 +370,7 @@ async def test_reverify_geometry_is_idempotent(harness):
     assert first["updated"] == first["checked"] > 0
     assert first["templates_updated"] == len(templates)
     assert second["updated"] == 0 and second["already_verified"] == first["checked"]
-    assert second["templates_updated"] == 0
+    assert second["templates_updated"] == 0 and second["approved"] == 0
+    assert first["approved"] == first["checked"]
+    with sessions() as session:
+        assert all(r.approval_status == "approved" for r in session.scalars(select(BlankRevision)))

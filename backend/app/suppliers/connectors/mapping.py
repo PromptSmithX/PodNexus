@@ -164,7 +164,8 @@ def map_variant(
             else "available"
             if variant.is_available
             else "unavailable",
-            "approval_status": "candidate",
+            # Owner decision: blanks from the official Printify API are approved on sync.
+            "approval_status": "approved",
             "source_evidence_refs": [
                 f"printify:blueprint:{blueprint.id}:provider:{provider.id}:variant:{variant.id}"
             ],

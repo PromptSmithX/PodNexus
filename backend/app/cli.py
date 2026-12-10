@@ -333,7 +333,7 @@ def reverify_geometry(session: Session) -> dict[str, int]:
     stored. Changes nothing else.
     """
     from app.models import BlankRevision, PrintTemplate
-    from app.schemas.enums import TemplateStatus
+    from app.schemas.enums import SupplierApproval, TemplateStatus
 
     counts = {
         "checked": 0,
@@ -341,6 +341,7 @@ def reverify_geometry(session: Session) -> dict[str, int]:
         "already_verified": 0,
         "unchanged": 0,
         "templates_updated": 0,
+        "approved": 0,
     }
 
     def px_ok(g: Any) -> bool:
@@ -373,6 +374,10 @@ def reverify_geometry(session: Session) -> dict[str, int]:
             if changed:
                 template.status = TemplateStatus.VERIFIED
                 counts["templates_updated"] += 1
+        # Official Printify API blanks are approved unless an operator rejected them.
+        if revision.approval_status == SupplierApproval.CANDIDATE:
+            revision.approval_status = SupplierApproval.APPROVED
+            counts["approved"] += 1
         if revision.geometry_status == "verified":
             counts["already_verified"] += 1
         elif templates and all(px_ok(t.geometry) for t in templates):
