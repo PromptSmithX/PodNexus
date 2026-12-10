@@ -18,6 +18,11 @@ def status(report: ValidationReportV1) -> IdeaPipelineStatus:
     return IdeaPipelineStatus.NEEDS_REVIEW if failed else IdeaPipelineStatus.REVIEW_READY
 
 
+# Owner decision 2026-12-10: only these block an idea. Layout, asset-slot, personalization and
+# readability findings are warnings; layer planning re-fits the layout to the Printify print area.
+BLOCKING_CHECKS = frozenset({"schema", "evidence", "blank_pin", "reference_pin"})
+
+
 def validate_spec(
     raw: object, context: CreativeContext, *, min_type_pt: float = 8
 ) -> ValidationReportV1:
@@ -30,6 +35,8 @@ def validate_spec(
         message: str,
         severity: Literal["error", "warning"] = "error",
     ) -> None:
+        if code not in BLOCKING_CHECKS:
+            severity = "warning"
         checks.append(
             ValidationCheckV1(
                 code=code, passed=passed, severity=severity, path=path, message=message

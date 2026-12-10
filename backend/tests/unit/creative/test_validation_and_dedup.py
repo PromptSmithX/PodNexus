@@ -226,7 +226,7 @@ def test_dependency_cycle_rejected() -> None:
     ]
     # name already depends on friend_count via repeat_by -> cycle!
     report = validate_spec(spec, ctx)
-    assert status(report) == IdeaPipelineStatus.VALIDATION_FAILED
+    assert status(report) == IdeaPipelineStatus.NEEDS_REVIEW  # owner: non-essential findings warn
     assert "dependency_cycle" in _failed_codes(report)
 
 
@@ -235,7 +235,7 @@ def test_invalid_default_rejected() -> None:
     spec = _valid_spec(ctx)
     spec.personalization.defaults = {"friend_count": 99}
     report = validate_spec(spec, ctx)
-    assert status(report) == IdeaPipelineStatus.VALIDATION_FAILED
+    assert status(report) == IdeaPipelineStatus.NEEDS_REVIEW  # owner: non-essential findings warn
     assert "invalid_default" in _failed_codes(report)
 
 
@@ -245,7 +245,7 @@ def test_repeat_counts_and_layout_coverage_rejected() -> None:
     spec.layout.layout_variants = [LayoutVariantV1(count_range=(1, 2), strategy="pair")]
     spec.personalization.fields[1].repeat_by = "missing_field"
     report = validate_spec(spec, ctx)
-    assert status(report) == IdeaPipelineStatus.VALIDATION_FAILED
+    assert status(report) == IdeaPipelineStatus.NEEDS_REVIEW  # owner: non-essential findings warn
     assert "layout_count_coverage" in _failed_codes(report)
     assert "repeat_count" in _failed_codes(report)
 
@@ -258,7 +258,7 @@ def test_layout_overflow_readability_rejected() -> None:
     spec.personalization.fields[1].max_length = 18
     spec.layout.layout_variants.append(LayoutVariantV1(count_range=(5, 6), strategy="two_rows"))
     report = validate_spec(spec, ctx)
-    assert status(report) == IdeaPipelineStatus.VALIDATION_FAILED
+    assert status(report) == IdeaPipelineStatus.NEEDS_REVIEW  # owner: non-essential findings warn
     assert "text_readability" in _failed_codes(report)
 
 
@@ -268,7 +268,7 @@ def test_zone_in_hole_exclusion_and_outside_safe_rejected() -> None:
     # Overlaps hanging hole at (0.45, 0.04, 0.10, 0.10) and extends outside safe y>=0.16
     spec.layout.zones[0].rect = (0.40, 0.05, 0.20, 0.15)
     report = validate_spec(spec, ctx)
-    assert status(report) == IdeaPipelineStatus.VALIDATION_FAILED
+    assert status(report) == IdeaPipelineStatus.NEEDS_REVIEW  # owner: non-essential findings warn
     assert "exclusion" in _failed_codes(report)
     assert "safe_region" in _failed_codes(report)
 
@@ -278,7 +278,7 @@ def test_missing_asset_slot_rejected() -> None:
     spec = _valid_spec(ctx)
     spec.layout.zones[0].asset_keys.append("nonexistent_asset")
     report = validate_spec(spec, ctx)
-    assert status(report) == IdeaPipelineStatus.VALIDATION_FAILED
+    assert status(report) == IdeaPipelineStatus.NEEDS_REVIEW  # owner: non-essential findings warn
     assert "asset_slot" in _failed_codes(report)
 
 
@@ -318,7 +318,9 @@ def test_mock_fixtures_pass_demo_circle_and_fail_tiny_blank() -> None:
     tiny_candidates = CreativeCandidatesV1.model_validate(tiny_raw)
     tiny_spec = fill(tiny_candidates.candidates[0], context=tiny_ctx)
     tiny_report = validate_spec(tiny_spec, tiny_ctx)
-    assert status(tiny_report) == IdeaPipelineStatus.VALIDATION_FAILED
+    assert (
+        status(tiny_report) == IdeaPipelineStatus.NEEDS_REVIEW
+    )  # owner: non-essential findings warn
     assert "text_readability" in _failed_codes(tiny_report)
 
 

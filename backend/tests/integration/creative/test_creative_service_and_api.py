@@ -302,26 +302,20 @@ def _cleanup_committed(
     source_ids = [s["source_id"] for s in seeded]
     with Session(db_engine) as s, s.begin():
         idea_ids = list(
-            s.scalars(
-                select(IdeaRevision.idea_id).where(IdeaRevision.id.in_(revision_ids))
-            )
+            s.scalars(select(IdeaRevision.idea_id).where(IdeaRevision.id.in_(revision_ids)))
             if revision_ids
             else []
         )
         family_ids = (
             list(
-                s.scalars(
-                    select(ProductIdea.concept_family_id).where(ProductIdea.id.in_(idea_ids))
-                )
+                s.scalars(select(ProductIdea.concept_family_id).where(ProductIdea.id.in_(idea_ids)))
             )
             if idea_ids
             else []
         )
         s.execute(delete(AIUsageEvent).where(AIUsageEvent.entity_id.in_(manifest_ids)))
         if revision_ids:
-            s.execute(
-                delete(IdeaReference).where(IdeaReference.idea_revision_id.in_(revision_ids))
-            )
+            s.execute(delete(IdeaReference).where(IdeaReference.idea_revision_id.in_(revision_ids)))
         if idea_ids:
             s.execute(
                 update(ProductIdea)
@@ -571,8 +565,9 @@ async def test_invalid_ai_output_bounded_repair_and_drop_with_reason(db_engine) 
         bad_zone = _valid_candidate(
             title=f"[MOCK] Repaired {ids1['uid']}",
             story=f"[MOCK] Unique repaired story {ids1['uid']}",
-            zone_rect=[0.45, 0.04, 0.10, 0.10],  # Inside exclusion hole
         )
+        # Only essential checks block now (schema/evidence/pins); a foreign evidence ref is one.
+        bad_zone["evidence_refs"] = ["not-a-manifest-evidence-id"]
         good_cand = _valid_candidate(
             title=f"[MOCK] Repaired {ids1['uid']}",
             story=f"[MOCK] Unique repaired story {ids1['uid']}",
