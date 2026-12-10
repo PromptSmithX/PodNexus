@@ -242,7 +242,7 @@ def _cpu(
         data,
         parents=parents,
         provenance=meta,
-        rights=parents[0].rights if parents else {"source": "cpu"},
+        rights=parents[0].rights if parents else {"source": "processed"},
         mime=mime,
     )
     task.state = "succeeded"

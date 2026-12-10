@@ -220,7 +220,8 @@ def deterministic_checks(
                 edge = (alpha > 0) & (alpha < 255)
                 # Black/white composite delta is 255-alpha; near-white edge pigment is a matte risk.
                 white = array[:, :, :3].mean(axis=2)
-                risky = edge & (white > 245) & (alpha < 200)
+                # A photo mask is white coverage by design; the matte test applies to pigment.
+                risky = edge & (white > 245) & (alpha < 200) & (spec.type != "photo")
                 checks.append(
                     check(
                         "alpha",
@@ -289,7 +290,7 @@ def deterministic_checks(
                 )
             )
     rights_ok = all(
-        a.rights.get("source") in {"generated", "processed", "licensed_font"} for a in assets
+        a.rights.get("source") in {"generated", "processed", "licensed_font", "cpu"} for a in assets
     ) and bool(assets)
     forbidden = any(
         any(

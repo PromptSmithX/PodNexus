@@ -110,7 +110,8 @@ def export_package(
             )
         )
         rights_complete = bool(assets) and all(
-            a.rights.get("source") in {"generated", "processed", "licensed_font"} for a in assets
+            a.rights.get("source") in {"generated", "processed", "licensed_font", "cpu"}
+            for a in assets
         )
         production = (
             plan.package_grade == "production"

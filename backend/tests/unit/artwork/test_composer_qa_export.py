@@ -268,11 +268,20 @@ def test_halo_font_coverage_and_critical_unknown(sample):
     from app.artwork.contracts import QACheckResultV1, QAReportV1
 
     plan, layers, assets = sample
+    # A white soft-edged photo mask is coverage by design, not a halo.
     layers[1].asset = png(Image.new("RGBA", (80, 80), (255, 255, 255, 80)))
-    assert any(
-        c.check_id == "alpha" and c.status == "fail"
+    assert not any(
+        c.check_id == "alpha" and c.status == "fail" and "photo" in c.affected_layer_ids
         for c in deterministic_checks(plan, assets, layers)
     )
+    # Near-white semi-transparent pigment on a visible layer is still a matte risk.
+    original = layers[0].options["red"]
+    layers[0].options["red"] = png(Image.new("RGBA", (80, 80), (255, 255, 255, 80)))
+    assert any(
+        c.check_id == "alpha" and c.status == "fail" and "background" in c.affected_layer_ids
+        for c in deterministic_checks(plan, assets, layers)
+    )
+    layers[0].options["red"] = original
     report = QAReportV1(
         plan_hash="a" * 64,
         checks=[
