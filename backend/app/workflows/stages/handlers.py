@@ -247,14 +247,12 @@ async def handle_enrich(ctx: StageContext, run: WorkflowRun, job: WorkflowStageJ
             )
         analysis = session.get(ProductAnalysis, analysis_id)
         if analysis is not None and analysis.status != AnalysisStatus.SUCCEEDED:
-            code = analysis.error.get("code") if isinstance(analysis.error, dict) else None
+            error = analysis.error if isinstance(analysis.error, dict) else {}
+            code = str(error.get("code") or "invalid_output")
             raise AIProviderError(
-                "budget_exceeded"
-                if code == "budget_exceeded"
-                else "disabled"
-                if code == "disabled"
-                else "invalid_output",
-                diagnostics=["analysis_not_succeeded"],
+                code,  # type: ignore[arg-type]
+                retryable=bool(error.get("retryable")),
+                diagnostics=["analysis_not_succeeded", *list(error.get("diagnostics") or [])],
             )
         record_usage_event(
             session,

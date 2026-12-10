@@ -171,6 +171,15 @@ async def analyze(
     provider, model = provider_identity(vision)
     with sessions() as session:
         identity = enqueue_analysis(session, manifest_id, provider, model)
+        # A failed analysis is never a cache hit: retry it with a fresh provider call.
+        session.execute(
+            update(ProductAnalysis)
+            .where(
+                ProductAnalysis.id == identity,
+                ProductAnalysis.status.in_((AnalysisStatus.FAILED, AnalysisStatus.INVALID)),
+            )
+            .values(status=AnalysisStatus.QUEUED, error=None)
+        )
         claimed = session.execute(
             update(ProductAnalysis)
             .where(ProductAnalysis.id == identity, ProductAnalysis.status == AnalysisStatus.QUEUED)

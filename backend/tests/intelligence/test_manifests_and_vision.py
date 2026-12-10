@@ -247,7 +247,9 @@ def _cleanup_product(session: Session, product_id: UUID) -> None:
         session.execute(
             delete(AnalysisInputManifest).where(AnalysisInputManifest.id.in_(manifest_ids))
         )
-    session.execute(delete(PersonalizationConfig).where(PersonalizationConfig.product_id == product_id))
+    session.execute(
+        delete(PersonalizationConfig).where(PersonalizationConfig.product_id == product_id)
+    )
     session.execute(delete(ProductImage).where(ProductImage.product_id == product_id))
     session.execute(delete(ProductSpec).where(ProductSpec.product_id == product_id))
     session.execute(delete(ProductSnapshot).where(ProductSnapshot.product_id == product_id))
@@ -433,6 +435,37 @@ def test_vision_malformed_json_one_repair_then_invalid(db_engine, tmp_path: Path
         assert row is not None
         assert row.status == AnalysisStatus.INVALID
         assert row.error is not None and row.error["code"] == "invalid_output"
+
+
+def test_vision_failed_analysis_is_retried_not_cached(db_engine, tmp_path: Path, track_products):
+    from app.ai.base import AIProviderError
+
+    store = LocalObjectStore(tmp_path)
+    sessions, _ = _session_tracker(db_engine)
+    with sessions() as s:
+        product_id, _, _ = _seed_product(s, store, with_image=False)
+        track_products.append(product_id)
+        manifest_id = build_manifest(s, product_id, policy_version="manifest.v1", store=store)
+        s.commit()
+
+    class OverloadedProvider:
+        provider = "overloaded"
+        model = "m1"
+        calls = 0
+
+        async def analyze(self, request: VisionRequest) -> StructuredResult:
+            self.calls += 1
+            raise AIProviderError("unavailable", retryable=True)
+
+    provider = OverloadedProvider()
+    first = asyncio.run(analyze(sessions, manifest_id, provider, store=store))
+    second = asyncio.run(analyze(sessions, manifest_id, provider, store=store))
+    assert first == second
+    assert provider.calls >= 2  # the failed row was re-run, not served from cache
+    with sessions() as s:
+        row = s.get(ProductAnalysis, second)
+        assert row is not None and row.status == AnalysisStatus.FAILED
+        assert row.error is not None and row.error["code"] == "unavailable"
 
 
 @pytest.mark.parametrize(
