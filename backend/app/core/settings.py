@@ -29,6 +29,13 @@ class Settings(BaseSettings):
     crawl_max_redirects: int = Field(5, ge=0)
     # Sent on every crawler request so the site can recognise (and allowlist) this crawler.
     crawl_user_agent: str = "POD-Market-Intelligence-Crawler/0.1"
+    # Live requests to one source are spaced by a random delay in [min, max] seconds (never
+    # shorter than the source's 1/requests_per_second) so the crawler does not trip 429s.
+    crawl_min_delay_seconds: float = Field(3, ge=0)
+    crawl_max_delay_seconds: float = Field(8, ge=0)
+    # After a 429 every job of that source waits max(Retry-After, random cooldown in range).
+    crawl_rate_limit_cooldown_min_seconds: float = Field(60, ge=0)
+    crawl_rate_limit_cooldown_max_seconds: float = Field(180, ge=0)
     evidence_max_excerpt_chars: int = Field(2000, ge=1, le=2000)
     ai_live_enabled: bool = False
     ai_workflow_enabled: bool = False
