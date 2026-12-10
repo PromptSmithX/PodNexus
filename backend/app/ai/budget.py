@@ -215,7 +215,11 @@ def settle_failed_call(
     """Keep potentially billed calls against the cap even without valid output."""
     if profile == ProviderProfile.MOCK:
         release_reservation(session, reservation_id)
-    elif isinstance(error, AIProviderError) and error.code in {"invalid_output", "content_blocked"}:
+    elif isinstance(error, AIProviderError) and error.code in {
+        "invalid_output",
+        "output_truncated",
+        "content_blocked",
+    }:
         reconcile_reservation(session, reservation_id, actual_usd=None)
     elif (
         not isinstance(error, AIProviderError)

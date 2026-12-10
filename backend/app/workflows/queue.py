@@ -24,6 +24,7 @@ TERMINAL_AI_CODES = {
     "disabled",
     "budget_exceeded",
     "invalid_output",
+    "output_truncated",
     "invalid_request",
 }
 BLOCKING_AI_CODES = {"auth", "quota", "disabled", "budget_exceeded"}

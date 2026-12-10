@@ -19,6 +19,7 @@ AIErrorCode = Literal[
     "content_blocked",
     "invalid_request",
     "invalid_output",
+    "output_truncated",
     "timeout",
     "network",
     "unavailable",

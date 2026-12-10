@@ -211,38 +211,80 @@ async def test_muse_probe_checks_status_only_and_does_not_generate(sessions, set
     assert result.state == "needs_login" and "BLOCKED_MUSE_AUTH" in result.detail
 
 
-async def test_gemini_probe_reserves_before_call_and_reconciles(sessions, settings, monkeypatch):
+class FakeGemini:
+    """Stands in for both configured Gemini models; records which ones were called."""
+
+    def __init__(self, sessions, model, error=None):
+        self.sessions, self.model, self.error, self.calls = sessions, model, error, []
+
+    async def _answer(self, request):
+        self.calls.append(type(request).__name__)
+        assert request.max_output_tokens == 1024
+        if self.error:
+            raise AIProviderError(self.error)
+        with self.sessions() as session:
+            assert session.scalar(
+                select(AIBudgetReservation).where(
+                    AIBudgetReservation.status == ReservationStatus.RESERVED,
+                    AIBudgetReservation.amount_usd == Decimal("0.1"),
+                )
+            )
+        return StructuredResult(
+            parsed_json={"ok": True},
+            raw_text='{"ok":true}',
+            usage=ProviderUsage(input_tokens=5, output_tokens=4),
+            provider="gemini",
+            model=self.model,
+            latency_ms=1,
+            finish_reason="STOP",
+        )
+
+    analyze = _answer
+    generate = _answer
+
+
+async def test_gemini_probe_checks_both_models_and_reconciles(sessions, settings, monkeypatch):
     with sessions() as session, session.begin():
         save_setting(session, "live_approved", True)
-
-    class FakeReasoning:
-        async def generate(self, request):
-            assert request.max_output_tokens == 16
-            with sessions() as session:
-                reservation = session.scalar(select(AIBudgetReservation))
-                assert (
-                    reservation.status == ReservationStatus.RESERVED
-                    and reservation.amount_usd == Decimal("0.1")
-                )
-            return StructuredResult(
-                parsed_json={"ok": True},
-                raw_text='{"ok":true}',
-                usage=ProviderUsage(input_tokens=5, output_tokens=4),
-                provider="gemini",
-                model="configured-reasoning",
-                latency_ms=1,
-                finish_reason="STOP",
-            )
-
+    vision = FakeGemini(sessions, "configured-vision")
+    reasoning = FakeGemini(sessions, "configured-reasoning")
     monkeypatch.setattr(
         doctor,
         "build_providers",
-        lambda *args, **kwargs: SimpleNamespace(reasoning=FakeReasoning()),
+        lambda *args, **kwargs: SimpleNamespace(vision=vision, reasoning=reasoning),
     )
     result = await doctor.probe_connection(sessions, settings, "gemini", live=True)
     assert result.state == "connected"
+    assert vision.calls == ["VisionRequest"] and reasoning.calls == ["StructuredRequest"]
     with sessions() as session:
-        assert session.scalar(select(AIBudgetReservation.status)) == ReservationStatus.CONSUMED
+        statuses = list(session.scalars(select(AIBudgetReservation.status)))
+    assert statuses == [ReservationStatus.CONSUMED, ReservationStatus.CONSUMED]
+
+
+@pytest.mark.parametrize(
+    "code,expected",
+    [
+        ("output_truncated", "không đúng định dạng (configured-reasoning). [output_truncated]"),
+        ("auth", "Khóa Gemini sai"),
+        ("unavailable", "Tên model không tồn tại hoặc không hỗ trợ (configured-reasoning)"),
+    ],
+)
+async def test_gemini_probe_names_the_real_reason_and_model(
+    sessions, settings, monkeypatch, code, expected
+):
+    with sessions() as session, session.begin():
+        save_setting(session, "live_approved", True)
+    monkeypatch.setattr(
+        doctor,
+        "build_providers",
+        lambda *args, **kwargs: SimpleNamespace(
+            vision=FakeGemini(sessions, "configured-vision"),
+            reasoning=FakeGemini(sessions, "configured-reasoning", error=code),
+        ),
+    )
+    result = await doctor.probe_connection(sessions, settings, "gemini", live=True)
+    assert result.state == "error" and expected in result.detail
+    assert "BLOCKED_NO_CREDENTIALS" not in result.detail
 
 
 async def test_gemini_probe_rejects_zero_budget_before_registry(sessions, settings, monkeypatch):
@@ -260,14 +302,13 @@ async def test_gemini_timeout_keeps_uncertain_reservation(sessions, settings, mo
     with sessions() as session, session.begin():
         save_setting(session, "live_approved", True)
 
-    class FakeReasoning:
-        async def generate(self, request):
-            raise AIProviderError("timeout")
-
     monkeypatch.setattr(
         doctor,
         "build_providers",
-        lambda *args, **kwargs: SimpleNamespace(reasoning=FakeReasoning()),
+        lambda *args, **kwargs: SimpleNamespace(
+            vision=FakeGemini(sessions, "configured-vision", error="timeout"),
+            reasoning=FakeGemini(sessions, "configured-reasoning"),
+        ),
     )
     result = await doctor.probe_connection(sessions, settings, "gemini", live=True)
     assert result.state == "error"

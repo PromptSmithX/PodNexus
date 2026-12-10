@@ -23,7 +23,6 @@ export function ConnectionCard({
   const [secret, setSecret] = useState("");
   const [vision, setVision] = useState("");
   const [reasoning, setReasoning] = useState("");
-  const [confirm, setConfirm] = useState(false);
   const refresh = () =>
     void client.invalidateQueries({ queryKey: ["master", "status"] });
   const save = useMutation({
@@ -41,10 +40,12 @@ export function ConnectionCard({
     onSuccess: () => {
       setSecret("");
       refresh();
+      // One click: saving immediately verifies the connection for real.
+      check.mutate();
     },
   });
   const check = useMutation({
-    mutationFn: (live: boolean) => master.check(connection.provider, live),
+    mutationFn: () => master.check(connection.provider, true),
     onSuccess: refresh,
   });
   const [pollUntil, setPollUntil] = useState(0);
@@ -151,44 +152,14 @@ export function ConnectionCard({
           )}
         </>
       )}
-      <div className="flex gap-2">
+      {connection.provider !== "muse" && (
         <Button
           variant="outline"
           disabled={check.isPending}
-          onClick={() => check.mutate(false)}
+          onClick={() => check.mutate()}
         >
-          Kiểm tra
+          {check.isPending ? "Đang kiểm tra…" : "Kiểm tra kết nối"}
         </Button>
-        <Button
-          variant="outline"
-          disabled={check.isPending}
-          onClick={() => setConfirm(true)}
-        >
-          Kiểm tra live
-        </Button>
-      </div>
-      {confirm && (
-        <div
-          role="dialog"
-          aria-label="Xác nhận kiểm tra live"
-          className="rounded border p-3 space-y-2"
-        >
-          <p>
-            Kiểm tra live có thể dùng quota: Gemini gửi yêu cầu văn bản giới
-            hạn; Printify đọc catalog; Muse kiểm tra phiên đăng nhập.
-          </p>
-          <Button
-            onClick={() => {
-              setConfirm(false);
-              check.mutate(true);
-            }}
-          >
-            Xác nhận kiểm tra live
-          </Button>
-          <Button variant="outline" onClick={() => setConfirm(false)}>
-            Hủy
-          </Button>
-        </div>
       )}
       <MutationError error={save.error || check.error || login.error} />
     </article>

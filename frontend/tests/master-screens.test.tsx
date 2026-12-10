@@ -119,10 +119,15 @@ describe("M4G operator screens (SYNTHETIC fixtures)", () => {
     expect(screen.getByText(/Importer: đang chờ/)).toBeInTheDocument();
     expect(screen.queryByText(/MUST-NOT-RENDER/)).not.toBeInTheDocument();
   });
-  it("never prefills a secret and clears it after saving", async () => {
+  it("never prefills a secret, clears it and checks live after saving", async () => {
+    let checked: string | null = null;
     mockApi({
       "PUT /api/v1/settings/connections/gemini": async (r) => {
         expect(await r.json()).toMatchObject({ secret: "SYNTHETIC-SECRET" });
+        return respond(connection);
+      },
+      "POST /api/v1/settings/connections/gemini/check": (_, url) => {
+        checked = url.searchParams.get("live");
         return respond(connection);
       },
     });
@@ -134,8 +139,9 @@ describe("M4G operator screens (SYNTHETIC fixtures)", () => {
     fireEvent.change(input, { target: { value: "SYNTHETIC-SECRET" } });
     fireEvent.click(screen.getByRole("button", { name: "Lưu gemini" }));
     await waitFor(() => expect(input).toHaveValue(""));
+    await waitFor(() => expect(checked).toBe("true"));
   });
-  it("requires confirmation for live probes and uses the live query", async () => {
+  it("has one check button that always runs the live probe", async () => {
     mockApi({
       "POST /api/v1/settings/connections/gemini/check": (_, url) => {
         expect(url.searchParams.get("live")).toBe("true");
@@ -143,13 +149,10 @@ describe("M4G operator screens (SYNTHETIC fixtures)", () => {
       },
     });
     mount(<ConnectionCard connection={connection} />);
-    fireEvent.click(screen.getByRole("button", { name: "Kiểm tra live" }));
-    expect(fetchMock).not.toHaveBeenCalled();
-    expect(screen.getByRole("dialog")).toHaveTextContent("quota");
-    fireEvent.click(
-      screen.getByRole("button", { name: "Xác nhận kiểm tra live" }),
-    );
+    expect(screen.queryByRole("button", { name: "Kiểm tra live" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Kiểm tra kết nối" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
   it("opens the Muse4AI sign-in window and polls until connected", async () => {
     let checks = 0;

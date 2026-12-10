@@ -114,6 +114,7 @@ async def test_error_mapping_is_sanitized(error, expected, retryable):
     "text,finish,expected",
     [
         ("not json", "STOP", "invalid_output"),
+        ("", "MAX_TOKENS", "output_truncated"),
         ("[]", "STOP", "invalid_output"),
         ("{}", "SAFETY", "content_blocked"),
     ],

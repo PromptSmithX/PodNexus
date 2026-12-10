@@ -108,7 +108,9 @@ class GeminiProvider:
             if not isinstance(parsed, dict):
                 raise ValueError()
         except ValueError:
-            raise AIProviderError("invalid_output") from None
+            # Gemini 3.x counts thinking tokens against the output limit; say so plainly.
+            code = "output_truncated" if finish_reason == "MAX_TOKENS" else "invalid_output"
+            raise AIProviderError(code) from None
         usage = response.usage_metadata
         return StructuredResult(
             parsed_json=parsed,
