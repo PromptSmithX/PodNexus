@@ -9,9 +9,11 @@ def test_prompt_constraints_and_length():
     draft = TaskPromptDraftV1(task_key="bg-master", prompt="Original gentle botanical border.")
     result = compile("bg-master", draft, make_plan().art_direction)
     assert "No text, no letters, no numbers" in result.prompt
-    assert len(result.prompt) <= 1800
+    assert len(result.prompt) <= 3800
     assert result.prompt_version == "task_prompts.v1+art_direction.v1"
-    draft.prompt = "x" * 1800
+    draft.prompt = "x" * 1800  # the longest draft Gemini may return still compiles
+    assert len(compile("bg-master", draft, make_plan().art_direction).prompt) <= 3800
+    draft.negative_constraints = ["no " + "y" * 200] * 12
     with pytest.raises(ValueError, match="compiled_prompt_too_long"):
         compile("bg-master", draft, make_plan().art_direction)
 

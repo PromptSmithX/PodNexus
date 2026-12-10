@@ -66,8 +66,8 @@ def compile(
                 kind = "photo" if zone.get("kind") == "photo" else "text"
                 constraints += f" Keep the {vertical} {horizontal} {kind} area calm and empty."
     prompt = " ".join([PREFIX, direction, draft.prompt, *draft.negative_constraints, constraints])
-    # The frozen GenerationPromptV1 contract is stricter than the helper's 4000 limit.
-    if len(prompt) > 1800:
+    # GenerationPromptV1 allows 3800 chars (Muse helper limit is 4000).
+    if len(prompt) > 3800:
         raise ValueError("compiled_prompt_too_long")
     return GenerationPromptV1(
         prompt=prompt,

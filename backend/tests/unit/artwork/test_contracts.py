@@ -217,7 +217,7 @@ def test_generate_inspect_and_text_binding(plan_data):
             dict(task_key="inspect", operation="inspect", provider="cpu", output_role="qa")
         )
     with pytest.raises(ValidationError):
-        GenerationPromptV1.model_validate(prompt | dict(prompt="x" * 1801))
+        GenerationPromptV1.model_validate(prompt | dict(prompt="x" * 3801))
 
 
 def test_draft_restrictions(plan_data):

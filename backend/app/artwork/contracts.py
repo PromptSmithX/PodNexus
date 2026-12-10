@@ -281,7 +281,7 @@ class TaskProvider(StrEnum):
 
 
 class GenerationPromptV1(Contract):
-    prompt: str = Field(min_length=1, max_length=1800)
+    prompt: str = Field(min_length=1, max_length=3800)
     negative_constraints: list[str] = Field(default_factory=list, max_length=12)
     prompt_version: str
     art_direction_hash: Hash

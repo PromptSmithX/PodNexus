@@ -50,7 +50,7 @@
           "type": "array"
         },
         "prompt": {
-          "maxLength": 1800,
+          "maxLength": 3800,
           "minLength": 1,
           "title": "Prompt",
           "type": "string"
