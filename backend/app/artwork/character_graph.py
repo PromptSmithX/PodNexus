@@ -13,6 +13,8 @@ from app.artwork.contracts import (
 )
 from app.artwork.prompt_compiler import canonical_hash, compile
 
+# Bump when graph/layer logic changes so cached plans are not reused.
+VERSION = "character-graph.v3"
 BASE = "base-character-master"
 MAX_STYLES = 12
 MAX_COLORS = 72  # e.g. 12 hairstyles x 6 hair colours, all CPU recolors

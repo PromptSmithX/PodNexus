@@ -22,6 +22,7 @@ from app.ai.budget import (
 from app.ai.json_repair import validate_structured
 from app.ai.providers.mock import MockStructuredProvider
 from app.ai.usage import record_usage_event
+from app.artwork.character_graph import VERSION as CHARACTER_GRAPH_VERSION
 from app.artwork.character_graph import arrange_layers
 from app.artwork.contracts import (
     ArtworkPlanV1,
@@ -380,6 +381,7 @@ async def plan_artwork(
                 "prompt": layer_plan_v1.VERSION,
                 "task_prompt": task_prompts_v1.VERSION,
                 "compiler_prompt": PROMPT_VERSION,
+                "character_graph": CHARACTER_GRAPH_VERSION,
                 "provider_config_revision": PROVIDER_CONFIG_REVISION,
                 "model": settings.ai_reasoning_model,
                 "limit": settings.artwork_max_canvas_px,
