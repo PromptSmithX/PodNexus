@@ -3,13 +3,16 @@ import hashlib
 import io
 import json
 import re
+from datetime import datetime
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
 import httpx
-from PIL import Image
+from PIL import Image, ImageDraw
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.settings import Settings
+from app.models import utcnow
 
 MAX_IMAGE = 20 * 1024 * 1024
 MESSAGES = {
@@ -265,13 +268,24 @@ class MockProvider:
             "muse4ai": "running",
             "connection": "ready",
             "message": "Chế độ thử nghiệm offline (mock).",
+            "capabilities": {
+                "image_from_text": True,
+                "image_from_reference": True,
+                "multi_reference": True,
+                "async_handles": True,
+                "download": True,
+                "idempotency": False,
+                "usage_reporting": False,
+            },
         }
 
     async def reference(self, data: bytes, mime: str) -> str:
         return "ref-" + hashlib.sha256(data).hexdigest()
 
     async def submit(self, body: dict[str, Any], key: str) -> list[str]:
-        return [f"mock-{key}-{i}" for i in range(body["repeat"])]
+        digest = hashlib.sha256(str(body["prompt"]).encode()).hexdigest()
+        white = "-white" if "#ffffff" in str(body["prompt"]).lower() else ""
+        return [f"mock-{digest}{white}-{i}" for i in range(body["repeat"])]
 
     async def job(self, job_id: str) -> dict[str, Any]:
         return {
@@ -282,7 +296,14 @@ class MockProvider:
 
     async def asset(self, asset_id: str) -> tuple[bytes, str]:
         digest = hashlib.sha256(asset_id.encode()).digest()
-        image = Image.new("RGB", (128, 128), tuple(digest[:3]))
+        image = Image.new("RGB", (1024, 1024), "white")
+        draw = ImageDraw.Draw(image)
+        if "-white-" not in asset_id:
+            for y in range(1024):
+                draw.line((0, y, 1023, y), fill=tuple((c + y // 8) % 256 for c in digest[:3]))
+        draw.rounded_rectangle((128, 128, 896, 896), radius=96, fill=tuple(digest[3:6]))
+        draw.ellipse((300, 300, 724, 724), fill="white")
+        draw.text((160, 160), "SYNTHETIC MOCK", fill="black", font_size=48)
         out = io.BytesIO()
         image.save(out, format="PNG")
         return out.getvalue(), "image/png"
@@ -290,3 +311,63 @@ class MockProvider:
 
 def get_provider(settings: Settings) -> Provider:
     return MockProvider() if settings.muse_provider == "mock" else HostProvider(settings)
+
+
+class MuseCapabilitiesV1(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text_to_image: bool = False
+    reference_image: bool = False
+    multi_reference: bool = False
+    size_control: bool = False
+    aspect_control: bool = False
+    transparent_output: bool = False
+    async_handles: bool = False
+    download: bool = False
+    usage_reporting: bool = False
+    idempotency: bool = False
+    checked_at: datetime = Field(default_factory=utcnow)
+    evidence: dict[str, str | bool] = Field(default_factory=dict)
+
+
+async def probe_capabilities(provider: Provider) -> MuseCapabilitiesV1:
+    """Status-only probe. Unknown claims stay false; helper accepts at most four references.
+
+    A ready connection proves authentication, not generation or reference support.
+    Explicit bridge capability booleans are required, including async/download.
+    No session/account details are copied into the cache.
+    """
+    status = await provider.action("status")
+    if status.get("connection") == "needs_login":
+        raise ProviderError("needs_login")
+    raw = status.get("capabilities")
+    caps = raw if isinstance(raw, dict) else {}
+    ready = status.get("connection") == "ready"
+    result = MuseCapabilitiesV1(
+        text_to_image=ready and caps.get("image_from_text") is True,
+        reference_image=ready and caps.get("image_from_reference") is True,
+        multi_reference=ready and caps.get("multi_reference") is True,
+        async_handles=ready and caps.get("async_handles") is True,
+        download=ready and caps.get("download") is True,
+        usage_reporting=ready and caps.get("usage_reporting") is True,
+        idempotency=ready and caps.get("idempotency") is True,
+        evidence={"source": "/pod/status", "ready": ready, "helper_reference_limit": "4"},
+    )
+    if not result.reference_image:
+        result.multi_reference = False
+    return result
+
+
+def decode_reference_keys(value: str | None) -> list[str]:
+    """Legacy single key or an internal JSON list; never client supplied URLs."""
+    if not value:
+        return []
+    if not value.startswith("["):
+        return [value]
+    keys = json.loads(value)
+    if (
+        not isinstance(keys, list)
+        or not 1 <= len(keys) <= 4
+        or not all(isinstance(k, str) for k in keys)
+    ):
+        raise ValueError("invalid reference keys")
+    return keys

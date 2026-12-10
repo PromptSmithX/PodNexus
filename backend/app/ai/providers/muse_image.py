@@ -1,5 +1,11 @@
 from app.ai.base import AIErrorCode, AIProviderError
-from app.imagegen.provider import Provider, ProviderError, validate_image
+from app.imagegen.provider import (
+    MuseCapabilitiesV1,
+    Provider,
+    ProviderError,
+    probe_capabilities,
+    validate_image,
+)
 from app.schemas.ai import (
     GenerationState,
     ImageRequest,
@@ -13,18 +19,24 @@ from app.schemas.ai import (
 class MuseImageProvider:
     """Delegates to W6, retaining its ambiguity/error semantics at the boundary."""
 
-    def __init__(self, provider: Provider) -> None:
+    def __init__(
+        self, provider: Provider, capability_cache: MuseCapabilitiesV1 | None = None
+    ) -> None:
         self.provider = provider
+        self._capability_cache = capability_cache
 
     async def capabilities(self) -> ProviderCapabilities:
+        if self._capability_cache is None:
+            self._capability_cache = await probe_capabilities(self.provider)
+        caps = self._capability_cache
         return ProviderCapabilities(
-            references=True,
+            references=caps.reference_image,
             aspect_ratio=False,
             size=False,
             transparent_background=False,
             structured_json=False,
-            idempotency=False,
-            usage=False,
+            idempotency=caps.idempotency,
+            usage=caps.usage_reporting,
             supported_inputs=["text", "image/png", "image/jpeg", "image/webp"],
         )
 

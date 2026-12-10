@@ -82,6 +82,24 @@ test('quota and login use real account groups', () => {
   assert.equal(connectionState({ accounts: { ready: 1 } }), 'ready');
 });
 
+test('status exposes only proven capability booleans without upstream details', async () => {
+  let upstream = { accounts: { ready: 1 }, capabilities: { image_from_text: true,
+    image_from_reference: true, transparent_output: true, size_control: true,
+    session_secret: 'private', usage_reporting: true, idempotency: true } };
+  const supervisor = new Supervisor({ request: async () => ({ status: 200,
+    body: Buffer.from(JSON.stringify(upstream)) }) });
+  supervisor.state.muse4ai = 'running';
+  const result = await supervisor.status();
+  assert.deepEqual(result.capabilities, { image_from_text: true, image_from_reference: true,
+    multi_reference: true, async_handles: true, download: true, size_control: false,
+    aspect_control: false, transparent_output: false, usage_reporting: false, idempotency: false });
+  assert.equal(JSON.stringify(result).includes('private'), false);
+  upstream = { accounts: { ready: 1 }, capabilities: { image_from_text: 'true' } };
+  const unknown = await supervisor.status();
+  assert.equal(unknown.capabilities.image_from_text, false);
+  assert.equal(unknown.capabilities.multi_reference, false);
+});
+
 test('real Windows DPAPI round trip contains only ciphertext on disk', { skip: process.platform !== 'win32' }, t => {
   const dir = temp(t); const store = new SecretStore(dir);
   store.set('public-test-value');

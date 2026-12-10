@@ -68,13 +68,23 @@ export class Supervisor {
     }
   }
   async status() {
+    // These are protocol support claims, never a generation-success receipt.
+    // The host implements job polling/download and validates 1..4 references.
+    const capabilities = { image_from_text: false, image_from_reference: false,
+      multi_reference: false, async_handles: true, download: true,
+      size_control: false, aspect_control: false, transparent_output: false,
+      usage_reporting: false, idempotency: false };
     if (this.state.muse4ai === 'running') {
       try {
         const r = await this.request('/v1/status');
-        this.state.connection = r.status === 200 ? connectionState(JSON.parse(r.body)) : 'error';
+        const status = r.status === 200 ? JSON.parse(r.body) : null;
+        this.state.connection = status ? connectionState(status) : 'error';
+        capabilities.image_from_text = status?.capabilities?.image_from_text === true;
+        capabilities.image_from_reference = status?.capabilities?.image_from_reference === true;
+        capabilities.multi_reference = capabilities.image_from_reference;
       } catch { this.state.connection = 'error'; }
     } else this.state.connection = 'error';
-    return { ...this.state };
+    return { ...this.state, capabilities };
   }
   async login() { await this.ensure(); if (this.state.muse4ai === 'running') this.launch(this.exe, ['--pod-login']); }
   async signOut() {
