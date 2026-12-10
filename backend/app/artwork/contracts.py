@@ -1,5 +1,6 @@
 """Versioned layer-first contracts. Customer text is rendered, never generated."""
 
+import re
 from enum import StrEnum
 from typing import Annotated, Any, Literal, Self
 from uuid import UUID
@@ -10,6 +11,14 @@ from app.schemas.enums import BlockerCode as BlockerCode
 from app.schemas.extraction import Contract
 
 Key = Annotated[str, Field(pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$", max_length=48)]
+
+
+def to_key(value: str) -> str:
+    """Model-written ids/keys like "Navy Blue" or "bg_main" -> "navy-blue" / "bg-main"."""
+    key = re.sub(r"[^a-z0-9]+", "-", value.casefold()).strip("-")[:48].strip("-")
+    return key or "item"
+
+
 Hash = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 HexColor = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
 Label = Annotated[str, Field(min_length=1, max_length=40)]
@@ -233,6 +242,17 @@ class DraftLayerV1(Contract):
         if not isinstance(data, dict):
             return data
         d = dict(data)
+        if isinstance(d.get("id"), str):
+            d["id"] = to_key(d["id"])
+        if isinstance(d.get("default"), str):
+            d["default"] = to_key(d["default"])
+        if isinstance(d.get("options"), list):
+            d["options"] = [
+                {**o, "key": to_key(o["key"])}
+                if isinstance(o, dict) and isinstance(o.get("key"), str)
+                else o
+                for o in d["options"]
+            ]
         box = d.get("box")
         if isinstance(box, dict) and all(isinstance(box.get(k), int | float) for k in "xywh"):
             x = min(max(float(box["x"]), 0.0), 0.99)
