@@ -82,6 +82,8 @@ services:
       - object_data:/data/objects
       - ./data/muse-host:/run/muse-host:ro
       - ./data/secrets:/run/podnexus-secrets
+      # Live code: a Python change needs only `docker compose -p pod-final restart api worker`.
+      - ./backend/app:/app/app:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
@@ -95,6 +97,7 @@ services:
       - object_data:/data/objects
       - ./data/muse-host:/run/muse-host:ro
       - ./data/secrets:/run/podnexus-secrets:ro
+      - ./backend/app:/app/app:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
