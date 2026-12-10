@@ -35,6 +35,27 @@ export function IdeaFilters({
       <UrlSelect name="data_origin" title="Nguồn dữ liệu" values={origins} />
       <UrlSelect name="match_status" title="Ghép phôi" values={matchStatuses} />
       <SelectFilter
+        label="QA artwork"
+        value={url.params.get("artwork_qa") ?? ""}
+        onChange={(v) => url.set({ artwork_qa: v })}
+        options={[
+          ["pass", "Đạt"],
+          ["warn", "Cảnh báo"],
+          ["fail", "Lỗi"],
+          ["unknown", "Chưa rõ"],
+        ]}
+      />
+      <SelectFilter
+        label="Gói Layra"
+        value={url.params.get("layra_package") ?? ""}
+        onChange={(v) => url.set({ layra_package: v })}
+        options={[
+          ["package_validated", "Đã xác thực"],
+          ["draft", "Bản nháp"],
+          ["none", "Chưa có gói khả dụng"],
+        ]}
+      />
+      <SelectFilter
         label="Nhà cung cấp"
         value={url.params.get("supplier_id") ?? ""}
         onChange={(v) => url.set({ supplier_id: v })}

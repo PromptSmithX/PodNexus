@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { SupplierSync } from "./supplier-sync";
 import { useState } from "react";
 import * as Tabs from "@radix-ui/react-tabs";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -230,6 +231,9 @@ export function Suppliers() {
                           Mã: {sup.code} · Tạo lúc: {date(sup.created_at)}
                         </p>
                         {sup.notes && <p className="text-sm">{sup.notes}</p>}
+                        {sup.code.toLowerCase().includes("printify") && (
+                          <SupplierSync id={sup.id} />
+                        )}
                       </article>
                     ))}
                   </div>

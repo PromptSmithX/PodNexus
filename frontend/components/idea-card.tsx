@@ -6,6 +6,11 @@ import type { Schema } from "@/lib/api/queries";
 import { Badge } from "./common";
 import { IdeaReviewActions } from "./idea-review";
 import { StoredVisual } from "./idea-visual";
+import {
+  ArtworkFeedPreview,
+  ArtworkFeedSummary,
+  type ArtworkFeed,
+} from "./idea-artwork-feed";
 import { FixtureBanner, unknown } from "./phase2-common";
 
 export function handleIdeaGridKeyDown(
@@ -34,7 +39,7 @@ export function handleIdeaGridKeyDown(
   }
   if (event.key === "Enter" && index >= 0) {
     event.preventDefault();
-    onOpen(items[index].id);
+    onOpen(cards[index].dataset.ideaId ?? items[index].id);
   }
 }
 
@@ -43,11 +48,13 @@ export function IdeaCard({
   checked,
   onToggle,
   onReviewed,
+  artwork,
 }: {
   idea: Schema<"IdeaListItem">;
   checked: boolean;
   onToggle: (checked: boolean) => void;
   onReviewed: () => void;
+  artwork?: ArtworkFeed;
 }) {
   const selectable =
     idea.pipeline_status === "review_ready" &&
@@ -57,13 +64,20 @@ export function IdeaCard({
   return (
     <article
       data-idea-card
+      data-idea-id={idea.id}
       tabIndex={0}
       aria-label={idea.title_en ?? idea.id}
       className="panel space-y-3 focus-visible:outline-2"
     >
       <FixtureBanner origin={idea.data_origin} />
-      {idea.concept_visual?.status === "succeeded" &&
-      idea.concept_visual.output_index !== null ? (
+      {artwork?.preview ? (
+        <ArtworkFeedPreview asset={artwork.preview} />
+      ) : artwork?.plan ? (
+        <div className="flex aspect-square items-center justify-center rounded bg-neutral-100">
+          Artwork: {artwork.plan.status} · Chưa có bản ghép QA
+        </div>
+      ) : idea.concept_visual?.status === "succeeded" &&
+        idea.concept_visual.output_index !== null ? (
         <StoredVisual
           generationId={idea.concept_visual.image_generation_id}
           index={idea.concept_visual.output_index}
@@ -84,9 +98,11 @@ export function IdeaCard({
         {idea.target?.occasion.join(", ") || unknown}
       </p>
       <p>
+        {idea.blank_summary?.supplier_code ?? unknown} ·{" "}
         {idea.blank_summary?.sku ?? unknown} ·{" "}
         {idea.blank_summary?.material ?? unknown}
       </p>
+      <ArtworkFeedSummary artwork={artwork} />
       <Badge status={idea.match_status} />
       <p className="text-xs">
         Cá nhân hóa:{" "}

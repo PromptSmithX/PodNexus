@@ -9,6 +9,7 @@ import { Badge, Empty, PageTitle, Pagination, money } from "./common";
 import { QueryContent, unknown } from "./phase2-common";
 import { enumValue, UrlSelect, UrlText } from "./phase2-filters";
 import { SupplierImport } from "./supplier-import";
+import { SupplierSync } from "./supplier-sync";
 
 const supplierApprovals = ["candidate", "approved", "suspended"] as const;
 const availabilities = [
@@ -128,6 +129,10 @@ function BlanksTable({ items }: { items: Schema<"BlankItem">[] }) {
 export function SupplierDetail({ id }: { id: string }) {
   const url = useUrlState();
   const client = useQueryClient();
+  const supplier = useQuery({
+    queryKey: ["master", "supplier", id],
+    queryFn: ({ signal }) => phase2.suppliers({ limit: 100 }, signal),
+  });
   const queryParams: BlankQuery = {
     cursor: url.cursor,
     product_type: url.params.get("product_type"),
@@ -163,7 +168,14 @@ export function SupplierDetail({ id }: { id: string }) {
           </Link>
         }
       />
-      <SupplierImport supplierId={id} onCommitted={refresh} />
+      {supplier.data?.items
+        .find((s) => s.id === id)
+        ?.code.toLowerCase()
+        .includes("printify") && <SupplierSync id={id} />}
+      <details>
+        <summary>Nhập thủ công (tùy chọn)</summary>
+        <SupplierImport supplierId={id} onCommitted={refresh} />
+      </details>
       <BlankFilters />
       <QueryContent query={query}>
         {(data) => (

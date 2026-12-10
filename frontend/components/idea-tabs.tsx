@@ -1,6 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { master } from "@/lib/api/master";
+import { IdeaArtwork } from "./idea-artwork";
 import * as Tabs from "@radix-ui/react-tabs";
 import type { Schema } from "@/lib/api/queries";
 import { Badge, ExternalLink } from "./common";
@@ -158,9 +162,30 @@ export function IdeaTabs({
   const revisionVisuals = (idea.visuals ?? []).filter(
     (v) => v.idea_revision_id === revision.id,
   );
+  const plan = useQuery({
+    queryKey: ["master", "plan", id],
+    queryFn: ({ signal }) => master.plan(id, signal),
+    retry: false,
+    refetchInterval: (q) =>
+      q.state.data?.tasks.some((t) =>
+        ["running", "submitted", "queued", "waiting_dependencies"].includes(
+          t.state,
+        ),
+      )
+        ? 3000
+        : false,
+  });
+  const [selectedTab, setSelectedTab] = useState<string | null>(null);
+  const currentPlan =
+    current && plan.data?.plan.idea_revision_id === revision.id
+      ? plan.data
+      : undefined;
 
   return (
-    <Tabs.Root defaultValue="overview">
+    <Tabs.Root
+      value={selectedTab ?? (currentPlan ? "artwork" : "overview")}
+      onValueChange={setSelectedTab}
+    >
       <Tabs.List
         aria-label="Chi tiết ý tưởng"
         className="mb-5 flex flex-wrap gap-2 border-b pb-3"
@@ -250,14 +275,26 @@ export function IdeaTabs({
       </Tabs.Content>
 
       <Tabs.Content value="artwork">
-        <IdeaArtworkTab
-          spec={spec}
-          revisionVisuals={revisionVisuals}
-          current={current}
-          onRequestVisuals={onRequestVisuals}
-          visualPending={visualPending}
-          visualError={visualError}
-        />
+        {currentPlan ? (
+          <IdeaArtwork key={currentPlan.plan_id} id={id} view={currentPlan} />
+        ) : (
+          <>
+            {plan.error && (
+              <p className="text-sm">
+                Plan artwork chưa khả dụng.{" "}
+                {plan.error instanceof Error ? plan.error.message : ""}
+              </p>
+            )}
+            <IdeaArtworkTab
+              spec={spec}
+              revisionVisuals={revisionVisuals}
+              current={current}
+              onRequestVisuals={onRequestVisuals}
+              visualPending={visualPending}
+              visualError={visualError}
+            />
+          </>
+        )}
       </Tabs.Content>
 
       <Tabs.Content value="personalization">

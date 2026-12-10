@@ -150,3 +150,77 @@ CPU processing/QA/export, scheduling and product UI on these contracts. No live
 provider, exporter package, font rights, supplier geometry or Layra integration
 has been validated by this foundation task. Those are downstream milestones,
 not M4A success claims. No unresolved foundation test/lint/type blocker remains.
+
+
+## M4G — Operator UI (2026-12-10)
+
+Implemented on child worktree `PromptSmithX/m4g-frontend` on top of merged M4A
+(`c8c29b5`). M4G delivers the Vietnamese operator UI for setup/connections,
+Run Center one-click execution, Idea Artwork workspace/sandbox/packages, and
+Printify supplier sync against the frozen Wave A OpenAPI types (`frontend/lib/api/generated.ts`).
+No backend files were modified, no paid/live calls were made, and `frontend/e2e/master.spec.ts`
+remains gated by `E2E_MASTER=1` for Wave C integration.
+
+### What works
+
+- `/setup` (`Thiết lập & Kết nối`) with Gemini, Printify, and Muse connection cards,
+  masked non-prefilled `password` inputs (`autocomplete="off"`, cleared on save,
+  showing only `· đã lưu`), collapsed advanced Gemini model inputs, Muse login
+  button, `Kiểm tra` and `Kiểm tra live` with quota confirmation dialog, budget
+  caps + live approval checkbox, readiness blockers, and Layra exporter/importer
+  boundary card.
+- Overview and `/development-runs` Run Center with readiness strip, single primary
+  `Chạy end-to-end` (`profile: "pilot"`, per-click `Idempotency-Key`) and
+  `run_disabled_reason` display, secondary `Chạy offline (dữ liệu mẫu)` labeled
+  `FIXTURE · SYNTHETIC`, `Tự động hằng ngày` schedule toggle, `/development-runs/[id]`
+  stage timeline (`plan_artwork`, `execute_artwork`, `compose_qa`, `export_package`),
+  real counters, `Thử lại các bước lỗi` (`POST /development-runs/{id}/resume`),
+  and `/ideas?workflow_run_id=...` link.
+- `/ideas/[id]` `Artwork` tab (default when a plan exists) with ordered layer tree,
+  authenticated blob asset preview/download, layer retry confirmation (with
+  ambiguous-task checkbox), personalization sandbox (`maxLength` validation +
+  350ms debounced `POST /ideas/{id}/artwork-preview` labeled `Xem trước QA - không phải bản render Layra`),
+  honest `SupplierLinkBadge` (`Link chi tiết đã xác minh` vs `Link catalog chung - chưa xác minh`),
+  `Prompts` / `QA` / `Packages` tabs with `Tải gói Layra` gated to non-stale
+  `draft`/`package_validated` packages, plus `/ideas` feed cards and `QA` / `Gói Layra` filters.
+- `/suppliers`, `/suppliers/[id]`, and `/blanks/[id]` Printify sync card (`Đồng bộ ngay`,
+  freshness, sync history), collapsed `Nhập thủ công (tùy chọn)` CSV/JSON import,
+  and honest blank geometry/link/external ID metadata display.
+
+### Files changed
+
+- Frontend routes & API: `frontend/app/setup/page.tsx`, `frontend/lib/api/master.ts`.
+- New components: `frontend/components/{setup-connections,run-center,idea-artwork,idea-artwork-feed,sandbox-artwork,supplier-sync}.tsx`.
+- Additive component edits: `frontend/components/{sidebar,development-overview,development-runs,idea-tabs,idea-card,idea-filters,ideas,suppliers,supplier-detail,blank-detail}.tsx`.
+- Tests & docs: `frontend/tests/master-screens.test.tsx`, `frontend/tests/sidebar.test.tsx`,
+  `frontend/e2e/master.spec.ts`, `docs/modules/m4g-frontend.md`, `docs/implementation/master-progress.md`.
+
+### Exact verification commands and results
+
+From `frontend`:
+
+```powershell
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
+- `npm run lint`: exit 0 (`eslint .`).
+- `npm run typecheck`: exit 0 (`tsc --noEmit`).
+- `npm test`: exit 0 (**11 test files, 84 passed** including 17 tests in `tests/master-screens.test.tsx`).
+- `npm run build`: exit 0 (Next.js 16.5.1 production build, 15 routes generated).
+
+### Decisions and approvals
+
+- Coordinator approval (`msg_d801bb09a0ff`): additive edits to `components/ideas.tsx`,
+  `idea-card.tsx`, `idea-filters.tsx`, `blank-detail.tsx`; automation toggle uses
+  `GET`/`PUT /automation/schedule` with static hint `Bật sau khi chạy thử live thành công`
+  and surfaces API 409 message/action; run-to-ideas links to `/ideas` with `workflow_run_id`
+  in URL state (M4H adds backend filter).
+
+### Remaining work and blockers
+
+- Wave C (`m4h-integration`) wires backend endpoints behind the Wave A stubs and
+  finalizes `frontend/e2e/master.spec.ts` under `E2E_MASTER=1`.
+- No frontend lint, typecheck, unit test, or production build blockers remain.

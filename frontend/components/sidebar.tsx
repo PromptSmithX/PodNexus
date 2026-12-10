@@ -6,6 +6,7 @@ import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 
 const navigation = [
+  { group: "Bắt đầu", items: [["/setup", "Thiết lập & Kết nối"]] },
   {
     group: "Nghiên cứu",
     items: [
