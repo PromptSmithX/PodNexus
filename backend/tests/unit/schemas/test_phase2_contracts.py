@@ -82,5 +82,8 @@ def test_manifest_explicit_nulls_and_image_cap():
     image = dict(
         image_id=UUID(int=2), role="unknown", content_key_hash=None, width=None, height=None
     )
+    assert (
+        len(AnalysisInputManifestV1.model_validate({**body, "images": [image] * 12}).images) == 12
+    )
     with pytest.raises(ValidationError):
-        AnalysisInputManifestV1.model_validate({**body, "images": [image] * 5})
+        AnalysisInputManifestV1.model_validate({**body, "images": [image] * 13})

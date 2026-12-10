@@ -9,6 +9,12 @@ from app.artwork.prompts.art_direction_v1 import PREFIX, VERSION
 from app.artwork.sanitize import clean_text, source_denylist
 
 PROMPT_VERSION = "task_prompts.v1+" + VERSION
+KEEP = (
+    "Use the reference image as the exact base: same character, same face, same pose, "
+    "same camera framing, same size and position in the frame, same objects, "
+    "same art style and colors. Change ONLY the {part}; every other pixel stays identical. "
+    "Plain flat pure white background. No text."
+)
 
 
 def canonical_hash(value: object) -> str:
@@ -40,6 +46,20 @@ def compile(
     ]
     if any(not clean_text(part, deny) for part in parts if part):
         raise ValueError("unsafe_generation_prompt")
+    if isinstance(task, TaskSpecV1) and task.params.get("edit_part"):
+        prompt = (
+            KEEP.format(part=str(task.params.get("part_kind", "specified part")))
+            + " "
+            + draft.prompt
+        )
+        if len(prompt) > 3800:
+            raise ValueError("compiled_prompt_too_long")
+        return GenerationPromptV1(
+            prompt=prompt,
+            negative_constraints=[],
+            prompt_version=PROMPT_VERSION + "+character-edit.v1",
+            art_direction_hash=canonical_hash(art_direction.model_dump(mode="json")),
+        )
     direction = f"Style: {art_direction.style}. Palette: {', '.join(art_direction.palette)}. Lighting: {art_direction.lighting}. Motifs: {', '.join(art_direction.motifs)}."
     constraints = "No text, no letters, no numbers, no watermark, no people photos, no product mockup. Keep reserved photo and text zones calm, empty and high contrast."
     if isinstance(task, TaskSpecV1):

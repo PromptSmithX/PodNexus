@@ -1496,7 +1496,11 @@ export interface components {
        * @default unknown
        * @enum {string}
        */
-      url_kind: "product_detail" | "catalog_fallback" | "unknown";
+      url_kind:
+        | "product_detail"
+        | "catalog_fallback"
+        | "candidate_unverified"
+        | "unknown";
       /** Product Url */
       product_url?: string | null;
       /** Url Verified At */
@@ -1552,7 +1556,11 @@ export interface components {
        * @default unknown
        * @enum {string}
        */
-      url_kind: "product_detail" | "catalog_fallback" | "unknown";
+      url_kind:
+        | "product_detail"
+        | "catalog_fallback"
+        | "candidate_unverified"
+        | "unknown";
       /** Product Url */
       product_url?: string | null;
       /** Url Verified At */
@@ -1615,7 +1623,11 @@ export interface components {
        * @default unknown
        * @enum {string}
        */
-      url_kind: "product_detail" | "catalog_fallback" | "unknown";
+      url_kind:
+        | "product_detail"
+        | "catalog_fallback"
+        | "candidate_unverified"
+        | "unknown";
       /** Product Url */
       product_url?: string | null;
       /** Url Verified At */
@@ -1795,6 +1807,8 @@ export interface components {
        * @enum {string}
        */
       derivation: "master" | "recolor" | "generate";
+      /** Prompt Intent */
+      prompt_intent?: string | null;
     };
     /** CollectionItem */
     CollectionItem: {
@@ -5194,7 +5208,11 @@ export interface components {
        * @default unknown
        * @enum {string}
        */
-      url_kind: "product_detail" | "catalog_fallback" | "unknown";
+      url_kind:
+        | "product_detail"
+        | "catalog_fallback"
+        | "candidate_unverified"
+        | "unknown";
       /**
        * Geometry Status
        * @default unknown
@@ -5280,6 +5298,10 @@ export interface components {
      * @enum {string}
      */
     TaskOperation:
+      | "region_mask"
+      | "base_cutout"
+      | "extract_overlay"
+      | "region_layer"
       | "generate"
       | "normalize"
       | "recolor"

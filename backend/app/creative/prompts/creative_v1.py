@@ -32,7 +32,7 @@ different product category or an unrelated generic theme.
 source_personalization lists what buyers can change on the source listing. Mirror that
 structure: one personalization field per source field, same kind of attribute (e.g. hair
 colour, eye colour, glasses, outfit, pattern, skin tone, name text), similar option count
-(up to 6), with your own original option names. Give each field its own asset slot.
+(styles up to 12, colours up to 8), with your own original option names. Give each field its own asset slot.
 Never copy source quote text. Ideas in prior_summaries are
 already taken: do not repeat or lightly reword them. Labels are exploration hypotheses
 only; do not claim winners, conversion, demand, or revenue.

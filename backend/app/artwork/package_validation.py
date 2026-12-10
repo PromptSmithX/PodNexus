@@ -12,7 +12,7 @@ import numpy as np
 from PIL import Image
 from pydantic import Field
 
-from app.artwork.composer import ComposeLayer, compose, jpeg
+from app.artwork.composer import ComposeLayer, compose, jpeg, preview_inputs
 from app.artwork.contracts import LayerSpecV1, LayraManifestV0
 from app.schemas.extraction import Contract
 
@@ -125,7 +125,7 @@ def validate_package_zip(data: bytes) -> PackageValidationV1:
             for mockup in manifest.mockups:
                 if not list((root / "mockups" / mockup.folder).glob("base.*")):
                     raise ValueError("mockup base missing")
-            recomposed = jpeg(compose(layers, manifest.canvas, choices={}, texts={}, photo="none"))
+            recomposed = jpeg(compose(layers, manifest.canvas, **preview_inputs(layers)))
             expected = np.asarray(Image.open(BytesIO(recomposed))).astype(float)
             actual = np.asarray(Image.open(root / "preview.jpg").convert("RGB")).astype(float)
             if expected.shape != actual.shape:

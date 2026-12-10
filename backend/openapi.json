@@ -8375,6 +8375,7 @@
             "enum": [
               "product_detail",
               "catalog_fallback",
+              "candidate_unverified",
               "unknown"
             ],
             "title": "Url Kind",
@@ -8531,6 +8532,7 @@
             "enum": [
               "product_detail",
               "catalog_fallback",
+              "candidate_unverified",
               "unknown"
             ],
             "title": "Url Kind",
@@ -8721,6 +8723,7 @@
             "enum": [
               "product_detail",
               "catalog_fallback",
+              "candidate_unverified",
               "unknown"
             ],
             "title": "Url Kind",
@@ -9264,6 +9267,19 @@
               "generate"
             ],
             "title": "Derivation"
+          },
+          "prompt_intent": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 600,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Intent"
           }
         },
         "additionalProperties": false,
@@ -19431,6 +19447,7 @@
             "enum": [
               "product_detail",
               "catalog_fallback",
+              "candidate_unverified",
               "unknown"
             ],
             "title": "Url Kind",
@@ -19623,6 +19640,10 @@
       "TaskOperation": {
         "type": "string",
         "enum": [
+          "region_mask",
+          "base_cutout",
+          "extract_overlay",
+          "region_layer",
           "generate",
           "normalize",
           "recolor",

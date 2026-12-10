@@ -59,7 +59,7 @@ def source_fields(schema: object) -> list[SourceFieldV1]:
         labels = (
             [
                 str(o.get("label_raw") or o.get("label") or "")[:30]
-                for o in options[:8]
+                for o in options[:12]
                 if isinstance(o, dict)
             ]
             if kind in IMAGE_FIELD_TYPES

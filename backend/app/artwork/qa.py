@@ -14,7 +14,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ai.base import AIProviderError, VisionProvider
-from app.artwork.composer import FONT_DIR, ComposeLayer, compose, font_path, text_font
+from app.artwork.composer import (
+    FONT_DIR,
+    ComposeLayer,
+    compose,
+    font_path,
+    preview_inputs,
+    text_font,
+)
 from app.artwork.contracts import ArtworkPlanV1, QACheckResultV1, QAPreviewV1, QAReportV1
 from app.core.settings import Settings
 from app.models import ArtworkAsset, ArtworkPlan, ArtworkQARun, ArtworkTask
@@ -27,7 +34,7 @@ if TYPE_CHECKING:
     from app.workflows.stages.context import StageContext, StageResult
 
 
-RULES_VERSION = "artwork-qa.v1.0"
+RULES_VERSION = "artwork-qa.v1.1"
 
 
 class VisualFindingV1(Contract):
@@ -63,12 +70,25 @@ def load_layers(
         )
     )
     layers = []
+    character = any(layer.role == "base_character" for layer in plan.layers)
     for spec in plan.layers:
         candidates = [a for a in assets if a.layer_id == spec.id and a.mime == "image/png"]
+        if character and (spec.role == "base_character" or spec.role.startswith("part_")):
+            candidates = [a for a in candidates if a.role == "asset"]
         # Executor stages append outputs: the last output per option is the final processed asset.
         options = {
             a.option_key: store.get(a.storage_key) for a in candidates if a.option_key is not None
         }
+        if character and spec.role.startswith("part_"):
+            available = [o for o in spec.options if o.key in options]
+            if not available:
+                continue
+            spec = spec.model_copy(
+                update={
+                    "options": available,
+                    "default": spec.default if spec.default in options else available[0].key,
+                }
+            )
         layers.append(
             ComposeLayer(
                 spec, store.get(candidates[-1].storage_key) if candidates else None, options
@@ -215,7 +235,11 @@ def deterministic_checks(
                 arrays.append(array)
                 alpha = array[:, :, 3]
                 expects_alpha = (
-                    spec.type == "photo" or "frame" in spec.role or "overlay" in spec.role
+                    spec.type == "photo"
+                    or "frame" in spec.role
+                    or "overlay" in spec.role
+                    or spec.role == "base_character"
+                    or spec.role.startswith("part_")
                 )
                 edge = (alpha > 0) & (alpha < 255)
                 # Black/white composite delta is 255-alpha; near-white edge pigment is a matte risk.
@@ -268,9 +292,26 @@ def deterministic_checks(
             except (OSError, ValueError):
                 checks.append(check("format_geometry", False, "Unreadable PNG", layers=[spec.id]))
         if spec.type == "choice":
-            equal = bool(arrays) and all(a.shape == arrays[0].shape for a in arrays)
+            equal = (
+                bool(arrays)
+                and len(arrays) == len(payloads)
+                and all(a.shape == arrays[0].shape for a in arrays)
+            )
             if equal and any(o.derivation == "recolor" for o in spec.options):
-                equal = all(np.array_equal(a[:, :, 3], arrays[0][:, :, 3]) for a in arrays)
+                pairs = [(a, arrays[0]) for a in arrays]
+                if spec.role.startswith("part_"):
+                    by_key = dict(zip(payloads, arrays, strict=True))
+                    styles = [o.key for o in spec.options if o.derivation != "recolor"]
+                    pairs = []
+                    for option in spec.options:
+                        if option.derivation == "recolor":
+                            source = next(
+                                (k for k in styles if option.key.startswith(k + "-")),
+                                styles[0] if styles else "",
+                            )
+                            if source in by_key:
+                                pairs.append((by_key[option.key], by_key[source]))
+                equal = all(np.array_equal(a[:, :, 3], b[:, :, 3]) for a, b in pairs)
                 for region in plan.reserved_regions:
                     b = region.box
                     x, y = b.x, b.y
@@ -279,7 +320,7 @@ def deterministic_checks(
                     x0, y0 = max(0, x), max(0, y)
                     x1, y1 = min(arrays[0].shape[1], x + b.w), min(arrays[0].shape[0], y + b.h)
                     equal = equal and all(
-                        np.array_equal(a[y0:y1, x0:x1], arrays[0][y0:y1, x0:x1]) for a in arrays
+                        np.array_equal(a[y0:y1, x0:x1], b[y0:y1, x0:x1]) for a, b in pairs
                     )
             checks.append(
                 check(
@@ -332,9 +373,9 @@ def deterministic_checks(
     try:
         background = (
             np.array(
-                Image.open(
-                    BytesIO(compose(layers, plan.canvas, choices={}, texts={}, photo="none"))
-                ).convert("RGB")
+                Image.open(BytesIO(compose(layers, plan.canvas, **preview_inputs(layers)))).convert(
+                    "RGB"
+                )
             )
             / 255.0
         )
@@ -400,6 +441,37 @@ async def run_artwork_qa(
             t.id: t
             for t in session.scalars(select(ArtworkTask).where(ArtworkTask.plan_id == plan_id))
         }
+        for task in tasks.values():
+            if task.state in {"failed", "blocked"} and task.blocked_reason in {
+                "align_failed",
+                "overlay_empty",
+                "overlay_too_large",
+            }:
+                checks.append(
+                    check(
+                        "needs_review",
+                        False,
+                        "Part option failed extraction and is excluded from draft export",
+                        warn=True,
+                        layers=[task.layer_id] if task.layer_id else [],
+                        evidence={
+                            "task_key": task.task_key,
+                            "option_key": task.option_key,
+                            "reason": task.blocked_reason,
+                        },
+                    )
+                )
+        for asset in assets:
+            if asset.provenance.get("processor") == "extract_overlay":
+                checks.append(
+                    check(
+                        "overlay_metrics",
+                        True,
+                        "Registered part extraction metrics",
+                        layers=[asset.layer_id] if asset.layer_id else [],
+                        evidence=asset.provenance,
+                    )
+                )
         for asset in assets:
             integrity = hashlib.sha256(store.get(asset.storage_key)).hexdigest() == asset.sha256
             checks.append(
@@ -421,13 +493,26 @@ async def run_artwork_qa(
             )
 
     cases: list[tuple[str, dict[str, str], dict[str, str], str]] = [
-        ("default", {}, {}, "none"),
+        (
+            "default",
+            preview_inputs(layers)["choices"],
+            preview_inputs(layers)["texts"],
+            preview_inputs(layers)["photo"],
+        ),
         ("portrait", {}, {}, "portrait"),
         ("landscape", {}, {}, "landscape"),
     ]
-    for spec in plan.layers:
+    for item in layers:
+        spec = item.spec
         for option in spec.options:
-            cases.append((f"option-{spec.id}-{option.key}", {spec.id: option.key}, {}, "portrait"))
+            cases.append(
+                (
+                    f"option-{spec.id}-{option.key}",
+                    {spec.id: option.key},
+                    preview_inputs(layers)["texts"],
+                    preview_inputs(layers)["photo"],
+                )
+            )
     for key, mode in (("long-text", "long"), ("short-text", "short"), ("accents", "accents")):
         texts = {
             s.id: (
@@ -452,6 +537,31 @@ async def run_artwork_qa(
             preview_data.append(data)
         except (ValueError, OSError, KeyError, ModuleNotFoundError):
             checks.append(check("composition", False, f"Cannot compose {label}"))
+    base_layers = [item for item in layers if item.spec.role == "base_character"]
+    for item in layers:
+        if not base_layers or not item.spec.role.startswith("part_"):
+            continue
+        for option in item.spec.options:
+            try:
+                data = compose(
+                    [*base_layers, item],
+                    plan.canvas,
+                    choices={item.spec.id: option.key},
+                    texts={},
+                    photo="none",
+                )
+                key = content_key(data)
+                store.put(key, data)
+                previews.append(
+                    QAPreviewV1(
+                        key=f"part-{len(previews)}",
+                        label=f"base + {item.spec.id}: {option.key}",
+                        storage_key=key,
+                    )
+                )
+                preview_data.append(data)
+            except (ValueError, OSError):
+                checks.append(check("composition", False, f"Cannot compose part {item.spec.id}"))
     visual: dict[str, Any] | None = None
     if vision is not None and preview_data:
         try:

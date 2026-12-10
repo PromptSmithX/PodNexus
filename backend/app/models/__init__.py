@@ -532,7 +532,8 @@ class BlankRevision(Entity, Base):
             "geometry_status IN ('verified','partial','unknown')", name="ck_blank_geometry_status"
         ),
         CheckConstraint(
-            "url_kind IN ('product_detail','catalog_fallback','unknown')", name="ck_blank_url_kind"
+            "url_kind IN ('product_detail','catalog_fallback','candidate_unverified','unknown')",
+            name="ck_blank_url_kind",
         ),
         UniqueConstraint("blank_id", "revision"),
         UniqueConstraint("blank_id", "content_hash"),

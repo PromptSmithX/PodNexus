@@ -7,7 +7,7 @@ from uuid import uuid4
 import pytest
 from PIL import Image, ImageDraw
 
-from app.artwork.composer import FONT_DIR, ComposeLayer, compose, jpeg, png
+from app.artwork.composer import FONT_DIR, ComposeLayer, compose, jpeg, png, preview_inputs
 from app.artwork.contracts import ArtworkPlanV1
 from app.artwork.layra_export import build_zip, json_bytes
 from app.artwork.package_validation import validate_package_zip
@@ -117,6 +117,20 @@ def test_composer_order_photo_text_and_validation(sample):
             compose(layers, plan.canvas, choices=choices, texts=texts, photo="none")
 
 
+def test_shared_preview_has_real_text_pixels_and_optional_photo(sample):
+    plan, layers, _ = sample
+    inputs = preview_inputs(layers)
+    assert inputs["texts"] == {"name": "Emily"}
+    assert inputs["photo"] == "portrait"
+    preview = Image.open(BytesIO(compose(layers, plan.canvas, **inputs)))
+    assert any(
+        color[:3] == (0, 0, 0) for _, color in preview.crop((10, 130, 190, 170)).getcolors(100000)
+    )
+    assert (
+        preview_inputs([layer for layer in layers if layer.spec.type != "photo"])["photo"] == "none"
+    )
+
+
 def test_all_deterministic_checks_pass_and_targeted_failures(sample):
     plan, layers, assets = sample
     checks = deterministic_checks(plan, assets, layers)
@@ -142,6 +156,28 @@ def test_all_deterministic_checks_pass_and_targeted_failures(sample):
     checks = deterministic_checks(plan, assets, layers)
     assert any(c.check_id == "rights" and c.status == "fail" for c in checks)
     assert any(c.check_id == "upscale" and c.status == "warn" for c in checks)
+
+
+def test_part_recolor_alignment_compares_its_style_and_handles_corrupt_bytes(sample):
+    from app.artwork.contracts import ChoiceOptionV1
+
+    plan, layers, assets = sample
+    layers[0].spec.role = "part_hair"
+    layers[0].spec.options.append(ChoiceOptionV1(key="braid", label="Braid", derivation="generate"))
+    different = Image.new("RGBA", (200, 200))
+    ImageDraw.Draw(different).ellipse((10, 10, 80, 100), fill="brown")
+    layers[0].options["braid"] = png(different)
+    assert (
+        next(
+            c
+            for c in deterministic_checks(plan, assets, layers)
+            if c.check_id == "choice_alignment"
+        ).status
+        == "pass"
+    )
+    layers[0].options["blue"] = b"SYNTHETIC corrupt image"
+    checks = deterministic_checks(plan, assets, layers)
+    assert any(c.check_id == "format_geometry" and c.status == "fail" for c in checks)
 
 
 @pytest.mark.parametrize(
@@ -218,7 +254,7 @@ def package(sample):
         rights=dict(fonts="OFL", referenceImages="SYNTHETIC", humanEdited=False),
     )
     files["manifest.json"] = json_bytes(manifest)
-    files["preview.jpg"] = jpeg(compose(layers, plan.canvas, choices={}, texts={}, photo="none"))
+    files["preview.jpg"] = jpeg(compose(layers, plan.canvas, **preview_inputs(layers)))
     hashes = {k: hashlib.sha256(v).hexdigest() for k, v in files.items()}
     files["podnexus-sidecar.json"] = json_bytes(
         dict(checksums=hashes, manifest_sha256=hashes["manifest.json"])
