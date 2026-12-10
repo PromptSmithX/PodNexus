@@ -224,3 +224,85 @@ npm run build
 - Wave C (`m4h-integration`) wires backend endpoints behind the Wave A stubs and
   finalizes `frontend/e2e/master.spec.ts` under `E2E_MASTER=1`.
 - No frontend lint, typecheck, unit test, or production build blockers remain.
+
+## M4F — QA, visual review & Layra candidate export (2026-12-10)
+
+Implemented on child worktree `m4f-qa-export` on top of `main` (`c8c29b5`).
+No live Gemini, Muse, Printify or competitor calls, no push, no main merge, and
+no application database reset were performed. All pytest runs used
+`TEST_DATABASE_URL=postgresql+psycopg://pod:pod@localhost:5432/pod_test_m4f` serially.
+
+### What works
+
+- **Fonts**: Copied Geist TTF/WOFF2 fonts from `frontend/node_modules/next/...`
+  and added full SIL OFL 1.1 `LICENSE.txt` under `backend/app/artwork/fonts/`.
+- **Composer (`backend/app/artwork/composer.py`)**: Deterministic `qa_preview`
+  PNG/JPEG renderer (`compose`, `ComposeLayer`, `jpeg`, `png`, `text_font`,
+  `font_path`) stacking stored layer PNGs bottom-to-top, cover-fitting
+  synthetic portrait/landscape test photos through stored masks, and rendering
+  Geist text with outlines, alignment, transforms, and width/height auto-shrink.
+- **Artwork QA (`backend/app/artwork/qa.py`)**: `run_artwork_qa` persists
+  `artwork_qa_runs` keyed by plan hash, asset hashes, and `artwork-qa.v1.0`.
+  Deterministic checks cover required outputs, PNG 8-bit RGBA/sRGB geometry,
+  alpha & black/white edge matte risk, choice alignment & protected pixels,
+  photo mask IoU/coverage, licensed font/coverage/boundary text, contrast,
+  box overlap, upscale ratio, provenance/rights, and asset hash integrity.
+  Generates finite stress previews and runs advisory Gemini structured visual
+  QA (`VisualQAResponseV1`) via `budgeted_vision` with USD budget reservation.
+  Exports `handle_compose_qa` stage adapter for Wave C registration.
+- **Layra Export & Validation (`backend/app/artwork/layra_export.py`,
+  `backend/app/artwork/package_validation.py`)**: `export_package` creates
+  idempotent `layra-artwork-package.v0` ZIPs (sorted entries, 1980-01-01
+  timestamps, `manifest.json`, `preview.jpg`, `layers/`, `fonts/`, `source/`,
+  `podnexus-sidecar.json`), fails closed on restricted provenance, labels
+  `draft` vs `package_validated` and `waiting_layra_import`, and validates via
+  `validate_package_zip` (sandbox extraction, path/symlink/size safety,
+  `LayraManifestV0` schema, checksums, and recomposed preview comparison).
+  Exports `handle_export_package` stage adapter for Wave C registration.
+- **API Routes (`backend/app/api/artwork.py`)**: Implemented
+  `GET /ideas/{id}/artwork-qa`, `POST /ideas/{id}/artwork-preview`,
+  `GET /ideas/{id}/packages`, and `GET /ideas/{id}/packages/{package_id}/download`,
+  keeping the remaining four M4E routes as 501 stubs.
+
+### Files changed
+
+- Backend production: `backend/app/artwork/{composer,qa,layra_export,package_validation}.py`,
+  `backend/app/artwork/fonts/{geist-regular.ttf,geist-latin.woff2,geist-latin-ext.woff2,LICENSE.txt}`,
+  `backend/app/api/artwork.py`.
+- Backend tests: `backend/tests/unit/artwork/test_composer_qa_export.py`,
+  `backend/tests/integration/artwork/test_export_services.py`,
+  `backend/tests/api/test_m4_stubs.py`.
+- Documentation: `docs/modules/m4f-qa-export.md`, `docs/implementation/master-progress.md`.
+
+### Exact verification commands and results
+
+From `backend`:
+
+```powershell
+$env:TEST_DATABASE_URL="postgresql+psycopg://pod:pod@localhost:5432/pod_test_m4f"; uv run pytest tests/unit/artwork/test_composer_qa_export.py tests/integration/artwork/ tests/api/test_m4_stubs.py -q
+$env:TEST_DATABASE_URL="postgresql+psycopg://pod:pod@localhost:5432/pod_test_m4f"; uv run pytest -q
+uv run ruff check .
+uv run ruff format --check app/artwork/composer.py app/artwork/qa.py app/artwork/layra_export.py app/artwork/package_validation.py app/api/artwork.py tests/unit/artwork/test_composer_qa_export.py tests/integration/artwork/test_export_services.py tests/api/test_m4_stubs.py
+uv run mypy app
+uv run alembic heads
+uv run python -m app.scripts.export_openapi
+```
+
+- Focused M4F + stubs suite: **39 passed in 85.96s**
+- Full backend suite: **679 passed, 2 skipped in 747.45s**
+- `ruff check .`: **All checks passed!**
+- `ruff format --check`: **8 files already formatted**
+- `mypy app`: **Success: no issues found in 144 source files**
+- `alembic heads`: **b4a0f0000001 (head)**
+- `export_openapi`: **exit 0, no diff on `backend/openapi.json`**
+
+### Decisions and blockers
+
+- Documented in `docs/modules/m4f-qa-export.md`: `handle_compose_qa` and
+  `handle_export_package` stage adapters await Wave C wiring in
+  `workflows/stages/handlers.py`; `app.artwork.fonts_registry` is provided by M4D
+  (unit tests inject a local registry fake); curved text is blocked by text QA
+  as outside the supported subset; no licensed blank mockup is included so
+  packages record `licensed_mockup_unavailable` and `waiting_layra_import`.
+- Coordinator approval (`msg_1b92c962924f` / `msg_2f0d1a4c1869`): removed the
+  4 implemented M4F routes from `backend/tests/api/test_m4_stubs.py`.
