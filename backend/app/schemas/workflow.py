@@ -16,6 +16,8 @@ class DevelopmentRunCreate(Contract):
     mode: WorkflowMode
     provider_profile: ProviderProfile = ProviderProfile.MOCK
     market_source_ids: list[UUID]
+    # Optional: test exactly these market products (e.g. richly personalized ones).
+    market_product_ids: list[UUID] = Field(default_factory=list, max_length=20)
     supplier_ids: list[UUID]
     market: str = Field(min_length=1)
     target_ideas: int = Field(ge=1, le=100)

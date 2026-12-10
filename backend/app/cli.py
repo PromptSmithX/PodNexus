@@ -54,7 +54,7 @@ SEED_COLLECTION_URLS = [
 ]
 SEED_HOSTS = {
     "allowed_hosts": ["pawfecthouse.com", "www.pawfecthouse.com", "api.teeinblue.com"],
-    "image_cdn_hosts": ["cdn.shopify.com", "pawfecthouse.com"],
+    "image_cdn_hosts": ["cdn.shopify.com", "pawfecthouse.com", "cdn.teeinblue.com"],
     "browser_asset_hosts": [
         "cdn.shopify.com",
         "sdk.teeinblue.com",

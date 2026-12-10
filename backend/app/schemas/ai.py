@@ -54,7 +54,7 @@ class StructuredRequest(Contract):
 
 
 class VisionRequest(StructuredRequest):
-    images: list[ProviderImage] = Field(max_length=4)
+    images: list[ProviderImage] = Field(max_length=12)
 
 
 class ProviderUsage(Contract):

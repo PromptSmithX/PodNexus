@@ -31,6 +31,8 @@ class IntelligenceServiceImpl:
         statement = select(MarketProduct).where(MarketProduct.data_origin == query.data_origin)
         if query.market_source_ids:
             statement = statement.where(MarketProduct.source_id.in_(query.market_source_ids))
+        if query.market_product_ids:
+            statement = statement.where(MarketProduct.id.in_(query.market_product_ids))
         products = list(session.scalars(statement.order_by(MarketProduct.id)))
         candidates = []
         for product in products:

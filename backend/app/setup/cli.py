@@ -51,6 +51,9 @@ def parser() -> Parser:
         command.add_argument("--json", action="store_true")
         if name == "run":
             command.add_argument("--profile", choices=["offline", "pilot", "daily"], required=True)
+            command.add_argument(
+                "--product-id", type=UUID, action="append", help="Chỉ chạy các sản phẩm này"
+            )
         else:
             command.add_argument("--run-id", type=UUID, required=name == "resume")
         if name != "status":
@@ -244,6 +247,7 @@ def main(
                             profile=args.profile,
                             actor="cli",
                             idempotency_key=uuid4().hex,
+                            product_ids=args.product_id,
                         )
                         if args.command == "run"
                         else resume_run(session, args.run_id, actor="cli")

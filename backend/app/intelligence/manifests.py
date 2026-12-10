@@ -204,7 +204,13 @@ def build_manifest(
     )
     selected: list[ManifestImageV1] = []
     seen: set[str] = set()
+    # Up to 4 product photos plus up to 8 personalization option thumbnails, so the vision
+    # model can see which part of the design each option changes.
+    photos = thumbs = 0
     for image in images:
+        is_thumb = image.image_role == ImageRole.CUSTOMIZATION_EXAMPLE
+        if (is_thumb and thumbs >= 8) or (not is_thumb and photos >= 4):
+            continue
         # Content hash and the URL without a size query deduplicate variants.
         key = image.sha256 or image.source_url.split("?")[0]
         if key in seen:
@@ -223,6 +229,7 @@ def build_manifest(
                 content_key_hash=digest,
                 width=image.width,
                 height=image.height,
+                label=(image.alt_text or None) if is_thumb else None,
             )
         )
         if digest is None:
@@ -233,8 +240,10 @@ def build_manifest(
                     message="Image bytes unavailable or not permitted for analysis",
                 )
             )
-        if len(selected) == 4:
-            break
+        if is_thumb:
+            thumbs += 1
+        else:
+            photos += 1
     if not selected:
         diagnostics.append(
             FieldDiagnostic(field="images", code="missing_image", message="No informative images")

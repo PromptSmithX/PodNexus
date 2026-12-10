@@ -1,0 +1,152 @@
+"""Download the few images Gemini needs to SEE a source product (analysis input only).
+
+Product photos and personalization option thumbnails are stored for vision analysis. They
+are never sent to the image generator and never packaged; `image_allowed` and artwork QA
+rights checks keep that boundary.
+"""
+
+import asyncio
+import functools
+import random
+from collections.abc import Awaitable, Callable, Iterable
+from typing import Any
+from uuid import UUID
+
+import structlog
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.settings import Settings
+from app.crawlers.base.fetcher import HttpFetcher
+from app.jobs.service import source_policy
+from app.models import MarketProduct, PersonalizationConfig, ProductImage, Source
+from app.schemas.enums import DataOrigin, DownloadStatus, ImageRole
+from app.storage import ObjectStore
+from app.storage.images import fetch_and_store_image
+
+log = structlog.get_logger()
+
+PRODUCT_IMAGES = 4
+THUMBNAILS_PER_FIELD = 3
+THUMBNAILS_PER_PRODUCT = 8
+# Owner crawl rule: random 3-8 s between requests (429 cooldown lives in HttpFetcher).
+DELAY_RANGE = (3.0, 8.0)
+
+
+def option_thumbnails(schema: dict[str, Any]) -> list[tuple[str, str, str]]:
+    """(url, field key, option label) for the first options of each image-choice field."""
+    found: list[tuple[str, str, str]] = []
+    for field in schema.get("fields") or []:
+        if not isinstance(field, dict):
+            continue
+        options = [o for o in field.get("options") or [] if isinstance(o, dict)]
+        taken = 0
+        for option in options:
+            url = option.get("thumbnail_ref")
+            if isinstance(url, str) and url.startswith("https://") and taken < THUMBNAILS_PER_FIELD:
+                label = str(option.get("label_raw") or option.get("value_raw") or "")[:120]
+                found.append((url, str(field.get("key") or "option"), label))
+                taken += 1
+    return found[:THUMBNAILS_PER_PRODUCT]
+
+
+async def ensure_product_images(
+    sessions: Callable[[], Session],
+    settings: Settings,
+    store: ObjectStore,
+    product_ids: Iterable[UUID],
+    *,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    fetch: Callable[..., Awaitable[Any]] = fetch_and_store_image,
+) -> dict[str, int]:
+    counts = {"downloaded": 0, "failed": 0, "skipped": 0}
+    first = True
+    for product_id in product_ids:
+        with sessions() as session, session.begin():
+            product = session.get(MarketProduct, product_id)
+            if product is None or product.data_origin != DataOrigin.AUTHORIZED_LIVE:
+                continue
+            source = session.get(Source, product.source_id)
+            assert source is not None
+            policy = source_policy(source)
+            config = session.scalars(
+                select(PersonalizationConfig)
+                .where(PersonalizationConfig.product_id == product_id)
+                .order_by(PersonalizationConfig.version.desc())
+                .limit(1)
+            ).first()
+            existing = {
+                img.source_url: img
+                for img in session.scalars(
+                    select(ProductImage).where(ProductImage.product_id == product_id)
+                )
+            }
+            for url, key, label in option_thumbnails(config.schema if config else {}):
+                if url not in existing:
+                    row = ProductImage(
+                        product_id=product_id,
+                        source_url=url,
+                        position=1000 + len(existing),
+                        alt_text=f"{key}: {label}",
+                        image_role=ImageRole.CUSTOMIZATION_EXAMPLE,
+                        metadata_json={"option_field": key, "option_label": label},
+                    )
+                    session.add(row)
+                    existing[url] = row
+            session.flush()
+            photos = sorted(
+                (i for i in existing.values() if i.image_role != ImageRole.CUSTOMIZATION_EXAMPLE),
+                key=lambda i: (i.image_role != ImageRole.HERO, i.position or 0),
+            )[:PRODUCT_IMAGES]
+            thumbs = [
+                i for i in existing.values() if i.image_role == ImageRole.CUSTOMIZATION_EXAMPLE
+            ][:THUMBNAILS_PER_PRODUCT]
+            todo = [
+                (i.id, i.source_url)
+                for i in photos + thumbs
+                if i.download_status != DownloadStatus.DOWNLOADED
+            ]
+        fetcher = HttpFetcher(settings, functools.partial(lambda p: p, policy))
+        for image_id, url in todo:
+            if not first:
+                await sleep(random.uniform(*DELAY_RANGE))
+            first = False
+            try:
+                result = await fetch(
+                    url,
+                    fetcher=fetcher,
+                    store=store,
+                    policy=policy,
+                    settings=settings,
+                    data_origin=DataOrigin.AUTHORIZED_LIVE,
+                )
+            except Exception as exc:  # a missing photo must never stop a run
+                log.warning("image_fetch_error", error=type(exc).__name__)
+                result = None
+            with sessions() as session, session.begin():
+                stored = session.get(ProductImage, image_id)
+                if stored is None:
+                    continue
+                row = stored
+                if result is None:
+                    row.download_status = DownloadStatus.FAILED
+                    counts["failed"] += 1
+                    continue
+                row.download_status = result.download_status
+                if result.download_status == DownloadStatus.DOWNLOADED:
+                    row.storage_key = result.storage_key
+                    row.thumbnail_ref = result.thumbnail_ref
+                    row.mime_type = result.mime_type
+                    row.byte_size = result.byte_size
+                    row.sha256 = result.sha256
+                    row.width = result.width
+                    row.height = result.height
+                    counts["downloaded"] += 1
+                else:
+                    row.metadata_json = {
+                        **(row.metadata_json or {}),
+                        "download_error": result.error_code,
+                    }
+                    counts["failed"] += 1
+    log.info("product_images_ensured", **counts)
+    return counts

@@ -27,6 +27,7 @@ from app.artwork.executor import retry_task, tick_plan
 from app.artwork.layer_planner import PlanningError, plan_artwork
 from app.artwork.layra_export import handle_export_package as artwork_handle_export_package
 from app.artwork.qa import handle_compose_qa as artwork_handle_compose_qa
+from app.intelligence.images import ensure_product_images
 from app.models import (
     AIBudgetReservation,
     ArtworkAsset,
@@ -38,6 +39,7 @@ from app.models import (
     IdeaRevision,
     IdeaVisual,
     ImageGeneration,
+    MarketProduct,
     ProductAnalysis,
     ProductIdea,
     Supplier,
@@ -51,6 +53,7 @@ from app.schemas.creative import ProductIdeaSpecV1
 from app.schemas.enums import (
     AnalysisStatus,
     CostStatus,
+    DataOrigin,
     IdeaPipelineStatus,
     MatchReviewStatus,
     MatchStatus,
@@ -161,12 +164,25 @@ async def handle_select_candidates(
     ctx: StageContext, run: WorkflowRun, job: WorkflowStageJob
 ) -> StageResult:
     params = DevelopmentRunCreate.model_validate(run.params)
+    if run.data_origin == DataOrigin.AUTHORIZED_LIVE:
+        # Gemini must SEE the products: fetch photos + option thumbnails before manifests.
+        with ctx.sessions() as session:
+            products = select(MarketProduct.id).where(
+                MarketProduct.data_origin == DataOrigin.AUTHORIZED_LIVE
+            )
+            if params.market_product_ids:
+                products = products.where(MarketProduct.id.in_(params.market_product_ids))
+            elif params.market_source_ids:
+                products = products.where(MarketProduct.source_id.in_(params.market_source_ids))
+            product_ids = list(session.scalars(products.limit(50)))
+        await ensure_product_images(ctx.sessions, ctx.settings, ctx.store, product_ids)
     with ctx.sessions() as session, session.begin():
         if _is_canceled(session, run.id):
             return StageResult(output_refs={}, reason_code="canceled")
         query = CandidateQuery(
             data_origin=run.data_origin,
             market_source_ids=params.market_source_ids,
+            market_product_ids=params.market_product_ids,
             market=params.market,
             max_candidates=params.max_candidates,
             snapshot_cutoff=params.snapshot_cutoff,

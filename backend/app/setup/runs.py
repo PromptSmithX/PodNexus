@@ -53,6 +53,7 @@ def start_run(
     profile: RunProfile | str,
     actor: str,
     idempotency_key: str | None,
+    product_ids: list[UUID] | None = None,
 ) -> WorkflowRun:
     if RunProfile(profile) == RunProfile.OFFLINE:
         ensure_offline_isolated(session)
@@ -70,6 +71,10 @@ def start_run(
         if existing:
             return existing
     body = build_profile(session, settings, profile)
+    if product_ids:
+        body = body.model_copy(
+            update={"market_product_ids": product_ids, "max_candidates": len(product_ids)}
+        )
     run = engine.create_run(
         session, body, actor=actor, settings=settings, idempotency_key=idempotency_key
     )

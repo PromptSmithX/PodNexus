@@ -1,0 +1,151 @@
+import asyncio
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+from uuid import uuid4
+
+from sqlalchemy import select
+from sqlalchemy.orm import sessionmaker
+
+from app.core.settings import Settings
+from app.intelligence.images import ensure_product_images, option_thumbnails
+from app.models import MarketProduct, PersonalizationConfig, ProductImage, Source
+from app.schemas.enums import DataOrigin, DownloadStatus, ImageRole
+from app.storage import LocalObjectStore
+from app.storage.images import ImagePolicyResult
+
+
+def test_option_thumbnails_take_first_options_per_field():
+    schema = {
+        "fields": [
+            {
+                "key": "hair",
+                "options": [
+                    {"label_raw": f"h{i}", "thumbnail_ref": f"https://cdn.teeinblue.com/{i}.webp"}
+                    for i in range(5)
+                ],
+            },
+            {"key": "name", "type": "text", "options": []},
+        ]
+    }
+    found = option_thumbnails(schema)
+    assert [f[1] for f in found] == ["hair"] * 3
+    assert found[0] == ("https://cdn.teeinblue.com/0.webp", "hair", "h0")
+
+
+def test_ensure_product_images_downloads_photos_and_option_thumbnails(db_engine, tmp_path: Path):
+    factory = sessionmaker(bind=db_engine, expire_on_commit=False)
+
+    @contextmanager
+    def sessions():
+        session = factory()
+        try:
+            yield session
+        finally:
+            session.close()
+
+    now = datetime.now(UTC)
+    with sessions() as s, s.begin():
+        source = Source(
+            id=uuid4(),
+            domain=f"pawfecthouse-{uuid4().hex[:8]}.example",
+            permission_scope={"images": True, "levels": ["detail"]},
+            config={
+                "allowed_hosts": ["pawfecthouse.com"],
+                "image_cdn_hosts": ["pawfecthouse.com", "cdn.teeinblue.com"],
+            },
+        )
+        product = MarketProduct(
+            id=uuid4(),
+            source_id=source.id,
+            source_url="https://pawfecthouse.com/products/x",
+            canonical_url=f"https://pawfecthouse.com/products/{uuid4().hex}",
+            title="Personalized Canvas Tote Bag",
+            data_origin=DataOrigin.AUTHORIZED_LIVE,
+            first_seen_at=now,
+            last_seen_at=now,
+        )
+        s.add(source)
+        s.flush()
+        s.add(product)
+        s.flush()
+        s.add_all(
+            [
+                ProductImage(
+                    product_id=product.id,
+                    source_url="https://pawfecthouse.com/cdn/a.webp",
+                    position=1,
+                    image_role=ImageRole.HERO,
+                ),
+                ProductImage(
+                    product_id=product.id,
+                    source_url="https://pawfecthouse.com/cdn/broken.webp",
+                    position=2,
+                ),
+                PersonalizationConfig(
+                    product_id=product.id,
+                    version=1,
+                    schema={
+                        "fields": [
+                            {
+                                "key": "hair",
+                                "options": [
+                                    {
+                                        "label_raw": "Blonde",
+                                        "thumbnail_ref": "https://cdn.teeinblue.com/h.webp",
+                                    }
+                                ],
+                            }
+                        ]
+                    },
+                    captured_at=now,
+                    evidence_ids=[],
+                    coverage="complete_for_observed_scope",
+                    content_hash=uuid4().hex,
+                ),
+            ]
+        )
+        product_id = product.id
+
+    calls: list[str] = []
+    sleeps: list[float] = []
+
+    async def fake_fetch(url, **_):
+        calls.append(url)
+        if "broken" in url:
+            raise RuntimeError("network down")  # must never stop the run
+        return ImagePolicyResult(
+            download_status=DownloadStatus.DOWNLOADED,
+            storage_key=f"sha256/aa/{len(calls)}",
+            sha256="a" * 64,
+            mime_type="image/webp",
+            byte_size=10,
+            width=800,
+            height=800,
+        )
+
+    async def fake_sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+
+    counts = asyncio.run(
+        ensure_product_images(
+            sessions,
+            Settings(),
+            LocalObjectStore(tmp_path),
+            [product_id],
+            sleep=fake_sleep,
+            fetch=fake_fetch,
+        )
+    )
+    assert counts == {"downloaded": 2, "failed": 1, "skipped": 0}
+    assert len(calls) == 3 and all(3.0 <= d <= 8.0 for d in sleeps) and len(sleeps) == 2
+    with sessions() as s:
+        rows = {
+            r.source_url: r
+            for r in s.scalars(select(ProductImage).where(ProductImage.product_id == product_id))
+        }
+    thumb = rows["https://cdn.teeinblue.com/h.webp"]
+    assert thumb.image_role == ImageRole.CUSTOMIZATION_EXAMPLE
+    assert thumb.alt_text == "hair: Blonde" and thumb.download_status == DownloadStatus.DOWNLOADED
+    assert rows["https://pawfecthouse.com/cdn/a.webp"].storage_key
+    assert rows["https://pawfecthouse.com/cdn/broken.webp"].download_status == DownloadStatus.FAILED

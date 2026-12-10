@@ -7517,7 +7517,7 @@
               "$ref": "#/components/schemas/ManifestImageV1"
             },
             "type": "array",
-            "maxItems": 4,
+            "maxItems": 12,
             "title": "Images"
           },
           "data_origin": {
@@ -10039,6 +10039,15 @@
             "type": "array",
             "title": "Market Source Ids"
           },
+          "market_product_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Market Product Ids"
+          },
           "supplier_ids": {
             "items": {
               "type": "string",
@@ -10157,6 +10166,15 @@
             },
             "type": "array",
             "title": "Market Source Ids"
+          },
+          "market_product_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Market Product Ids"
           },
           "supplier_ids": {
             "items": {
@@ -13640,6 +13658,18 @@
               }
             ],
             "title": "Height"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
           }
         },
         "additionalProperties": false,
@@ -17192,6 +17222,34 @@
           "plaque",
           "blanket",
           "t_shirt",
+          "canvas",
+          "poster",
+          "keychain",
+          "hoodie",
+          "sweatshirt",
+          "tank_top",
+          "long_sleeve",
+          "swim_trunks",
+          "shorts",
+          "tote_bag",
+          "toiletry_bag",
+          "backpack",
+          "pillow",
+          "plush",
+          "phone_case",
+          "socks",
+          "hat",
+          "sticker",
+          "tumbler",
+          "water_bottle",
+          "apron",
+          "towel",
+          "doormat",
+          "puzzle",
+          "notebook",
+          "mouse_pad",
+          "jewelry",
+          "pet_accessory",
           "unknown"
         ],
         "title": "ProductType"

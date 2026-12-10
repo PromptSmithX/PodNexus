@@ -20,6 +20,8 @@ class ManifestImageV1(Contract):
     content_key_hash: str | None
     width: int | None = Field(ge=1)
     height: int | None = Field(ge=1)
+    # For option thumbnails: "<field key>: <option label>", so the model can map them.
+    label: str | None = Field(None, max_length=200)
 
 
 class AnalysisInputManifestV1(Contract):
@@ -30,7 +32,7 @@ class AnalysisInputManifestV1(Contract):
     personalization_config_id: UUID | None
     personalization_hash: str | None
     evidence_ids: list[UUID]
-    images: list[ManifestImageV1] = Field(max_length=4)
+    images: list[ManifestImageV1] = Field(max_length=12)
     data_origin: DataOrigin
     policy_version: str
     diagnostics: list[FieldDiagnostic]

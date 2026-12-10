@@ -15,6 +15,7 @@ from app.schemas.extraction import Contract
 class CandidateQuery(Contract):
     data_origin: DataOrigin
     market_source_ids: list[UUID]
+    market_product_ids: list[UUID] = Field(default_factory=list)
     market: str
     max_candidates: int = Field(ge=1, le=200)
     snapshot_cutoff: datetime | None

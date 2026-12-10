@@ -2095,6 +2095,8 @@ export interface components {
       provider_profile: components["schemas"]["ProviderProfile"];
       /** Market Source Ids */
       market_source_ids: string[];
+      /** Market Product Ids */
+      market_product_ids?: string[];
       /** Supplier Ids */
       supplier_ids: string[];
       /** Market */
@@ -2138,6 +2140,8 @@ export interface components {
       provider_profile: components["schemas"]["ProviderProfile"];
       /** Market Source Ids */
       market_source_ids: string[];
+      /** Market Product Ids */
+      market_product_ids?: string[];
       /** Supplier Ids */
       supplier_ids: string[];
       /** Market */
@@ -3242,6 +3246,8 @@ export interface components {
       width: number | null;
       /** Height */
       height: number | null;
+      /** Label */
+      label?: string | null;
     };
     /** MarketContext */
     MarketContext: {
@@ -4321,6 +4327,34 @@ export interface components {
       | "plaque"
       | "blanket"
       | "t_shirt"
+      | "canvas"
+      | "poster"
+      | "keychain"
+      | "hoodie"
+      | "sweatshirt"
+      | "tank_top"
+      | "long_sleeve"
+      | "swim_trunks"
+      | "shorts"
+      | "tote_bag"
+      | "toiletry_bag"
+      | "backpack"
+      | "pillow"
+      | "plush"
+      | "phone_case"
+      | "socks"
+      | "hat"
+      | "sticker"
+      | "tumbler"
+      | "water_bottle"
+      | "apron"
+      | "towel"
+      | "doormat"
+      | "puzzle"
+      | "notebook"
+      | "mouse_pad"
+      | "jewelry"
+      | "pet_accessory"
       | "unknown";
     /** ProductionV1 */
     ProductionV1: {
