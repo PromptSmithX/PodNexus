@@ -36,10 +36,6 @@ CASES = [
     ("GET", f"/ideas/{ID}/artwork-assets", None, False),
     ("GET", f"/artwork-assets/{ID}/content", None, False),
     ("POST", f"/ideas/{ID}/artwork-tasks/bg-master/retry", {"confirm_ambiguous": False}, True),
-    ("GET", f"/ideas/{ID}/artwork-qa", None, False),
-    ("POST", f"/ideas/{ID}/artwork-preview", {"photo": "portrait"}, False),
-    ("GET", f"/ideas/{ID}/packages", None, False),
-    ("GET", f"/ideas/{ID}/packages/{ID}/download", None, False),
     ("GET", "/automation/schedule", None, False),
     ("PUT", "/automation/schedule", SCHEDULE, True),
 ]
