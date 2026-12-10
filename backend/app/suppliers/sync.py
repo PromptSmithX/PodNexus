@@ -7,17 +7,26 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import httpx
+from pydantic import SecretStr
 from sqlalchemy import or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core.settings import Settings
-from app.models import ProductAnalysis, Supplier, SupplierImport, SupplierSyncRun, utcnow
-from app.schemas.enums import DataOrigin, ImportStatus, SupplierApproval
+from app.models import (
+    ProductAnalysis,
+    Supplier,
+    SupplierImport,
+    SupplierSyncRun,
+    WorkflowRun,
+    utcnow,
+)
+from app.schemas.enums import DataOrigin, ImportStatus, SupplierApproval, WorkflowMode
 from app.storage import ObjectStore, content_key
 from app.suppliers.connectors.base import ConnectorError, PrintifyBlueprint
 from app.suppliers.connectors.mapping import KEYWORDS, map_variant, word
 from app.suppliers.connectors.printify import PrintifyConnector
+from app.suppliers.connectors.printify_fixture import fixture_printify_transport
 from app.suppliers.link_resolver import FALLBACK, resolve_link
 
 COUNTERS = (
@@ -58,6 +67,30 @@ def ensure_printify_supplier(session: Session) -> Supplier:
     row = session.scalar(select(Supplier).where(Supplier.code == "printify"))
     assert row is not None
     if row.connector != "printify":
+        raise CatalogError("supplier_connector_conflict", 409)
+    return row
+
+
+def ensure_printify_fixture_supplier(session: Session) -> Supplier:
+    from app.suppliers.registry import CatalogError
+
+    session.execute(
+        insert(Supplier)
+        .values(
+            id=uuid4(),
+            code="printify-fixture",
+            name="SYNTHETIC Printify fixture",
+            connector="printify",
+            connector_config={},
+            approval_status=SupplierApproval.APPROVED,
+            data_origin=DataOrigin.FIXTURE,
+            source_ref="https://developers.printify.com/",
+        )
+        .on_conflict_do_nothing(index_elements=[Supplier.code])
+    )
+    row = session.scalar(select(Supplier).where(Supplier.code == "printify-fixture"))
+    assert row is not None
+    if row.connector != "printify" or row.data_origin != DataOrigin.FIXTURE:
         raise CatalogError("supplier_connector_conflict", 409)
     return row
 
@@ -178,6 +211,23 @@ async def process_next_sync(
             run.status, run.finished_at = "failed", utcnow()
             run.error = error_payload(ConnectorError("supplier_not_found", retryable=False), run.id)
             return True
+        connector_settings = settings
+        if transport is None and run.workflow_run_id is not None:
+            wf = session.get(WorkflowRun, run.workflow_run_id)
+            if (
+                wf is not None
+                and wf.mode == WorkflowMode.FIXTURE
+                and isinstance(wf.params, dict)
+                and wf.params.get("profile") == "offline"
+            ):
+                transport = fixture_printify_transport()
+                connector_settings = settings.model_copy(
+                    update={
+                        "printify_api_token": SecretStr("SYNTHETIC-offline-fixture"),
+                        "printify_min_delay_seconds": 0.0,
+                        "printify_max_delay_seconds": 0.0,
+                    }
+                )
         fixture = transport is not None
         if fixture and catalog_owner.data_origin == DataOrigin.AUTHORIZED_LIVE:
             # Never relabel a populated live catalog as fixture.
@@ -244,7 +294,7 @@ async def process_next_sync(
 
     try:
         async with PrintifyConnector(
-            settings,
+            connector_settings,
             transport=transport,
             requests_used=counters.get("requests", 0),
             before_request=before_request,

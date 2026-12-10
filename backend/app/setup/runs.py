@@ -36,8 +36,11 @@ def start_run(
     run = engine.create_run(
         session, body, actor=actor, settings=settings, idempotency_key=idempotency_key
     )
-    if body.profile != RunProfile.OFFLINE:
-        sync = import_module("app.suppliers.sync")
+    sync = import_module("app.suppliers.sync")
+    if body.profile == RunProfile.OFFLINE:
+        supplier = sync.ensure_printify_fixture_supplier(session)
+        sync.request_sync(session, supplier.id, trigger="run", workflow_run_id=run.id)
+    else:
         supplier = sync.ensure_printify_supplier(session)
         sync.request_sync(session, supplier.id, trigger="run", workflow_run_id=run.id)
     return run
@@ -73,9 +76,11 @@ def resume_run(session: Session, run_id: UUID, *, actor: str) -> WorkflowRun:
         executor = import_module("app.artwork.executor")
         for task in tasks:
             # Dependency-blocked tasks are reset by retry_task for their root only.
+            if task.state not in {"failed", "blocked"}:
+                continue
             if task.root_task_key and task.root_task_key != task.task_key:
                 continue
-            if task.attempt >= task.max_attempts:
+            if task.attempt >= max(task.max_attempts, 3):
                 continue
             executor.retry_task(
                 session, task.plan_id, task.task_key, confirm_ambiguous=False, actor=actor

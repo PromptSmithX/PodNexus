@@ -17,7 +17,34 @@ Contracts and module notes live in [docs/CONTRACTS.md](docs/CONTRACTS.md) and `d
 
 ---
 
-## Quick Start (one command)
+## Quickstart
+
+From the repository root (Docker Desktop must be running):
+
+```powershell
+# 1. Start the stack, migrate DB, and seed offline fixtures (add -NoMuse to skip Muse host)
+powershell -File .\scripts\podnexus.ps1 setup
+
+# 2. Open the UI to inspect readiness and configure keys/budgets when running live
+#    http://localhost:3000/setup
+
+# 3. Run the full layer-first pipeline offline (fixture market + fake Printify + mock Gemini/Muse)
+powershell -File .\scripts\podnexus.ps1 run --profile offline
+
+# 4. Run the live pilot (requires Gemini key, Printify token, Muse login, and approved budget in /setup)
+powershell -File .\scripts\podnexus.ps1 run --profile pilot
+
+# 5. Inspect latest run or resume a blocked/failed run
+powershell -File .\scripts\podnexus.ps1 status
+powershell -File .\scripts\podnexus.ps1 resume --run-id <run-id>
+```
+
+- **Muse prerequisites (live runs):** Windows host with Node.js 24/npm; `setup` builds/starts `tools/muse-host` on port `47830` unless `-NoMuse` is passed. Open `/setup` or `/images` to complete Muse login before running `pilot`/`daily`.
+- **Linux / macOS:** Use `./scripts/podnexus.sh setup --no-muse` (and `doctor`, `run`, `status`, `resume`, `export`, `logs`, `stop`). Muse's desktop host helper is Windows-only; set `MUSE_HOST_URL` to a supported Windows host helper for live image generation.
+
+---
+
+## Quick Start (Legacy Phase 1/2)
 
 From the repository root (Docker Desktop must be running):
 

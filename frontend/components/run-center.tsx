@@ -49,8 +49,10 @@ export function RunCenter() {
           market: "US",
           target_ideas: 1,
           max_candidates: 10,
-          max_images: status.data.budgets.muse_max_per_run,
-          max_muse_submissions: status.data.budgets.muse_max_per_run,
+          max_images:
+            profile === "offline" ? 4 : status.data.budgets.muse_max_per_run,
+          max_muse_submissions:
+            profile === "offline" ? 4 : status.data.budgets.muse_max_per_run,
           max_artwork_ideas: 1,
           max_cost_usd: status.data.budgets.gemini_run_usd,
           snapshot_cutoff: null,

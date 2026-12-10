@@ -3,6 +3,7 @@ $ErrorActionPreference = 'Stop'
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $RepoRoot
 $Docker = if ($env:PODNEXUS_DOCKER) { $env:PODNEXUS_DOCKER } else { 'docker' }
+$Project = if ($env:PODNEXUS_PROJECT) { $env:PODNEXUS_PROJECT } else { 'pod-final' }
 $CliArgs = @($args)
 if ($CliArgs.Count -eq 0 -or $CliArgs[0] -in @('--help', '-h', 'help')) {
     Write-Output 'podnexus setup [-NoMuse] | doctor [--live] [--json] | run --profile offline|pilot|daily [--detach] [--json] [--timeout N] | status [--run-id ID] [--json] | resume --run-id ID [--detach] [--json] | export --idea-id ID [--out PATH] | logs | stop'
@@ -15,6 +16,8 @@ function Invoke-Docker {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 function Read-EnvValue($Key, $Default) {
+    $EnvVal = [Environment]::GetEnvironmentVariable($Key)
+    if ($EnvVal) { return $EnvVal.Trim().Trim('"').Trim("'") }
     $Line = Get-Content -LiteralPath '.env' | Where-Object { $_ -match "^$Key=" } | Select-Object -Last 1
     if ($Line) { return ($Line -split '=', 2)[1].Trim().Trim('"').Trim("'") }
     return $Default
@@ -51,7 +54,7 @@ try {
             foreach ($Entry in @(@('db', 5432, (Read-EnvValue 'POSTGRES_HOST_PORT' '55432')), @('api', 8000, (Read-EnvValue 'API_HOST_PORT' '8000')), @('frontend', 3000, (Read-EnvValue 'FRONTEND_HOST_PORT' '3000')))) {
                 $Listening = Get-NetTCPConnection -State Listen -LocalPort ([int]$Entry[2]) -ErrorAction SilentlyContinue
                 if ($Listening) {
-                    $Published = & $Docker compose -p pod-final port $Entry[0] $Entry[1] 2>$null
+                    $Published = & $Docker compose -p $Project port $Entry[0] $Entry[1] 2>$null
                     if ($LASTEXITCODE -ne 0 -or -not $Published) { Write-Output "Cong $($Entry[2]) dang duoc su dung. Kiem tra .env."; exit 4 }
                 }
             }
@@ -59,19 +62,19 @@ try {
                 & (Join-Path $PSScriptRoot 'start-muse.ps1')
                 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             }
-            Invoke-Docker compose -p pod-final up --build -d
+            Invoke-Docker compose -p $Project up --build -d
             $ApiPort = Read-EnvValue 'API_HOST_PORT' '8000'
             $UiPort = Read-EnvValue 'FRONTEND_HOST_PORT' '3000'
             $Ui = Read-EnvValue 'PUBLIC_UI_URL' "http://localhost:$UiPort"
             Wait-Url "http://localhost:$ApiPort/api/v1/health"
             Wait-Url $Ui
-            Invoke-Docker compose -p pod-final exec -T api python -m app.cli seed
+            Invoke-Docker compose -p $Project exec -T api python -m app.cli seed-offline
             Write-Output "San sang: $Ui/setup"
         }
-        'logs' { Invoke-Docker compose -p pod-final logs --tail 200 api worker }
-        'stop' { Invoke-Docker compose -p pod-final stop }
+        'logs' { Invoke-Docker compose -p $Project logs --tail 200 api worker }
+        'stop' { Invoke-Docker compose -p $Project stop }
         { $_ -in @('doctor', 'run', 'status', 'resume', 'export') } {
-            Invoke-Docker compose -p pod-final exec -T api python -m app.cli $Command @Forward
+            Invoke-Docker compose -p $Project exec -T api python -m app.cli $Command @Forward
         }
         default { Write-Output 'Lenh khong hop le. Dung podnexus --help.'; exit 4 }
     }

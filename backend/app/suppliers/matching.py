@@ -1,14 +1,17 @@
 """Deterministic match.v1 rules. Caller owns transactions; this module has no AI/network I/O."""
 
+from __future__ import annotations
+
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.auth import Principal
+if TYPE_CHECKING:
+    from app.api.auth import Principal
 from app.models import (
     AnalysisInputManifest,
     BlankRevision,
@@ -187,10 +190,14 @@ def evaluate(
                 evidence_refs=[str(v) for v in meta.get("evidence_ids", [])],
             )
         )
+    obs_tech = _norm_print_tech(observed.get("print_technology"))
+    sup_tech = _norm_print_tech(spec.print.technology)
+    tech_adapt = {obs_tech, sup_tech} == {"uv_print", "sublimation"}
     compare(
         "print_technology",
-        _norm_print_tech(observed.get("print_technology")),
-        _norm_print_tech(spec.print.technology),
+        obs_tech,
+        sup_tech,
+        adapt=tech_adapt,
     )
     sides = observed.get("print_sides")
     if sides is None or spec.print.sides is None:

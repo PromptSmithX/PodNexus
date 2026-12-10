@@ -7,6 +7,8 @@ notation is converted to the canonical DTO and retained verbatim in the report.
 JSON is an array of the same rows. supplier_id may be omitted, bound by the URL.
 """
 
+from __future__ import annotations
+
 import csv
 import hashlib
 import io
@@ -15,14 +17,15 @@ import math
 import re
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID
 
 from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.auth import Principal
+if TYPE_CHECKING:
+    from app.api.auth import Principal
 from app.models import BlankRevision, PrintTemplate, SupplierBlank, SupplierImport
 from app.schemas.enums import ImportStatus, Material, ProductType, Shape, TemplateStatus
 from app.schemas.suppliers import BlankRevisionV1, CatalogImportRowV1, PrintTemplateV1

@@ -202,7 +202,13 @@ def list_ideas(
         .outerjoin(BlankRevision, BlankRevision.id == IdeaRevision.blank_revision_id)
         .outerjoin(SupplierBlank, SupplierBlank.id == BlankRevision.blank_id)
     )
-    for key in ("pipeline_status", "review_status", "data_origin", "concept_family_id"):
+    for key in (
+        "pipeline_status",
+        "review_status",
+        "data_origin",
+        "concept_family_id",
+        "workflow_run_id",
+    ):
         if filters.get(key) is not None:
             statement = statement.where(getattr(ProductIdea, key) == filters[key])
     if not include_rejected and filters.get("review_status") is None:

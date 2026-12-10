@@ -533,7 +533,13 @@ async def tick_plan(
 
 
 def retry_task(
-    session: Session, plan_id: UUID, task_key: str, *, confirm_ambiguous: bool, actor: str
+    session: Session,
+    plan_id: UUID,
+    task_key: str,
+    *,
+    confirm_ambiguous: bool,
+    actor: str,
+    allow_succeeded: bool = False,
 ) -> list[str]:
     plan = session.scalar(select(ArtworkPlan).where(ArtworkPlan.id == plan_id).with_for_update())
     if plan is None:
@@ -551,7 +557,10 @@ def retry_task(
     target = tasks[task_key]
     if target.state == "ambiguous" and not confirm_ambiguous:
         raise ValueError("confirm_ambiguous_required")
-    if target.state not in {"failed", "blocked", "ambiguous"}:
+    allowed_states = {"failed", "blocked", "ambiguous"} | (
+        {"succeeded"} if allow_succeeded else set()
+    )
+    if target.state not in allowed_states:
         raise ValueError("task_not_retryable")
     invalid = {task_key}
     while True:
