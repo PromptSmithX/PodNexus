@@ -13,7 +13,7 @@ from typing import Any
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
-from sqlalchemy import and_, or_, select, true
+from sqlalchemy import select, true
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -121,26 +121,8 @@ def latest_snapshot(
     )
     if cutoff is not None:
         query = query.where(ProductSnapshot.captured_at <= cutoff)
-    if market is not None:
-        market_upper = market.upper()
-        currency_match = (
-            or_(
-                ProductSnapshot.market_context["currency"].astext.is_(None),
-                ProductSnapshot.market_context["currency"].astext == "USD",
-            )
-            if market_upper == "US"
-            else true()
-        )
-        query = query.where(
-            or_(
-                ProductSnapshot.market_context["country"].astext == market,
-                and_(
-                    ProductSnapshot.market_context["country"].astext.is_(None),
-                    ProductSnapshot.market_context["locale"].astext.ilike(f"%-{market}"),
-                    currency_match,
-                ),
-            )
-        )
+    # Owner decision 2026-12-10: sources are US storefronts; no market filtering of snapshots.
+    del market
     return session.scalar(
         query.order_by(ProductSnapshot.captured_at.desc(), ProductSnapshot.id.asc()).limit(1)
     )
