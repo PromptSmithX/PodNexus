@@ -30,7 +30,13 @@ def png(image: Image.Image) -> bytes:
 
 
 def jpeg(data: bytes) -> bytes:
-    image = Image.open(BytesIO(data)).convert("RGB")
+    source = Image.open(BytesIO(data))
+    if source.mode in {"RGBA", "LA", "P"}:
+        rgba = source.convert("RGBA")
+        image = Image.new("RGB", rgba.size, "white")
+        image.paste(rgba, mask=rgba.getchannel("A"))
+    else:
+        image = source.convert("RGB")
     image.thumbnail((2048, 2048), Image.Resampling.LANCZOS)
     output = BytesIO()
     image.save(output, "JPEG", quality=95, subsampling=0)

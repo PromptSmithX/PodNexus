@@ -226,7 +226,10 @@ def _cpu(
         color = spec.params.get("target_hex") or spec.params.get("color_hex")
         if color is None and layer:
             color = next((o.color_hex for o in layer.options if o.key == spec.option_key), None)
-        data = processors.recolor(data, str(color), protected_mask=processors._png(protected))
+        if spec.params.get("recolor_mode") == "lab":
+            data = overlay.recolor_lab(data, str(color))
+        else:
+            data = processors.recolor(data, str(color), protected_mask=processors._png(protected))
     elif spec.operation == "mask":
         box = spec.output_box or (layer.box if layer else None)
         if box is None:

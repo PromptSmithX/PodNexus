@@ -220,7 +220,9 @@ def extract_overlay(
         m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, _kernel(5))
     elif part_kind in {"top", "bottom"}:
         m = _fill(cv2.morphologyEx(m, cv2.MORPH_CLOSE, _kernel(15)))
-        m &= 1 - cv2.dilate(skin, _kernel(5))
+        face, _ = face_regions(skin_mask)
+        head: Array = np.maximum(np.maximum(skin, hair), face).astype(np.uint8)
+        m = m & (1 - cv2.dilate(head, _kernel(9)))
     n, labels, stats, _ = cv2.connectedComponentsWithStats(m)
     keep = np.zeros_like(m)
     if n > 1:
@@ -262,6 +264,30 @@ def base_cutout(base_png: bytes, hair_mask: bytes) -> bytes:
         1 - cv2.dilate(_mask(hair_mask, base.shape), _kernel(5))
     )
     return _rgba(base, keep, 1.0)
+
+
+def recolor_lab(png: bytes, target_hex: str, *, detail: float = 0.35) -> bytes:
+    """Recolor a transparent part toward ``target_hex`` in Lab, keeping its shading."""
+    image = _load(png).convert("RGBA")
+    rgba = np.asarray(image).copy()
+    alpha = rgba[..., 3] > 16
+    if not alpha.any():
+        return _png(image)
+    try:
+        rgb_t: Array = np.array(
+            [[[int(target_hex[i : i + 2], 16) for i in (1, 3, 5)]]], dtype=np.float32
+        )
+    except (ValueError, IndexError):
+        raise ProcessorError("invalid_color") from None
+    lab = cv2.cvtColor(rgba[..., :3].astype(np.float32) / 255, cv2.COLOR_RGB2LAB)
+    target = cv2.cvtColor(rgb_t / 255, cv2.COLOR_RGB2LAB)[0, 0]
+    mean = lab[alpha].mean(axis=0)
+    out = lab.copy()
+    out[..., 0] = np.clip(lab[..., 0] + (target[0] - mean[0]) * 0.85, 0, 100)
+    out[..., 1:] = target[1:] + (lab[..., 1:] - mean[1:]) * detail
+    rgb = np.clip(cv2.cvtColor(out, cv2.COLOR_LAB2RGB) * 255, 0, 255).astype(np.uint8)
+    rgba[..., :3][alpha] = rgb[alpha]
+    return _png(Image.fromarray(rgba))
 
 
 def empty_layer(base_png: bytes) -> bytes:

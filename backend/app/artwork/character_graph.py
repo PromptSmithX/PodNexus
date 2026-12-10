@@ -5,6 +5,7 @@ from typing import Any
 from app.artwork.contracts import (
     ArtworkPlanV1,
     Box,
+    ChoiceOptionV1,
     GenerationPromptV1,
     LayerSpecV1,
     TaskPromptDraftV1,
@@ -38,6 +39,52 @@ def is_none_option(option: Any) -> bool:
     return key in NONE_WORDS or label in NONE_WORDS or label.startswith("no ")
 
 
+# Our own generic hairstyle library: used when the plan offers too few hair shapes
+# (the source sells many hairstyles; colours alone are not a real choice).
+HAIRSTYLES = [
+    ("long-wavy", "Long Wavy", "long wavy hair falling past the shoulders"),
+    ("bob-bangs", "Bob With Bangs", "a chin-length bob with straight bangs"),
+    ("high-bun", "High Bun", "hair pulled up into a neat high top bun"),
+    ("space-buns", "Space Buns", "two round space buns on top of the head"),
+    ("curly", "Curly", "big voluminous curly hair"),
+    ("side-braid", "Side Braid", "a long side braid over one shoulder"),
+    ("pixie", "Pixie Cut", "a short tousled pixie cut with a side-swept fringe"),
+    ("ponytail", "Ponytail", "a long high ponytail"),
+    ("low-bun", "Low Bun", "a neat low bun at the nape with soft face-framing strands"),
+    ("half-up", "Half Up", "long straight hair with a small half-up top knot"),
+]
+MIN_HAIR_STYLES = 6
+
+
+def ensure_hair_styles(layer: LayerSpecV1) -> LayerSpecV1:
+    """Give a hair layer real hairstyles x colours when the plan only offers colours."""
+    shapes = [o for o in layer.options if o.derivation == "generate" and not o.color_hex]
+    if layer.role != "part_hair" or len(shapes) + 1 >= MIN_HAIR_STYLES:
+        return layer
+    colours = [(o.key, o.label, o.color_hex) for o in layer.options if o.color_hex]
+    first = colours[0][1].lower() if colours else "light brown"
+    options: list[ChoiceOptionV1] = []
+    for index, (key, label, description) in enumerate(HAIRSTYLES):
+        options.append(
+            ChoiceOptionV1(
+                key=key,
+                label=label,
+                derivation="master" if index == 0 else "generate",
+                prompt_intent=f"give her {description}, {first} hair colour",
+            )
+        )
+        for ckey, clabel, chex in colours[1:]:
+            options.append(
+                ChoiceOptionV1(
+                    key=f"{key}-{ckey}"[:48],
+                    label=f"{label} {clabel}"[:40],
+                    derivation="recolor",
+                    color_hex=chex,
+                )
+            )
+    return layer.model_copy(update={"options": options, "default": HAIRSTYLES[0][0]})
+
+
 def arrange_layers(layers: list[LayerSpecV1]) -> list[LayerSpecV1]:
     bases = [layer for layer in layers if layer.role == "base_character"]
     if not bases:
@@ -45,6 +92,7 @@ def arrange_layers(layers: list[LayerSpecV1]) -> list[LayerSpecV1]:
     if len(bases) != 1:
         raise ValueError("character_requires_one_base")
     base = bases[0]
+    layers = [ensure_hair_styles(layer) for layer in layers]
     ranks = {
         role: index
         for index, role in enumerate(
@@ -282,7 +330,7 @@ def build(
                 option_key=color.key,
                 output_role="asset",
                 output_box=box,
-                params={"color_hex": color.color_hex},
+                params={"color_hex": color.color_hex, "recolor_mode": "lab"},
             )
             assets.append(key)
     return tasks, assets

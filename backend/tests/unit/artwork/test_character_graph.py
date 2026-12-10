@@ -170,3 +170,27 @@ def test_eyes_are_a_recolored_region_and_none_is_an_empty_layer():
     assert tasks["eyes-blue"].operation == "recolor" and tasks["eyes-blue"].params["color_hex"]
     assert tasks["glasses-none-empty"].params["empty"] is True
     assert tasks["glasses-round-master"].operation == "generate"
+
+
+def test_colour_only_hair_layer_gets_real_hairstyles():
+    from app.artwork.character_graph import HAIRSTYLES, ensure_hair_styles
+
+    layer = LayerSpecV1(
+        id="hair",
+        order=3,
+        type="choice",
+        label="Hair",
+        framing="box",
+        box=dict(x=10, y=10, w=150, h=150),
+        role="part_hair",
+        default="blond",
+        options=[
+            dict(key="blond", label="Blond", derivation="master", color_hex="#f0e68c"),
+            dict(key="black", label="Black", derivation="recolor", color_hex="#111111"),
+        ],
+    )
+    out = ensure_hair_styles(layer)
+    shapes = [o for o in out.options if o.derivation in {"master", "generate"}]
+    assert len(shapes) == len(HAIRSTYLES) >= 8
+    assert any(o.key == "pixie-black" and o.derivation == "recolor" for o in out.options)
+    assert out.default == HAIRSTYLES[0][0]
