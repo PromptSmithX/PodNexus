@@ -226,6 +226,49 @@ class DraftLayerV1(Contract):
     align: Literal["left", "center", "right"] | None = None
     prompt_intent: str | None = Field(None, min_length=1, max_length=600)
 
+    @model_validator(mode="before")
+    @classmethod
+    def repair_model_draft(cls, data: Any) -> Any:
+        """Owner decision 2026-12-10: fix small model slips instead of dropping the whole plan."""
+        if not isinstance(data, dict):
+            return data
+        d = dict(data)
+        box = d.get("box")
+        if isinstance(box, dict) and all(isinstance(box.get(k), int | float) for k in "xywh"):
+            x = min(max(float(box["x"]), 0.0), 0.99)
+            y = min(max(float(box["y"]), 0.0), 0.99)
+            w = min(max(float(box["w"]), 0.01), 1.0 - x)
+            h = min(max(float(box["h"]), 0.01), 1.0 - y)
+            d["box"] = {**box, "x": x, "y": y, "w": w, "h": h}
+        if d.get("framing") == "box" and not d.get("box"):
+            d["framing"] = "canvas"
+        if d.get("type") in ("image", "choice") and not d.get("prompt_intent"):
+            d["prompt_intent"] = str(d.get("label") or d.get("id") or "artwork layer")[:600]
+        if isinstance(d.get("prompt_intent"), str):
+            d["prompt_intent"] = d["prompt_intent"][:600]
+        options = d.get("options")
+        if d.get("type") != "choice":
+            d["options"] = []
+        elif isinstance(options, list):
+            seen: set[str] = set()
+            unique = []
+            for option in options:
+                key = option.get("key") if isinstance(option, dict) else None
+                if key and key not in seen:
+                    seen.add(key)
+                    unique.append(dict(option))
+            if any(o.get("derivation") == "recolor" for o in unique):
+                masters = [o for o in unique if o.get("derivation") == "master"]
+                if len(masters) != 1:
+                    for o in unique:
+                        if o.get("derivation") == "master":
+                            o["derivation"] = "recolor"
+                    unique[0]["derivation"] = "master"
+            d["options"] = unique
+            if unique and d.get("default") not in seen:
+                d["default"] = unique[0]["key"]
+        return d
+
     @model_validator(mode="after")
     def draft_rules(self) -> Self:
         if self.type in (LayerType.IMAGE, LayerType.CHOICE) and not self.prompt_intent:

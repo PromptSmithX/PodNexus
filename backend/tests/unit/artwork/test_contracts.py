@@ -239,10 +239,14 @@ def test_draft_restrictions(plan_data):
         prompt_intent="Original soft botanical artwork",
     )
     DraftLayerV1.model_validate(draft)
+    # Small model slips are repaired, not rejected (owner decision 2026-12-10).
+    assert DraftLayerV1.model_validate(draft | dict(prompt_intent=None)).prompt_intent
+    assert (
+        len(DraftLayerV1.model_validate(draft | dict(prompt_intent="x" * 601)).prompt_intent) == 600
+    )
+    fixed = DraftLayerV1.model_validate(draft | dict(framing="box", box=dict(x=30, y=0, w=1, h=1)))
+    assert fixed.box is not None and fixed.box.x + fixed.box.w <= 1
     for changes in [
-        dict(prompt_intent=None),
-        dict(prompt_intent="x" * 601),
-        dict(box=dict(x=30, y=0, w=1, h=1)),
         dict(provider="muse"),
         dict(storage_key="a"),
     ]:
