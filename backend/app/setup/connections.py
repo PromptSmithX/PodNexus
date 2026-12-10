@@ -18,6 +18,14 @@ from app.schemas.setup import (
 from app.setup.errors import SetupError
 from app.setup.state import read_setting, save_setting
 
+DEFAULT_CAPS = {
+    "run_usd": "5",
+    "daily_usd": "20",
+    "call_usd": "1",
+    "muse_run": "20",
+    "muse_day": "100",
+}
+
 
 def connection_status(
     session: Session, settings: Settings, provider: ConnectionProvider
@@ -89,12 +97,14 @@ async def update_connection(
             status.detail = (
                 "Muse sẵn sàng."
                 if status.state == "connected"
-                else "Hoàn tất đăng nhập Muse trên máy chủ."
+                else "Đã mở cửa sổ Muse4AI. Đăng nhập trong cửa sổ đó."
             )
         except (ProviderError, ValueError):
             status = connection_status(session, settings, provider)
             status.state = "error"
-            status.detail = "Không kết nối được Muse host."
+            status.detail = (
+                r"Muse host chưa chạy. Chạy .\start.ps1 (không dùng -NoMuse) rồi bấm lại."
+            )
         return record_check(session, status)
     allowed = {
         "gemini": {
@@ -144,6 +154,36 @@ async def update_connection(
                     status=422,
                 )
         updates.update(AI_VISION_PROVIDER="gemini", AI_REASONING_PROVIDER="gemini")
+        # Saving Gemini is the operator's approval to run live; there is no separate budget
+        # form. Hidden default caps still bound spend unless the operator set their own.
+        updates.update(
+            AI_LIVE_ENABLED="true",
+            AI_WORKFLOW_ENABLED="true",
+            AI_IMAGE_PROVIDER="muse",
+            MUSE_PROVIDER="host",
+        )
+        for key, current, default in (
+            ("AI_RUN_BUDGET_USD", settings.ai_run_budget_usd, DEFAULT_CAPS["run_usd"]),
+            ("AI_DAILY_BUDGET_USD", settings.ai_daily_budget_usd, DEFAULT_CAPS["daily_usd"]),
+            (
+                "AI_GEMINI_MAX_COST_PER_CALL_USD",
+                settings.ai_gemini_max_cost_per_call_usd,
+                DEFAULT_CAPS["call_usd"],
+            ),
+            (
+                "MUSE_MAX_SUBMISSIONS_PER_RUN",
+                settings.muse_max_submissions_per_run,
+                DEFAULT_CAPS["muse_run"],
+            ),
+            (
+                "MUSE_MAX_SUBMISSIONS_PER_DAY",
+                settings.muse_max_submissions_per_day,
+                DEFAULT_CAPS["muse_day"],
+            ),
+        ):
+            if not current or current <= 0:
+                updates[key] = default
+        save_setting(session, "live_approved", True)
     write_secrets(updates, settings.podnexus_secrets_file)
     # Instantiate with the explicit file path; never reuse cached pre-write credentials.
     fresh = Settings(podnexus_secrets_file=settings.podnexus_secrets_file)

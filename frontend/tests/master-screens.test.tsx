@@ -108,7 +108,7 @@ beforeEach(() => {
 });
 
 describe("M4G operator screens (SYNTHETIC fixtures)", () => {
-  it("renders readiness, masked connections, budgets and Layra boundary", async () => {
+  it("renders readiness, masked connections and Layra boundary", async () => {
     mockApi({
       "/api/v1/setup/status": () =>
         respond({ ...status, secret: "MUST-NOT-RENDER" }),
@@ -151,21 +151,43 @@ describe("M4G operator screens (SYNTHETIC fixtures)", () => {
     );
     await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
   });
-  it("connects Muse through the existing login endpoint", async () => {
+  it("opens the Muse4AI sign-in window and polls until connected", async () => {
+    let checks = 0;
     mockApi({
-      "POST /api/v1/muse/login": () => respond({ state: "needs_login" }),
+      "PUT /api/v1/settings/connections/muse": async (r) => {
+        expect(await r.json()).toMatchObject({ secret: null, settings: {} });
+        return respond({
+          ...connection,
+          provider: "muse",
+          state: "needs_login",
+        });
+      },
+      "POST /api/v1/settings/connections/muse/check": (_, url) => {
+        expect(url.searchParams.get("live")).toBe("true");
+        checks += 1;
+        return respond({ ...connection, provider: "muse", state: "connected" });
+      },
     });
-    // Existing Muse client uses the fetch URL overload.
-    fetchMock.mockImplementation(async () => respond({ state: "needs_login" }));
     mount(
       <ConnectionCard
         connection={{ ...connection, provider: "muse", state: "needs_login" }}
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Kết nối Muse" }));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
-    expect(fetchMock.mock.calls[0][0]).toMatch(/\/muse\/login$/);
+    await waitFor(() => expect(checks).toBeGreaterThan(0));
+    expect(
+      await screen.findByRole("button", { name: "Kết nối Muse" }),
+    ).toBeEnabled();
     expect(screen.queryByLabelText(/key\/token/)).not.toBeInTheDocument();
+  });
+  it("has no budget form on the setup page", async () => {
+    mockApi({ "/api/v1/setup/status": () => respond(status) });
+    mount(<SetupConnections />);
+    expect(await screen.findByText("Thiết lập & Kết nối")).toBeInTheDocument();
+    expect(screen.queryByText("Ngân sách")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Lưu ngân sách" }),
+    ).not.toBeInTheDocument();
   });
   it("explains a disabled pilot button", async () => {
     mockApi({

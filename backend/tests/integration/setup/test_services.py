@@ -636,3 +636,30 @@ def test_resume_skips_non_retryable_and_ambiguous(db_session, settings, monkeypa
     with pytest.raises(SetupError):
         runs.resume_run(db_session, run.id, actor="test")
     assert retried == [] and ambiguous.state == "ambiguous"
+
+
+async def test_saving_gemini_approves_live_with_hidden_default_caps(db_session, tmp_path):
+    bare = Settings(podnexus_secrets_file=tmp_path / "bare.env")
+    await update_connection(
+        db_session,
+        bare,
+        "gemini",
+        ConnectionUpdateV1(
+            secret="SYNTHETIC-key",
+            settings={"AI_VISION_MODEL": "vision-x", "AI_REASONING_MODEL": "reasoning-x"},
+        ),
+    )
+    fresh = Settings(podnexus_secrets_file=bare.podnexus_secrets_file)
+    assert fresh.ai_live_enabled and fresh.ai_workflow_enabled
+    assert fresh.ai_run_budget_usd == Decimal("5") and fresh.ai_daily_budget_usd == Decimal("20")
+    assert fresh.ai_gemini_max_cost_per_call_usd == Decimal("1")
+    assert (fresh.muse_max_submissions_per_run, fresh.muse_max_submissions_per_day) == (20, 100)
+    assert read_setting(db_session, "live_approved", False) is True
+
+
+async def test_saving_gemini_keeps_operator_caps(db_session, settings):
+    await update_connection(
+        db_session, settings, "gemini", ConnectionUpdateV1(secret="SYNTHETIC-k")
+    )
+    text = settings.podnexus_secrets_file.read_text()
+    assert "AI_RUN_BUDGET_USD" not in text and "MUSE_MAX_SUBMISSIONS_PER_RUN" not in text

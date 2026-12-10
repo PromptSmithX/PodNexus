@@ -2,7 +2,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { master } from "@/lib/api/master";
-import { imageRequest } from "@/lib/api/images";
 import type { Schema } from "@/lib/api/queries";
 import { PageTitle, date } from "./common";
 import { MutationError, QueryContent } from "./phase2-common";
@@ -48,9 +47,28 @@ export function ConnectionCard({
     mutationFn: (live: boolean) => master.check(connection.provider, live),
     onSuccess: refresh,
   });
+  const [pollUntil, setPollUntil] = useState(0);
   const login = useMutation({
-    mutationFn: () => imageRequest("/muse/login", { method: "POST" }),
-    onSuccess: refresh,
+    // Starts Muse4AI if needed and opens its own sign-in window on this computer.
+    mutationFn: () => master.connection("muse", { secret: null, settings: {} }),
+    onSuccess: (result) => {
+      refresh();
+      if (result.state === "needs_login") setPollUntil(Date.now() + 120_000);
+    },
+  });
+  // While the Muse4AI window is open, re-check every 3 s for up to 2 minutes.
+  useQuery({
+    queryKey: ["muse-login-poll", pollUntil],
+    queryFn: async () => {
+      const result = await master.check("muse", true);
+      if (result.state === "connected" || Date.now() > pollUntil) {
+        setPollUntil(0);
+        refresh();
+      }
+      return result;
+    },
+    enabled: connection.provider === "muse" && pollUntil > 0,
+    refetchInterval: 3000,
   });
   return (
     <article className="panel space-y-3">
@@ -119,9 +137,19 @@ export function ConnectionCard({
         </form>
       )}
       {connection.provider === "muse" && (
-        <Button disabled={login.isPending} onClick={() => login.mutate()}>
-          Kết nối Muse
-        </Button>
+        <>
+          <Button
+            disabled={login.isPending || pollUntil > 0}
+            onClick={() => login.mutate()}
+          >
+            {pollUntil > 0 ? "Đang chờ đăng nhập Muse…" : "Kết nối Muse"}
+          </Button>
+          {pollUntil > 0 && (
+            <p role="status">
+              Đăng nhập trong cửa sổ Muse4AI vừa mở; trang sẽ tự cập nhật.
+            </p>
+          )}
+        </>
       )}
       <div className="flex gap-2">
         <Button
@@ -167,75 +195,6 @@ export function ConnectionCard({
   );
 }
 
-export function BudgetCard({
-  initial,
-}: {
-  initial: Schema<"BudgetSettingsV1-Output">;
-}) {
-  const client = useQueryClient();
-  const [budget, setBudget] = useState(initial);
-  const save = useMutation({
-    mutationFn: () => master.budgets(budget),
-    onSuccess: () =>
-      void client.invalidateQueries({ queryKey: ["master", "status"] }),
-  });
-  return (
-    <form
-      className="panel space-y-3"
-      onSubmit={(e) => {
-        e.preventDefault();
-        save.mutate();
-      }}
-    >
-      <h2 className="font-semibold">Ngân sách</h2>
-      {(
-        [
-          ["gemini_run_usd", "Gemini USD / lượt"],
-          ["gemini_daily_usd", "Gemini USD / ngày"],
-          ["gemini_max_call_usd", "Gemini USD / yêu cầu"],
-          ["muse_max_per_run", "Muse ảnh / lượt"],
-          ["muse_max_per_day", "Muse ảnh / ngày"],
-        ] as const
-      ).map(([key, label]) => (
-        <label key={key} className="block">
-          {label}
-          <input
-            className="field"
-            type="number"
-            min="0"
-            max={key === "muse_max_per_run" ? 400 : undefined}
-            step={key.startsWith("gemini") ? "any" : "1"}
-            required
-            value={budget[key]}
-            onChange={(e) =>
-              setBudget({
-                ...budget,
-                [key]: key.startsWith("gemini")
-                  ? e.target.value
-                  : Number(e.target.value),
-              })
-            }
-          />
-        </label>
-      ))}
-      <label className="flex gap-2">
-        <input
-          type="checkbox"
-          checked={budget.live_approved}
-          onChange={(e) =>
-            setBudget({ ...budget, live_approved: e.target.checked })
-          }
-        />
-        Cho phép chạy live (đã duyệt ngân sách)
-      </label>
-      <Button type="submit" disabled={save.isPending}>
-        Lưu ngân sách
-      </Button>
-      {save.isSuccess && <p role="status">Đã lưu ngân sách</p>}
-      <MutationError error={save.error} />
-    </form>
-  );
-}
 export function SetupConnections() {
   const status = useQuery({
     queryKey: ["master", "status"],
@@ -245,7 +204,7 @@ export function SetupConnections() {
     <div className="space-y-5">
       <PageTitle
         title="Thiết lập & Kết nối"
-        description="Kết nối nhà cung cấp và duyệt ngân sách trước khi chạy."
+        description="Nhập khóa Gemini, Printify và đăng nhập Muse một lần."
       />
       <QueryContent query={status}>
         {(data) => (
@@ -255,7 +214,6 @@ export function SetupConnections() {
                 <ConnectionCard key={c.provider} connection={c} />
               ))}
             </div>
-            <BudgetCard initial={data.budgets} />
             <section className="panel">
               <h2 className="font-semibold">Sẵn sàng chạy</h2>
               <ul>
