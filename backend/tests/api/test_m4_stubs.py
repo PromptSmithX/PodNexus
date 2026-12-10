@@ -24,14 +24,9 @@ SCHEDULE = dict(
     production_quota=0,
 )
 CASES = [
-    ("GET", "/setup/status", None, False),
-    ("PUT", "/settings/connections/gemini", {"secret": "SYNTHETIC-key", "settings": {}}, True),
-    ("POST", "/settings/connections/printify/check?live=false", None, True),
-    ("PUT", "/settings/budgets", BUDGET, True),
     ("POST", f"/suppliers/{ID}/sync-runs", None, True),
     ("GET", f"/suppliers/{ID}/sync-runs", None, False),
     ("GET", f"/suppliers/{ID}/sync-runs/{ID}", None, False),
-    ("POST", f"/development-runs/{ID}/resume", None, True),
     ("GET", f"/ideas/{ID}/artwork-plan", None, False),
     ("GET", f"/ideas/{ID}/artwork-assets", None, False),
     ("GET", f"/artwork-assets/{ID}/content", None, False),
@@ -40,8 +35,6 @@ CASES = [
     ("POST", f"/ideas/{ID}/artwork-preview", {"photo": "portrait"}, False),
     ("GET", f"/ideas/{ID}/packages", None, False),
     ("GET", f"/ideas/{ID}/packages/{ID}/download", None, False),
-    ("GET", "/automation/schedule", None, False),
-    ("PUT", "/automation/schedule", SCHEDULE, True),
 ]
 
 

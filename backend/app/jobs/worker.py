@@ -93,6 +93,10 @@ class Worker:
         self.sessions = sessions or session_factory()
         register_default_adapters()
         self.settings = settings or get_settings()
+        self._reload_setup_settings = settings is None
+        from app.setup.worker import WorkerSetupHooks
+
+        self._setup_hooks = WorkerSetupHooks()
         self.store = store or LocalObjectStore(self.settings.object_storage_path)
         self.fixtures_root = fixtures_root
         self.fetcher_factory = fetcher_factory
@@ -326,11 +330,7 @@ class Worker:
                 refresh_run(session, current_run, now=self.clock())
         except Exception as exc:
             error = exc
-            if (
-                run.mode == "live"
-                and isinstance(exc, FetchError)
-                and exc.code == "rate_limited"
-            ):
+            if run.mode == "live" and isinstance(exc, FetchError) and exc.code == "rate_limited":
                 self._rate_limit_cooldown(source.id, exc.retry_after)
             with self.sessions() as session, session.begin():
                 session.execute(select(Source).where(Source.id == source.id).with_for_update())
@@ -368,15 +368,16 @@ class Worker:
                 timing_ms=round((time.monotonic() - start) * 1000),
                 error_code=getattr(error, "code", "parse_error") if error else None,
                 error_type=type(error).__name__ if error else None,
-                error_message=(
-                    " ".join(str(redact(str(error))).split())[:240] if error else None
-                ),
+                error_message=(" ".join(str(redact(str(error))).split())[:240] if error else None),
             )
 
     async def drain(self, *, run_id: UUID | None = None) -> int:
         """Drain ready jobs in round-robin (image, workflow, crawl); delayed retries wait."""
         processed = 0
         while not self.stopping:
+            if self._reload_setup_settings:
+                self.settings = get_settings()
+            self._setup_hooks.tick(self.sessions, self.settings, self.owner)
             image_processed = run_id is None and await process_image(
                 self.sessions, self.settings, self.store, self.owner
             )
@@ -404,8 +405,7 @@ class Worker:
                     analysis_processed = True
                     processed += len(done_analyses)
                 elif (
-                    ai_live_ready(self.settings)[0]
-                    and self.settings.ai_vision_provider == "gemini"
+                    ai_live_ready(self.settings)[0] and self.settings.ai_vision_provider == "gemini"
                 ):
                     live_providers = build_providers(
                         self.settings, ProviderProfile.CONFIGURED, mode=WorkflowMode.LIVE

@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from app.core.logging import configure_logging
 from app.core.settings import Settings, get_settings
 from app.db import session_factory
-from app.models import Source, Supplier, utcnow
+from app.models import Source, Supplier, WorkflowRun, utcnow
 from app.schemas.enums import (
     AccessStatus,
     DataOrigin,
@@ -25,7 +25,11 @@ from app.schemas.enums import (
     SupplierApproval,
     WorkflowMode,
 )
+from app.schemas.setup import AutomationScheduleV1
 from app.schemas.workflow import DevelopmentRunCreate
+from app.setup.errors import SetupError
+from app.setup.runs import start_run
+from app.setup.state import read_setting
 from app.workflows.engine import create_run
 from app.workflows.errors import WorkflowControlError
 
@@ -59,6 +63,37 @@ class WorkflowScheduler:
 
     def tick(self) -> UUID | None:
         logger = structlog.get_logger()
+        with self.sessions() as session, session.begin():
+            saved = read_setting(session, "automation_schedule")
+            if isinstance(saved, dict):
+                schedule = AutomationScheduleV1.model_validate(saved)
+                if (
+                    not schedule.enabled
+                    or read_setting(session, "live_pilot_passed", False) is not True
+                ):
+                    return None
+                now = self.clock().astimezone(UTC)
+                due = prev_scheduled_instant(schedule.cron, schedule.timezone, now)
+                # Skip old slots after downtime; never replay a backlog.
+                if now - due > timedelta(seconds=60):
+                    return None
+                key = f"automation:daily:{due.isoformat()}"
+                if session.scalar(select(WorkflowRun.id).where(WorkflowRun.idempotency_key == key)):
+                    return None
+                try:
+                    run = start_run(
+                        session,
+                        self.settings.model_copy(
+                            update={"daily_idea_target": schedule.daily_idea_target}
+                        ),
+                        profile=schedule.profile,
+                        actor="workflow_scheduler",
+                        idempotency_key=key,
+                    )
+                    return run.id
+                except (SetupError, WorkflowControlError) as exc:
+                    logger.info("workflow_schedule_blocked", error_type=type(exc).__name__)
+                    return None
         if not self.settings.workflow_scheduler_enabled:
             logger.info("workflow_scheduler_disabled")
             return None
@@ -76,21 +111,13 @@ class WorkflowScheduler:
 
         schedule_key = f"daily:{due_at_utc.isoformat()}"
         with self.sessions() as session, session.begin():
-            mode = (
-                WorkflowMode.LIVE
-                if self.settings.ai_workflow_enabled
-                else WorkflowMode.FIXTURE
-            )
+            mode = WorkflowMode.LIVE if self.settings.ai_workflow_enabled else WorkflowMode.FIXTURE
             profile = (
                 ProviderProfile.CONFIGURED
                 if mode == WorkflowMode.LIVE and self.settings.ai_live_enabled
                 else ProviderProfile.MOCK
             )
-            origin = (
-                DataOrigin.AUTHORIZED_LIVE
-                if mode == WorkflowMode.LIVE
-                else DataOrigin.FIXTURE
-            )
+            origin = DataOrigin.AUTHORIZED_LIVE if mode == WorkflowMode.LIVE else DataOrigin.FIXTURE
             source_ids = list(
                 session.scalars(
                     select(Source.id).where(Source.access_status == AccessStatus.APPROVED)
@@ -140,9 +167,6 @@ class WorkflowScheduler:
                 return None
 
     async def run(self, *, once: bool = False, poll_interval: float = 15.0) -> None:
-        if not self.settings.workflow_scheduler_enabled:
-            structlog.get_logger().info("workflow_scheduler_disabled")
-            return
         while not self.stopping:
             self.tick()
             if once:

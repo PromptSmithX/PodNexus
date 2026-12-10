@@ -150,3 +150,94 @@ CPU processing/QA/export, scheduling and product UI on these contracts. No live
 provider, exporter package, font rights, supplier geometry or Layra integration
 has been validated by this foundation task. Those are downstream milestones,
 not M4A success claims. No unresolved foundation test/lint/type blocker remains.
+
+
+## M4C — One-time setup, connections/secrets, doctor & `podnexus` CLI (2026-12-10)
+
+Implemented on a child worktree containing local `main` (`c8c29b5`). Continues and
+completes the M4C setup, connections/secrets, doctor, profile/run/resume, scheduler,
+worker heartbeat, operator CLI, and `podnexus` wrapper scripts on top of M4A.
+No live Gemini, Muse, Printify, or competitor calls, no push, no main merge, and no
+application database reset were performed. All `pytest` invocations explicitly set
+`TEST_DATABASE_URL=postgresql+psycopg://pod:pod@localhost:5432/pod_test_m4c` and ran
+serially with live HTTP forbidden.
+
+### What works
+
+- **Connections, secrets & budgets** (`backend/app/setup/connections.py`, `backend/app/api/setup.py`):
+  - `PUT /settings/connections/{gemini|printify|muse}` (admin-only): writes `GEMINI_API_KEY`,
+    `PRINTIFY_API_TOKEN`, and model/provider settings atomically to `data/secrets/podnexus.env`
+    via `write_secrets`; never echoes secrets in responses or DB. Muse connects via
+    `HostProvider.action("ensure" | "status" | "login")` without inventing `MUSE_API_KEY`.
+  - `PUT /settings/budgets` (admin-only): writes `AI_*` and `MUSE_MAX_SUBMISSIONS_*`
+    to `podnexus.env` and `live_approved` to `app_settings`.
+  - `GET /setup/status`: returns `SetupStatusV1` with readiness checks (`app`, `db`,
+    `migration`, `worker`, `storage`, `market`, `gemini`, `printify`, `muse`, `catalog`,
+    `budgets`, `geometry`, `layra_exporter`, `layra_importer`), `can_run_pilot`, and
+    `run_disabled_reason`.
+- **Doctor & connection probes** (`backend/app/setup/doctor.py`):
+  - `POST /settings/connections/{provider}/check?live=false|true` and `run_doctor`:
+    local checks make zero network/API calls and preserve prior live check timestamps;
+    live probes perform 1 Printify `GET /v1/catalog/blueprints.json`, Muse `/pod/status`,
+    and a 16-token Gemini structured call with `reserve_budget` (`BLOCKED_BUDGET` if
+    unapproved or `<= 0`).
+- **Profiles, run/resume & automation schedule** (`backend/app/setup/{profiles,runs,schedule,worker}.py`, `backend/app/api/{automation,development_runs}.py`, `backend/app/workflows/scheduler.py`, `backend/app/jobs/worker.py`):
+  - `build_profile` builds `DevelopmentRunCreate` (`pipeline=layer_first`) for `offline`,
+    `pilot`, and `daily`, refusing live runs with `BLOCKED_NO_CREDENTIALS`,
+    `BLOCKED_MUSE_AUTH`, `BLOCKED_BUDGET`, or `BLOCKED_SOURCE_PERMISSION` without
+    downgrading to `offline`.
+  - `start_run` / `resume_run` (`POST /development-runs/{id}/resume`) and `GET/PUT /automation/schedule`
+    (gated on `live_pilot_passed=True`, else 409). `WorkerSetupHooks` records throttled
+    `worker_heartbeat` (<= 1 write / 15 s) and ticks `WorkflowScheduler` (~30 s).
+- **Operator CLI & wrappers** (`backend/app/setup/cli.py`, `backend/app/cli.py`, `scripts/podnexus.ps1`, `scripts/podnexus.sh`, `scripts/start-muse.ps1`, `start.ps1`):
+  - `python -m app.cli` adds `doctor`, `run`, `status`, `resume`, `export` with exit
+    codes `0`/`2`/`3`/`4`/`5` and `--json` single-object output, preserving legacy commands.
+  - `scripts/podnexus.ps1` and `scripts/podnexus.sh` work from any cwd, preserve existing
+    `.env` and `data/secrets/podnexus.env` (restrictive ACL via `icacls` / `chmod 600`),
+    never reset DB/volumes, and `start.ps1` delegates to `scripts/podnexus.ps1 setup`.
+
+### Files changed
+
+- Backend production: `backend/app/setup/{__init__,cli,connections,doctor,errors,profiles,runs,schedule,service,state,worker}.py`,
+  `backend/app/api/{setup,automation,development_runs}.py`, `backend/app/cli.py`,
+  `backend/app/jobs/worker.py`, `backend/app/workflows/scheduler.py`.
+- Backend tests: `backend/tests/api/setup/test_setup_routes.py`,
+  `backend/tests/integration/setup/test_services.py`, `backend/tests/unit/test_cli_podnexus.py`,
+  `backend/tests/api/test_m4_stubs.py`.
+- Scripts & docs: `scripts/{podnexus.ps1,podnexus.sh,start-muse.ps1}`, `start.ps1`,
+  `docs/modules/m4c-setup-cli.md`, `docs/implementation/master-progress.md`.
+
+### Exact verification commands and results
+
+From `backend`:
+
+```powershell
+$env:TEST_DATABASE_URL="postgresql+psycopg://pod:pod@localhost:5432/pod_test_m4c"; uv run pytest -q tests/unit/test_cli_podnexus.py
+$env:TEST_DATABASE_URL="postgresql+psycopg://pod:pod@localhost:5432/pod_test_m4c"; uv run pytest -q
+uv run ruff check .
+uv run ruff format --check app/setup app/api/setup.py app/api/automation.py app/api/development_runs.py app/cli.py app/jobs/worker.py app/workflows/scheduler.py tests/api/setup tests/integration/setup tests/unit/test_cli_podnexus.py tests/api/test_m4_stubs.py
+uv run mypy app
+uv run alembic heads
+```
+
+- `tests/unit/test_cli_podnexus.py`: **21 passed in 22.83s**.
+- Whole backend suite: **694 passed, 2 skipped in 424.82s (0:07:04)**.
+- `ruff check .`: **All checks passed!**
+- `ruff format --check`: **21 files already formatted**.
+- `mypy app`: **Success: no issues found in 151 source files**.
+- `alembic heads`: **`b4a0f0000001 (head)`** (single head).
+
+### Decisions and blockers
+
+- Added `isinstance(saved, dict)` guard in `backend/app/workflows/scheduler.py` so unit
+  tests passing `MagicMock()` sessions to `Worker` do not trigger Pydantic validation
+  errors on mocked `AppSetting` rows.
+- Added `PODNEXUS_CURL` override in `scripts/podnexus.sh` (defaulting to `curl`) and
+  passed it in `tests/unit/test_cli_podnexus.py` so Git for Windows `bash.exe`
+  (which prepends `/mingw64/bin` to `PATH`) invokes the test stub instead of timing out
+  on real `curl`.
+- Coordinator-approved scope exceptions applied: `backend/app/workflows/scheduler.py`,
+  `backend/app/jobs/worker.py` (throttled heartbeat + scheduler tick), and removing
+  M4C's own routes from `backend/tests/api/test_m4_stubs.py`.
+- No remaining blockers; live provider probes and live pilot execution require real
+  credentials entered via `/setup` in M6.

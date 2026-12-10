@@ -1,0 +1,177 @@
+"""Explicit, bounded connection probes; local doctor does not use the network."""
+
+from collections.abc import Callable
+
+import httpx
+from sqlalchemy.orm import Session
+
+from app.ai.base import AIProviderError
+from app.ai.budget import (
+    compute_gemini_cost,
+    reconcile_reservation,
+    reserve_budget,
+    settle_failed_call,
+)
+from app.ai.registry import build_providers
+from app.ai.usage import record_usage_event
+from app.core.settings import Settings
+from app.imagegen.provider import HostProvider, ProviderError
+from app.schemas.ai import StructuredRequest
+from app.schemas.enums import DataOrigin, ProviderProfile, WorkflowMode
+from app.schemas.extraction import Contract
+from app.schemas.setup import ConnectionProvider, ConnectionStatusV1, SetupStatusV1
+from app.setup.connections import connection_status, record_check
+from app.setup.state import read_setting
+
+
+class DoctorReportV1(Contract):
+    live: bool
+    status: SetupStatusV1
+    notes: list[str]
+
+
+async def probe_connection(
+    sessions: Callable[[], Session],
+    settings: Settings,
+    provider: ConnectionProvider,
+    *,
+    live: bool,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> ConnectionStatusV1:
+    with sessions() as session:
+        status = connection_status(session, settings, provider)
+        approved = read_setting(session, "live_approved", False) is True
+    if not live:
+        status.state = "unverified" if status.configured else "not_configured"
+        status.detail = (
+            "Đã kiểm tra cấu hình cục bộ; chưa gọi nhà cung cấp."
+            if status.configured
+            else "Chưa cấu hình kết nối."
+        )
+    elif not status.configured:
+        status.state = "not_configured"
+    else:
+        try:
+            if provider == "printify":
+                assert settings.printify_api_token is not None
+                # Fixed official endpoint prevents credentials being sent to a configured third-party URL.
+                async with httpx.AsyncClient(
+                    transport=transport, timeout=10, follow_redirects=False, trust_env=False
+                ) as client:
+                    response = await client.get(
+                        "https://api.printify.com/v1/catalog/blueprints.json",
+                        headers={
+                            "Authorization": "Bearer "
+                            + settings.printify_api_token.get_secret_value(),
+                            "User-Agent": settings.printify_user_agent,
+                        },
+                    )
+                    response.raise_for_status()
+                    if not isinstance(response.json(), list):
+                        raise ValueError("invalid catalog response")
+            elif provider == "muse":
+                result = await HostProvider(settings, transport=transport).action("status")
+                if result.get("connection") != "ready":
+                    raise ProviderError("needs_login")
+            else:
+                cap = settings.ai_gemini_max_cost_per_call_usd
+                if (
+                    not approved
+                    or cap is None
+                    or cap <= 0
+                    or settings.ai_run_budget_usd < cap
+                    or settings.ai_daily_budget_usd < cap
+                ):
+                    raise AIProviderError("budget_exceeded")
+                providers = build_providers(
+                    settings, ProviderProfile.CONFIGURED, mode=WorkflowMode.LIVE
+                )
+                with sessions() as session, session.begin():
+                    reservation = reserve_budget(
+                        session,
+                        settings=settings,
+                        profile=ProviderProfile.CONFIGURED,
+                        amount_usd=cap,
+                    )
+                    reservation_id = reservation.id
+                try:
+                    result_json = await providers.reasoning.generate(
+                        StructuredRequest(
+                            system_instruction='Return only {"ok":true}.',
+                            untrusted_data_blocks=[],
+                            response_json_schema={
+                                "type": "object",
+                                "properties": {"ok": {"type": "boolean"}},
+                                "required": ["ok"],
+                                "additionalProperties": False,
+                            },
+                            max_output_tokens=16,
+                        )
+                    )
+                    if result_json.parsed_json != {"ok": True}:
+                        raise AIProviderError("invalid_output")
+                except Exception as exc:
+                    with sessions() as session, session.begin():
+                        settle_failed_call(
+                            session, reservation_id, exc, profile=ProviderProfile.CONFIGURED
+                        )
+                    raise
+                with sessions() as session, session.begin():
+                    actual, cost_status = compute_gemini_cost(
+                        settings, result_json.usage, ProviderProfile.CONFIGURED
+                    )
+                    reconcile_reservation(session, reservation_id, actual_usd=actual)
+                    record_usage_event(
+                        session,
+                        operation="setup_probe",
+                        provider="gemini",
+                        model=result_json.model,
+                        data_origin=DataOrigin.AUTHORIZED_LIVE,
+                        cost_status=cost_status,
+                        cost_usd=actual,
+                        usage=result_json.usage,
+                    )
+            status.state = "connected"
+            status.detail = "Kiểm tra kết nối thành công."
+        except AIProviderError as exc:
+            status.state = "error"
+            status.detail = (
+                "BLOCKED_BUDGET: Chưa đủ ngân sách được duyệt."
+                if exc.code == "budget_exceeded"
+                else "BLOCKED_NO_CREDENTIALS: Gemini chưa sẵn sàng."
+            )
+        except ProviderError:
+            status.state = "needs_login"
+            status.detail = "BLOCKED_MUSE_AUTH: Kiểm tra Muse host và đăng nhập."
+        except (httpx.HTTPError, ValueError, OSError):
+            status.state = "error"
+            status.detail = (
+                "BLOCKED_NO_CREDENTIALS: Kiểm tra kết nối, quyền catalog.read và khóa cấu hình."
+            )
+    # Local checks must not erase a successful live check or assert live readiness.
+    if not live:
+        return status
+    with sessions() as session, session.begin():
+        return record_check(session, status)
+
+
+async def run_doctor(
+    sessions: Callable[[], Session], settings: Settings, *, live: bool
+) -> DoctorReportV1:
+    from app.setup.service import setup_status
+
+    if live:
+        for provider in ("printify", "gemini", "muse"):
+            await probe_connection(sessions, settings, provider, live=True)
+    with sessions() as session:
+        status = setup_status(session, settings)
+    return DoctorReportV1(
+        live=live,
+        status=status,
+        notes=[
+            "Live: Printify 1 GET, Gemini tối đa 16 token trong ngân sách đã duyệt, Muse chỉ /pod/status."
+            if live
+            else "Chỉ kiểm tra cục bộ; không gọi API trả phí hoặc mạng.",
+            "Layra importer vẫn đang chờ kiểm chứng.",
+        ],
+    )
