@@ -1,0 +1,582 @@
+"""Durable DAG ticks. Muse I/O belongs exclusively to the existing image queue."""
+
+import hashlib
+import json
+from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import timedelta
+from typing import Any
+from uuid import UUID
+
+from PIL import Image, ImageDraw
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.artwork import processors
+from app.artwork.assets import save_asset
+from app.artwork.budget import QuotaExceeded, reserve_image, settle_image
+from app.artwork.contracts import ArtworkPlanV1, Box, TaskGraphV1, TaskSpecV1
+from app.core.settings import Settings
+from app.imagegen.provider import (
+    HostProvider,
+    MockProvider,
+    MuseCapabilitiesV1,
+    ProviderError,
+    probe_capabilities,
+)
+from app.models import (
+    AppSetting,
+    ArtworkAsset,
+    ArtworkPackage,
+    ArtworkPlan,
+    ArtworkQARun,
+    ArtworkTask,
+    ArtworkTaskAttempt,
+    ImageGeneration,
+    WorkflowRun,
+    utcnow,
+)
+from app.schemas.enums import BlockerCode
+from app.storage import ObjectStore
+
+EXECUTION_OPS = {
+    "generate",
+    "normalize",
+    "recolor",
+    "mask",
+    "remove_bg",
+    "align",
+    "layout_only",
+    "resolve_mockup",
+}
+TERMINAL = {"succeeded", "failed", "blocked", "ambiguous", "canceled", "skipped"}
+
+
+@dataclass(frozen=True)
+class ExecutorTickResult:
+    done: bool
+    blocked: BlockerCode | None = None
+    ambiguous: bool = False
+    counters: dict[str, int] = field(default_factory=dict)
+
+
+def _snapshot(session: Session, task: ArtworkTask, error: str | None = None) -> None:
+    if task.attempt < 1:
+        return
+    existing = session.scalar(
+        select(ArtworkTaskAttempt.id).where(
+            ArtworkTaskAttempt.task_id == task.id, ArtworkTaskAttempt.attempt == task.attempt
+        )
+    )
+    if existing is None:
+        session.add(
+            ArtworkTaskAttempt(
+                task_id=task.id,
+                attempt=task.attempt,
+                state=task.state,
+                request_hash=task.request_hash,
+                provider_handle={"image_generation_id": str(task.image_generation_id)}
+                if task.image_generation_id
+                else {},
+                error={"code": error} if error else None,
+                started_at=task.started_at,
+                finished_at=utcnow(),
+            )
+        )
+        session.flush()
+
+
+def _fail(session: Session, task: ArtworkTask, code: str, *, retryable: bool = False) -> None:
+    task.blocked_reason = code
+    task.root_task_key = task.task_key
+    task.state = "failed"
+    task.finished_at = utcnow()
+    _snapshot(session, task, code)
+    if retryable and task.attempt < task.max_attempts:
+        # Hash-derived jitter is deterministic across restarts, avoiding synchronized retries.
+        jitter = int(task.request_hash[:4], 16) / 65535
+        task.available_at = utcnow() + timedelta(seconds=2**task.attempt + jitter)
+        task.state = "retry_wait"
+        task.image_generation_id = None
+
+
+def _parents(
+    session: Session, task: ArtworkTask, keys: list[str], tasks: dict[str, ArtworkTask]
+) -> list[ArtworkAsset]:
+    result = []
+    for key in keys:
+        parent = tasks[key]
+        if parent.state != "succeeded":
+            raise processors.ProcessorError("input_not_succeeded")
+        asset = session.scalar(
+            select(ArtworkAsset)
+            .where(
+                ArtworkAsset.task_id == parent.id,
+                ArtworkAsset.plan_id == task.plan_id,
+                ArtworkAsset.stale.is_(False),
+            )
+            .order_by(ArtworkAsset.created_at.desc(), ArtworkAsset.id)
+            .limit(1)
+        )
+        if asset is None:
+            raise processors.ProcessorError("input_asset_missing")
+        result.append(asset)
+    return result
+
+
+def _own_generated(
+    session: Session, asset: ArtworkAsset, plan_id: UUID, visited: set[UUID] | None = None
+) -> bool:
+    visited = set() if visited is None else visited
+    if asset.plan_id != plan_id or asset.stale or asset.id in visited:
+        return False
+    visited = visited | {asset.id}
+    task = session.get(ArtworkTask, asset.task_id)
+    if task is None or task.state != "succeeded":
+        return False
+    if task.operation == "generate":
+        generation = session.get(ImageGeneration, task.image_generation_id)
+        return (
+            generation is not None
+            and generation.status == "succeeded"
+            and generation.provider in {"muse", "mock"}
+            and asset.rights.get("source") == "generated"
+            and any(o.get("key") == asset.storage_key for o in generation.outputs)
+        )
+    if not asset.parent_asset_ids:
+        return False
+    for parent_id in asset.parent_asset_ids:
+        parent = session.get(ArtworkAsset, UUID(str(parent_id)))
+        if parent is None or not _own_generated(session, parent, plan_id, visited):
+            return False
+    return True
+
+
+def _cpu(
+    session: Session,
+    store: ObjectStore,
+    task: ArtworkTask,
+    spec: TaskSpecV1,
+    plan: ArtworkPlanV1,
+    tasks: dict[str, ArtworkTask],
+) -> None:
+    parents = _parents(session, task, spec.input_task_keys, tasks)
+    data = store.get(parents[0].storage_key) if parents else b""
+    target = spec.output_box or plan.canvas
+    layer = next((item for item in plan.layers if item.id == task.layer_id), None)
+    meta: dict[str, Any] = {"processor": spec.operation, "params": spec.params}
+    mime = "image/png"
+    if spec.operation == "normalize":
+        data, details = processors.normalize(data, target, fit=str(spec.params.get("fit", "cover")))
+        meta.update(details)
+    elif spec.operation == "recolor":
+        protected = Image.new("RGBA", (plan.canvas.width, plan.canvas.height))
+        draw = ImageDraw.Draw(protected)
+        for region in plan.reserved_regions:
+            b = region.box
+            draw.rectangle((b.x, b.y, b.x + b.w - 1, b.y + b.h - 1), fill=(255, 255, 255, 255))
+        if spec.output_box:
+            b = spec.output_box
+            protected = protected.crop((b.x, b.y, b.x + b.w, b.y + b.h))
+        color = spec.params.get("target_hex") or spec.params.get("color_hex")
+        if color is None and layer:
+            color = next((o.color_hex for o in layer.options if o.key == spec.option_key), None)
+        data = processors.recolor(data, str(color), protected_mask=processors._png(protected))
+    elif spec.operation == "mask":
+        box = spec.output_box or (layer.box if layer else None)
+        if box is None:
+            raise processors.ProcessorError("mask_box_missing")
+        data = processors.photo_mask(
+            box,
+            str(spec.params.get("shape", layer.mask_shape if layer else "rect")),
+            int(str(spec.params.get("corner_radius", (layer.corner_radius if layer else 0) or 0))),
+        )
+    elif spec.operation == "remove_bg":
+        boxes = spec.params.get("extra_seed_boxes", [])
+        if not isinstance(boxes, list):
+            raise processors.ProcessorError("invalid_seed_boxes")
+        data, details = processors.remove_flat_background(
+            data,
+            extra_seed_boxes=[Box.model_validate(b) for b in boxes],
+            tolerance=float(str(spec.params.get("tolerance", 20))),
+            feather_px=int(str(spec.params.get("feather_px", 1))),
+        )
+        meta.update(details)
+    elif spec.operation == "align":
+        box = spec.output_box or (layer.box if layer else None)
+        if box is None:
+            raise processors.ProcessorError("align_box_missing")
+        data, details = processors.align(data, box)
+        meta.update(details)
+    elif spec.operation == "layout_only":
+        if layer is None:
+            raise processors.ProcessorError("text_layer_missing")
+        data = json.dumps(
+            processors.layout_text(layer), sort_keys=True, separators=(",", ":")
+        ).encode()
+        mime = "application/json"
+    elif spec.operation == "resolve_mockup":
+        if plan.mockup.strategy != "flat_artwork_only":
+            raise processors.ProcessorError("BLOCKED_RIGHTS")
+        data = json.dumps(
+            {"strategy": "flat_artwork_only", "label": "Flat artwork preview"}, sort_keys=True
+        ).encode()
+        mime = "application/json"
+    else:
+        raise processors.ProcessorError("unsupported_operation")
+    save_asset(
+        session,
+        store,
+        task,
+        data,
+        parents=parents,
+        provenance=meta,
+        rights=parents[0].rights if parents else {"source": "cpu"},
+        mime=mime,
+    )
+    task.state = "succeeded"
+    task.finished_at = utcnow()
+    _snapshot(session, task)
+
+
+def _observe(session: Session, store: ObjectStore, task: ArtworkTask) -> None:
+    generation = session.get(ImageGeneration, task.image_generation_id)
+    if generation is None:
+        _fail(session, task, "generation_missing")
+        return
+    if generation.status == "succeeded":
+        if not generation.outputs:
+            settle_image(session, task, "uncertain")
+            _fail(session, task, "output_missing")
+            return
+        output = generation.outputs[0]
+        save_asset(
+            session,
+            store,
+            task,
+            store.get(output["key"]),
+            parents=[],
+            provenance={
+                "provider": generation.provider,
+                "model": generation.model,
+                "prompt_hash": hashlib.sha256(generation.prompt.encode()).hexdigest(),
+                "kind": "master-original",
+                "data_origin": generation.data_origin,
+            },
+            rights={"source": "generated", "provider_terms": "Muse4AI account terms (operator)"},
+            mime=output["mime"],
+        )
+        task.state = "succeeded"
+        task.finished_at = utcnow()
+        settle_image(session, task, "consumed")
+        _snapshot(session, task)
+    elif generation.status == "ambiguous":
+        task.state = "ambiguous"
+        task.blocked_reason = "submit_ambiguous"
+        settle_image(session, task, "uncertain")
+        _snapshot(session, task, "submit_ambiguous")
+    elif generation.status in {"failed", "canceled"}:
+        if generation.status == "canceled":
+            never_sent = not generation.muse_job_ids and generation.poll_deadline_at is None
+            settle_image(session, task, "released" if never_sent else "uncertain")
+            task.state = "canceled"
+            task.finished_at = utcnow()
+            _snapshot(session, task, "canceled")
+            return
+        code = (generation.error or {}).get("code", "provider_error")
+        uncharged = (
+            code in {"needs_login", "BLOCKED_MUSE_AUTH", "bridge_unreachable", "quota_limited"}
+            and not generation.muse_job_ids
+        )
+        settle_image(session, task, "released" if uncharged else "uncertain")
+        if code in {"needs_login", "BLOCKED_MUSE_AUTH"}:
+            task.state = "blocked"
+            task.blocked_reason = "BLOCKED_MUSE_AUTH"
+            task.root_task_key = task.task_key
+            _snapshot(session, task, task.blocked_reason)
+        else:
+            _fail(session, task, code, retryable=uncharged and code == "bridge_unreachable")
+
+
+async def tick_plan(
+    sessions: Callable[[], Session],
+    settings: Settings,
+    store: ObjectStore,
+    *,
+    plan_id: UUID,
+    run_id: UUID,
+    image_provider_kind: str,
+) -> ExecutorTickResult:
+    if image_provider_kind not in {"muse", "mock"}:
+        raise ValueError("unknown image provider")
+    # Probe outside the transaction, only if a generation is ready for submission.
+    with sessions() as session:
+        probe_tasks = list(
+            session.scalars(select(ArtworkTask).where(ArtworkTask.plan_id == plan_id))
+        )
+        states = {t.task_key: t.state for t in probe_tasks}
+        probe_run = session.get(WorkflowRun, run_id)
+        needs_probe = (
+            probe_run is not None
+            and probe_run.cancel_requested_at is None
+            and probe_run.status != "canceled"
+            and any(
+                t.operation == "generate"
+                and t.state in {"queued", "waiting_dependencies", "retry_wait"}
+                and t.available_at <= utcnow()
+                and all(states.get(d) == "succeeded" for d in t.depends_on)
+                for t in probe_tasks
+            )
+        )
+    caps = None
+    probe_error = None
+    if needs_probe:
+        try:
+            caps = await probe_capabilities(
+                MockProvider() if image_provider_kind == "mock" else HostProvider(settings)
+            )
+        except ProviderError as exc:
+            probe_error = (
+                "BLOCKED_MUSE_AUTH" if exc.code == "needs_login" else "BLOCKED_MUSE_CAPABILITY"
+            )
+    with sessions() as session, session.begin():
+        row = session.scalar(
+            select(ArtworkPlan).where(ArtworkPlan.id == plan_id).with_for_update(skip_locked=True)
+        )
+        if row is None:
+            return ExecutorTickResult(done=False)
+        if row.workflow_run_id != run_id:
+            raise ValueError("plan run mismatch")
+        plan = ArtworkPlanV1.model_validate(row.plan)
+        tasks = {
+            t.task_key: t
+            for t in session.scalars(
+                select(ArtworkTask)
+                .where(ArtworkTask.plan_id == plan_id, ArtworkTask.revision == row.revision)
+                .order_by(ArtworkTask.created_at, ArtworkTask.task_key)
+                .with_for_update(skip_locked=True)
+            )
+        }
+        graph = TaskGraphV1(
+            plan_hash=row.plan_hash,
+            tasks=[TaskSpecV1.model_validate(t.spec) for t in tasks.values()],
+        )
+        graph.validate_graph(plan)
+        run = session.get(WorkflowRun, run_id)
+        if run is None:
+            raise ValueError("run missing")
+        canceled = run.cancel_requested_at is not None or run.status == "canceled"
+        if image_provider_kind == "mock" and (
+            str(run.provider_profile) != "mock" or str(run.mode) != "fixture"
+        ):
+            raise ValueError("live runs cannot use mock image provider")
+        if needs_probe and image_provider_kind == "muse":
+            cache_value = (
+                caps or MuseCapabilitiesV1(evidence={"error": probe_error or "unknown"})
+            ).model_dump(mode="json")
+            cache = session.get(AppSetting, "muse_capabilities")
+            if cache is None:
+                session.add(
+                    AppSetting(
+                        key="muse_capabilities",
+                        value=cache_value,
+                        updated_by="executor",
+                    )
+                )
+            else:
+                cache.value = cache_value
+        cpu_count = 0
+        for key in graph.topological_order():
+            task = tasks[key]
+            if task.operation not in EXECUTION_OPS:
+                continue
+            spec = TaskSpecV1.model_validate(task.spec)
+            if task.state == "submitted":
+                try:
+                    _observe(session, store, task)
+                except (OSError, ValueError) as exc:
+                    settle_image(session, task, "uncertain")
+                    _fail(
+                        session,
+                        task,
+                        str(exc)
+                        if isinstance(exc, processors.ProcessorError)
+                        else "output_invalid",
+                    )
+                continue
+            if task.state in TERMINAL:
+                continue
+            if canceled:
+                task.state = "canceled"
+                continue
+            failed = next(
+                (
+                    tasks[d]
+                    for d in spec.depends_on
+                    if tasks[d].state in {"failed", "blocked", "canceled", "ambiguous", "skipped"}
+                ),
+                None,
+            )
+            if failed:
+                task.state = "blocked"
+                task.root_task_key = failed.root_task_key or failed.task_key
+                task.blocked_reason = failed.blocked_reason or "dependency_failed"
+                continue
+            if any(tasks[d].state != "succeeded" for d in spec.depends_on):
+                task.state = "waiting_dependencies"
+                continue
+            if task.available_at > utcnow():
+                continue
+            task.state = "queued"
+            if spec.operation == "generate":
+                if caps is None and probe_error is None:
+                    # Dependencies may have completed during this tick. Probe
+                    # on the next tick, outside the transaction.
+                    continue
+                try:
+                    refs = _parents(session, task, spec.reference_task_keys, tasks)
+                except processors.ProcessorError:
+                    task.state = "blocked"
+                    task.blocked_reason = "BLOCKED_RIGHTS"
+                    task.root_task_key = task.task_key
+                    continue
+                unsupported = (
+                    caps is None
+                    or not caps.text_to_image
+                    or not caps.async_handles
+                    or not caps.download
+                    or (bool(refs) and not caps.reference_image)
+                    or (len(refs) > 1 and not caps.multi_reference)
+                    or len(refs) > 4
+                )
+                required = spec.params.get("requires_capabilities", [])
+                if not isinstance(required, list) or any(
+                    not isinstance(name, str)
+                    or caps is None
+                    or caps.model_dump().get(name) is not True
+                    for name in required
+                ):
+                    unsupported = True
+                if probe_error or unsupported:
+                    task.state = "blocked"
+                    task.blocked_reason = probe_error or "BLOCKED_MUSE_CAPABILITY"
+                    task.root_task_key = task.task_key
+                    continue
+                if any(not _own_generated(session, a, plan_id) for a in refs):
+                    task.state = "blocked"
+                    task.blocked_reason = "BLOCKED_RIGHTS"
+                    continue
+                try:
+                    reserve_image(session, settings, task, run_id)
+                except QuotaExceeded:
+                    task.state = "blocked"
+                    task.blocked_reason = "BLOCKED_BUDGET"
+                    task.root_task_key = task.task_key
+                    continue
+                assert spec.prompt is not None
+                task.attempt += 1
+                task.started_at = utcnow()
+                prompt = spec.prompt.prompt
+                if spec.prompt.negative_constraints:
+                    prompt += "\nAvoid: " + "; ".join(spec.prompt.negative_constraints)
+                generation = ImageGeneration(
+                    job_type="generate_artwork",
+                    provider=image_provider_kind,
+                    prompt=prompt,
+                    mode="reference" if refs else "text",
+                    repeat=1,
+                    request_hash=task.request_hash,
+                    data_origin=run.data_origin,
+                    reference_key=json.dumps([a.storage_key for a in refs]) if refs else None,
+                    reference_mime="image/png" if refs else None,
+                    idempotency_key=f"{task.request_hash}:{task.attempt}",
+                    status="queued",
+                )
+                session.add(generation)
+                session.flush()
+                task.image_generation_id = generation.id
+                task.state = "submitted"
+            elif cpu_count < 4:
+                cpu_count += 1
+                task.attempt += 1
+                task.started_at = utcnow()
+                task.state = "running"
+                try:
+                    _cpu(session, store, task, spec, plan, tasks)
+                except (OSError, ValueError) as exc:
+                    _fail(
+                        session,
+                        task,
+                        str(exc)
+                        if isinstance(exc, processors.ProcessorError)
+                        else "processor_failed",
+                        retryable=isinstance(exc, OSError),
+                    )
+        session.flush()
+        execution = [t for t in tasks.values() if t.operation in EXECUTION_OPS]
+        counts = dict(Counter(t.state for t in execution))
+        blocker = next(
+            (
+                BlockerCode(str(t.blocked_reason))
+                for t in execution
+                if t.state == "blocked" and t.blocked_reason in BlockerCode._value2member_map_
+            ),
+            None,
+        )
+        return ExecutorTickResult(
+            done=all(t.state in TERMINAL for t in execution),
+            blocked=blocker,
+            ambiguous=any(t.state == "ambiguous" for t in execution),
+            counters=counts,
+        )
+
+
+def retry_task(
+    session: Session, plan_id: UUID, task_key: str, *, confirm_ambiguous: bool, actor: str
+) -> list[str]:
+    plan = session.scalar(select(ArtworkPlan).where(ArtworkPlan.id == plan_id).with_for_update())
+    if plan is None:
+        raise ValueError("plan_missing")
+    tasks = {
+        t.task_key: t
+        for t in session.scalars(
+            select(ArtworkTask)
+            .where(ArtworkTask.plan_id == plan_id, ArtworkTask.revision == plan.revision)
+            .with_for_update()
+        )
+    }
+    if task_key not in tasks:
+        raise ValueError("task_missing")
+    target = tasks[task_key]
+    if target.state == "ambiguous" and not confirm_ambiguous:
+        raise ValueError("confirm_ambiguous_required")
+    if target.state not in {"failed", "blocked", "ambiguous"}:
+        raise ValueError("task_not_retryable")
+    invalid = {task_key}
+    while True:
+        expanded = invalid | {k for k, t in tasks.items() if set(t.depends_on) & invalid}
+        if expanded == invalid:
+            break
+        invalid = expanded
+    if any(tasks[k].state in {"running", "submitted"} for k in invalid):
+        raise ValueError("descendant_still_running")
+    for key in invalid:
+        task = tasks[key]
+        task.state = "queued" if key == task_key else "waiting_dependencies"
+        task.image_generation_id = None
+        task.blocked_reason = task.root_task_key = None
+        task.finished_at = task.started_at = task.lease_until = None
+        task.lease_owner = None
+        task.available_at = utcnow()
+        task.usage = {**task.usage, "retry_actor": actor}
+    for asset in session.scalars(
+        select(ArtworkAsset).where(ArtworkAsset.task_id.in_([tasks[k].id for k in invalid]))
+    ):
+        asset.stale = True
+    for qa in session.scalars(select(ArtworkQARun).where(ArtworkQARun.plan_id == plan_id)):
+        qa.status = "stale"
+    for package in session.scalars(select(ArtworkPackage).where(ArtworkPackage.plan_id == plan_id)):
+        package.stale = True
+    session.flush()
+    return sorted(invalid)

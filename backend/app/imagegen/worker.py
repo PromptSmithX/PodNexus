@@ -14,19 +14,41 @@ from sqlalchemy.orm import Session
 
 from app.core.settings import Settings
 from app.imagegen.provider import (
+    HostProvider,
     MockProvider,
     Provider,
     ProviderError,
+    decode_reference_keys,
     get_provider,
     map_error,
     validate_image,
 )
-from app.models import IdeaRevision, IdeaVisual, ImageGeneration, ProductIdea, utcnow
+from app.models import (
+    ArtworkPlan,
+    ArtworkTask,
+    IdeaRevision,
+    IdeaVisual,
+    ImageGeneration,
+    ProductIdea,
+    WorkflowRun,
+    utcnow,
+)
 from app.storage import ObjectStore, content_key
 
 
 class LeaseLost(Exception):
     pass
+
+
+def _artwork_canceled(session: Session, generation_id: UUID) -> bool:
+    run = session.scalar(
+        select(WorkflowRun)
+        .join(ArtworkPlan, ArtworkPlan.workflow_run_id == WorkflowRun.id)
+        .join(ArtworkTask, ArtworkTask.plan_id == ArtworkPlan.id)
+        .where(ArtworkTask.image_generation_id == generation_id)
+        .with_for_update(of=WorkflowRun)
+    )
+    return run is not None and (run.cancel_requested_at is not None or run.status == "canceled")
 
 
 async def process_next(
@@ -41,11 +63,18 @@ async def process_next(
 ) -> bool:
     with sessions() as session, session.begin():
         scope = (
-            ImageGeneration.id.in_(
-                select(IdeaVisual.image_generation_id)
-                .join(IdeaRevision, IdeaRevision.id == IdeaVisual.idea_revision_id)
-                .join(ProductIdea, ProductIdea.id == IdeaRevision.idea_id)
-                .where(ProductIdea.workflow_run_id == workflow_run_id)
+            or_(
+                ImageGeneration.id.in_(
+                    select(IdeaVisual.image_generation_id)
+                    .join(IdeaRevision, IdeaRevision.id == IdeaVisual.idea_revision_id)
+                    .join(ProductIdea, ProductIdea.id == IdeaRevision.idea_id)
+                    .where(ProductIdea.workflow_run_id == workflow_run_id)
+                ),
+                ImageGeneration.id.in_(
+                    select(ArtworkTask.image_generation_id)
+                    .join(ArtworkPlan, ArtworkPlan.id == ArtworkTask.plan_id)
+                    .where(ArtworkPlan.workflow_run_id == workflow_run_id)
+                ),
             )
             if workflow_run_id is not None
             else true()
@@ -64,6 +93,15 @@ async def process_next(
         )
         if item is None:
             return False
+        if (
+            item.job_type == "generate_artwork"
+            and not item.muse_job_ids
+            and _artwork_canceled(session, item.id)
+        ):
+            item.status = "canceled"
+            item.finished_at = utcnow()
+            item.lease_owner = item.lease_until = None
+            return True
         if item.status == "submitting" and not item.muse_job_ids:
             item.status = "ambiguous"
             item.error = {
@@ -87,6 +125,7 @@ async def process_next(
         session.expunge(item)
 
     def save(**fields: object) -> None:
+        halted = False
         with sessions() as session, session.begin():
             current = session.scalar(
                 select(ImageGeneration).where(ImageGeneration.id == generation_id).with_for_update()
@@ -98,8 +137,20 @@ async def process_next(
                 or current.lease_until <= utcnow()
             ):
                 raise LeaseLost()
-            for key, value in fields.items():
-                setattr(current, key, value)
+            if (
+                fields.get("status") == "submitting"
+                and current.job_type == "generate_artwork"
+                and _artwork_canceled(session, generation_id)
+            ):
+                current.status = "canceled"
+                current.finished_at = utcnow()
+                current.lease_owner = current.lease_until = None
+                halted = True
+            else:
+                for key, value in fields.items():
+                    setattr(current, key, value)
+        if halted:
+            raise LeaseLost()
 
     def defer(delay: float = poll_interval, **fields: object) -> None:
         save(
@@ -118,6 +169,8 @@ async def process_next(
             if provider is not None
             else MockProvider()
             if item.provider == "mock"
+            else HostProvider(settings)
+            if item.job_type == "generate_artwork"
             else get_provider(settings)
         )
         if not item.muse_job_ids:
@@ -129,9 +182,16 @@ async def process_next(
                 "account": "auto",
             }
             if item.reference_key:
-                body["reference_id"] = await bridge.reference(
-                    store.get(item.reference_key), item.reference_mime or "image/png"
-                )
+                references = []
+                for key in decode_reference_keys(item.reference_key):
+                    reference_data = store.get(key)
+                    references.append(
+                        await bridge.reference(reference_data, validate_image(reference_data))
+                    )
+                if len(references) == 1:
+                    body["reference_id"] = references[0]
+                else:
+                    body["reference_ids"] = references
             deadline = utcnow() + timedelta(seconds=settings.muse_poll_deadline_seconds)
             save(
                 status="submitting",
@@ -233,7 +293,12 @@ async def process_next(
             else:
                 save(
                     status="ambiguous" if failure.code == "submit_ambiguous" else "failed",
-                    error={"code": failure.code, "message": str(failure)},
+                    error={
+                        "code": "BLOCKED_MUSE_AUTH"
+                        if item.job_type == "generate_artwork" and failure.code == "needs_login"
+                        else failure.code,
+                        "message": str(failure),
+                    },
                     finished_at=utcnow(),
                     lease_owner=None,
                     lease_until=None,

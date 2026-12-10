@@ -32,10 +32,6 @@ CASES = [
     ("GET", f"/suppliers/{ID}/sync-runs", None, False),
     ("GET", f"/suppliers/{ID}/sync-runs/{ID}", None, False),
     ("POST", f"/development-runs/{ID}/resume", None, True),
-    ("GET", f"/ideas/{ID}/artwork-plan", None, False),
-    ("GET", f"/ideas/{ID}/artwork-assets", None, False),
-    ("GET", f"/artwork-assets/{ID}/content", None, False),
-    ("POST", f"/ideas/{ID}/artwork-tasks/bg-master/retry", {"confirm_ambiguous": False}, True),
     ("GET", "/automation/schedule", None, False),
     ("PUT", "/automation/schedule", SCHEDULE, True),
 ]

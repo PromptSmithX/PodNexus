@@ -274,6 +274,57 @@ no application database reset were performed. All pytest runs used
   `backend/tests/api/test_m4_stubs.py`.
 - Documentation: `docs/modules/m4f-qa-export.md`, `docs/implementation/master-progress.md`.
 
+## M4E — DAG executor, Muse binding, CPU processors, budgets & retry (2026-12-10)
+
+Implemented on branch `PromptSmithX/m4e-execution` (child of local `main` `c8c29b5`).
+No live Gemini, Muse, Printify or competitor calls, no push, no main merge, and
+no application database reset were performed. All pytest runs used
+`TEST_DATABASE_URL=postgresql+psycopg://pod:pod@localhost:5432/pod_test_m4e`
+serially with live HTTP forbidden.
+
+### What works
+
+- `backend/app/artwork/executor.py`: `tick_plan` and `retry_task` with row-locked
+  DAG scheduling (`SELECT ... FOR UPDATE SKIP LOCKED`), dependency failure
+  propagation (`blocked` + `root_task_key`), run cancellation handling, up to 4
+  ready CPU tasks per tick, Muse capability probing outside transactions,
+  own-generated reference lineage checks (`_own_generated`), `ImageGeneration`
+  submission/observation, `BLOCKED_MUSE_AUTH` mapping, immutable
+  `artwork_task_attempts` snapshots, deterministic jittered exponential backoff,
+  ambiguous non-resubmission, and targeted descendant/QA/package invalidation on
+  retry.
+- `backend/app/artwork/budget.py`: `reserve_image` / `settle_image` using
+  `provider_quota_reservations` with `pg_advisory_xact_lock` and row locks,
+  enforcing run `max_muse_submissions` and daily `muse_max_submissions_per_day`
+  (0 refuses with `BLOCKED_BUDGET`).
+- `backend/app/artwork/processors.py`: deterministic Pillow + NumPy processors
+  (`inspect_image`, `normalize`, `recolor`, `photo_mask`,
+  `remove_flat_background`, `align`, `layout_text`) with decompression-bomb/MIME
+  guards, ICC -> sRGB conversion, byte-identical alpha and protected-mask
+  preservation on `recolor`, and edge/seed-box connectivity flood fill on
+  `remove_flat_background`.
+- `backend/app/artwork/assets.py`: content-addressed asset storage and API views.
+- `backend/app/imagegen/provider.py`, `backend/app/imagegen/worker.py`,
+  `backend/app/ai/providers/muse_image.py`, `tools/muse-host/supervisor.mjs`:
+  `MuseCapabilitiesV1` / `probe_capabilities`, multi-reference `reference_ids`
+  upload, `generate_artwork` workflow scoping and cancellation checks,
+  `needs_login -> BLOCKED_MUSE_AUTH` mapping, and deterministic 1024x1024
+  `MockProvider` test art (with `#ffffff` variant).
+- `backend/app/api/artwork.py`: implemented `GET /ideas/{id}/artwork-plan`,
+  `GET /ideas/{id}/artwork-assets`, `GET /artwork-assets/{id}/content`, and
+  `POST /ideas/{id}/artwork-tasks/{task_key}/retry`.
+
+### Files changed
+
+- Backend production: `app/artwork/{assets,budget,executor,processors}.py`,
+  `app/ai/providers/muse_image.py`, `app/api/artwork.py`,
+  `app/imagegen/{provider,worker}.py`.
+- Muse host: `tools/muse-host/{supervisor.mjs,muse-host.test.mjs}`.
+- Backend tests: `tests/unit/artwork/test_processors.py`,
+  `tests/integration/artwork/test_executor.py`, `tests/api/test_m4_stubs.py`.
+- Documentation: `docs/modules/m4e-execution.md`,
+  `docs/implementation/master-progress.md`.
+
 ### Exact verification commands and results
 
 From `backend`:
@@ -306,3 +357,45 @@ uv run python -m app.scripts.export_openapi
   packages record `licensed_mockup_unavailable` and `waiting_layra_import`.
 - Coordinator approval (`msg_1b92c962924f` / `msg_2f0d1a4c1869`): removed the
   4 implemented M4F routes from `backend/tests/api/test_m4_stubs.py`.
+
+$env:TEST_DATABASE_URL="postgresql+psycopg://pod:pod@localhost:5432/pod_test_m4e"; uv run pytest tests/unit/artwork tests/integration/artwork tests/api/test_m4_stubs.py -v
+$env:TEST_DATABASE_URL="postgresql+psycopg://pod:pod@localhost:5432/pod_test_m4e"; uv run pytest -q
+uv run ruff check .
+uv run mypy app
+uv run alembic heads
+uv run ruff format --check app/artwork/assets.py app/artwork/budget.py app/artwork/executor.py app/artwork/processors.py app/ai/providers/muse_image.py app/api/artwork.py app/imagegen/provider.py app/imagegen/worker.py tests/api/test_m4_stubs.py tests/unit/artwork/test_processors.py tests/integration/artwork/test_executor.py
+uv run python -m app.scripts.export_openapi
+```
+
+- Focused artwork + stub suite: **88 passed in 184.07s**.
+- Full backend suite: **675 passed, 2 skipped in 834.39s**.
+- `uv run ruff check .`: **All checks passed!**
+- `uv run mypy app`: **Success: no issues found in 144 source files**.
+- `uv run alembic heads`: `b4a0f0000001 (head)` only.
+- `uv run ruff format --check ...`: **11 files already formatted**.
+- `uv run python -m app.scripts.export_openapi`: no diff on `backend/openapi.json`.
+
+From root:
+
+```powershell
+node --test tools/muse-host/muse-host.test.mjs
+```
+
+- Muse host tests: **14 passed, 0 failed**.
+
+### Decisions and approvals
+
+- Coordinator approval (handoff `msg_1ef4c306ab5e`): remove M4E's 4 route cases
+  from `tests/api/test_m4_stubs.py`, and allow `tools/muse-host/supervisor.mjs` +
+  its test to expose allowlisted boolean capabilities derived from helper
+  enforcement.
+- `artwork_budget`: historical retries in `provider_quota_reservations` remain
+  counted conservatively against daily/run caps until/unless a per-attempt ledger
+  is introduced.
+
+### Remaining work and blockers
+
+- Stage handler wiring (`execute_artwork` in `workflows/stages/handlers.py`)
+  belongs to Wave C (`m4h-integration`).
+- Live Muse host capability and generation checks await M6 live pilot with real
+  credentials. No unresolved M4E test/lint/type blocker remains.
