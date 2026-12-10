@@ -189,6 +189,8 @@ class SupplierCreate(Contract):
 
 
 class SupplierItem(SupplierCreate):
+    last_sync_at: datetime | None = None
+    stale: bool | None = None
     id: UUID
     created_at: datetime
     updated_at: datetime
@@ -200,6 +202,11 @@ class TemplateReadinessV1(Contract):
 
 
 class BlankItem(Contract):
+    geometry_status: Literal["verified", "partial", "unknown"] = "unknown"
+    url_kind: Literal["product_detail", "catalog_fallback", "unknown"] = "unknown"
+    product_url: str | None = None
+    url_verified_at: datetime | None = None
+    external_ids: dict[str, JsonValue] = Field(default_factory=dict)
     id: UUID
     supplier_id: UUID
     sku: str
@@ -216,6 +223,11 @@ class BlankItem(Contract):
 
 
 class BlankRevisionItem(Contract):
+    geometry_status: Literal["verified", "partial", "unknown"] = "unknown"
+    url_kind: Literal["product_detail", "catalog_fallback", "unknown"] = "unknown"
+    product_url: str | None = None
+    url_verified_at: datetime | None = None
+    external_ids: dict[str, JsonValue] = Field(default_factory=dict)
     id: UUID
     revision: int
     spec: BlankRevisionV1

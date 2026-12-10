@@ -58,6 +58,8 @@ def _norm_print_tech(value: object) -> str | None:
         return None
     key = value.strip().lower().replace("-", "_").replace(" ", "_")
     return PRINT_TECH_ALIASES.get(key, key)
+
+
 DEFAULT_WEIGHTS = {
     "physical_similarity": Decimal("0.35"),
     "printable_area": Decimal("0.20"),
@@ -227,6 +229,27 @@ def evaluate(
     if not ready:
         unknown = True
         reasons.append("template_unverified")
+    if owner.connector == "printify":
+        if revision.geometry_status != "verified":
+            unknown = True
+            reasons.append("BLOCKED_GEOMETRY")
+        if revision.url_kind != "product_detail":
+            reasons.append("supplier_product_link_unverified")
+        comparisons.append(
+            MatchComparisonV1(
+                field="supplier_catalog",
+                market_value=None,
+                supplier_value={
+                    "geometry_status": revision.geometry_status,
+                    "url_kind": revision.url_kind,
+                    "product_url": revision.product_url,
+                    "external_ids": revision.external_ids,
+                },
+                compatible=revision.geometry_status == "verified",
+                reason_code=None if revision.geometry_status == "verified" else "BLOCKED_GEOMETRY",
+                evidence_refs=spec.source_evidence_refs,
+            )
+        )
     if not spec.source_evidence_refs:
         unknown = True
         reasons.append("supplier_evidence_missing")

@@ -1,0 +1,18 @@
+[
+  {
+    "id": 990001,
+    "title": "SYNTHETIC Ceramic Ornament",
+    "description": "Fixture only",
+    "brand": "Generic brand"
+  },
+  {
+    "id": 990002,
+    "title": "SYNTHETIC Mug",
+    "description": null,
+    "brand": "Generic brand"
+  },
+  {
+    "id": 990003,
+    "title": "SYNTHETIC Unrelated Bag"
+  }
+]

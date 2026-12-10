@@ -150,3 +150,117 @@ CPU processing/QA/export, scheduling and product UI on these contracts. No live
 provider, exporter package, font rights, supplier geometry or Layra integration
 has been validated by this foundation task. Those are downstream milestones,
 not M4A success claims. No unresolved foundation test/lint/type blocker remains.
+
+## M4B — Printify official API connector, catalog sync, product link, geometry status (2026-12-10)
+
+Implemented on the `m4b-printify` child worktree of local `main` (`c8c29b5`). All tests
+ran serially against `pod_test_m4b` with `forbid_live_http` active, SYNTHETIC fixtures,
+`httpx.MockTransport`, deterministic RNG/sleep, and no paid/live API calls.
+
+### What works
+
+- **Printify connector** (`backend/app/suppliers/connectors/base.py`, `printify.py`):
+  `SupplierConnector` protocol and `PrintifyConnector` over `httpx.AsyncClient`
+  (`trust_env=False`, 30 s timeout, Bearer auth never logged/redacted in errors,
+  `User-Agent` from settings, injectable `transport`). GET-only endpoints:
+  `blueprints.json`, `blueprints/{id}.json`, `blueprints/{id}/print_providers.json`,
+  `blueprints/{id}/print_providers/{pp}/variants.json?show-out-of-stock=1`, and
+  `blueprints/{id}/size_guide.json` (404 treated as absent). Bounded concurrency,
+  uniform politeness delay, sync-wide request budget, 401/403 -> `BLOCKED_NO_CREDENTIALS`
+  (Vietnamese action), 429 Retry-After + jitter (max 5), 5xx/transport backoff (max 3).
+- **Catalog sync & worker integration** (`backend/app/suppliers/sync.py`,
+  `backend/app/jobs/worker.py`): `ensure_printify_supplier`, idempotent `request_sync`,
+  and leased `process_next_sync` (`FOR UPDATE SKIP LOCKED`, fenced owner, network
+  outside transactions). Two-phase index -> relevant blueprint enrichment (keyword
+  table + recent `product_analyses`), content-addressed index evidence, per-blueprint
+  checkpoints, partial failure preservation, `schedule_refresh` slot dedup, and
+  round-robin `process_next_sync` tick in `Worker.drain()`.
+- **Normalization, geometry, approvals, and matching** (`importer.py`, `queries.py`,
+  `matching.py`): `bp{blueprint}-pp{provider}` / `v{variant}` identity, content-hash
+  idempotent revisions, preserved approvals and `manual_overrides`, explicit
+  placeholder `canvas_w`/`canvas_h` with `normalized_0_1` coordinates, physical mm
+  only from explicit unit options or exact `size_guide` ranges (`from == to`),
+  `geometry_status` (`verified` / `partial` / `unknown` with 1% DPI axis check),
+  and candidate matching exposing `geometry_status`, `url_kind`, `external_ids`, and
+  `BLOCKED_GEOMETRY` for unverified Printify geometry.
+- **Public link resolver** (`backend/app/suppliers/link_resolver.py`): SSRF-guarded
+  GET against allowlisted `printify.com` only (live sync only, 1–3 s delay, 7-day
+  per-blueprint cache); `product_detail` only on 200 + title match, otherwise
+  `catalog_fallback` (`https://printify.com/app/catalog`) with
+  `supplier_product_link_unverified`.
+- **Sync API & schemas** (`backend/app/api/suppliers.py`, `backend/app/schemas/ai.py`):
+  implemented `POST /suppliers/{id}/sync-runs` (202, active-run idempotent),
+  `GET /suppliers/{id}/sync-runs` (paged), and `GET /suppliers/{id}/sync-runs/{run_id}`
+  (scoped) with top-level Vietnamese error contract; added `last_sync_at`/`stale` on
+  `SupplierItem` and `geometry_status`/`url_kind`/`product_url`/`url_verified_at`/
+  `external_ids` on `BlankItem`/`BlankRevisionItem`; regenerated `backend/openapi.json`
+  and `frontend/lib/api/generated.ts`.
+
+### Files changed
+
+- Backend production: `app/suppliers/connectors/{__init__,base,printify}.py`,
+  `app/suppliers/{sync,link_resolver,importer,matching,queries}.py`,
+  `app/api/suppliers.py`, `app/jobs/worker.py`, `app/schemas/ai.py`, `openapi.json`.
+- Backend tests & fixtures: `tests/fixtures/printify/**`,
+  `tests/unit/suppliers/test_printify_connector.py`,
+  `tests/integration/suppliers/test_printify_sync.py`,
+  `tests/api/test_m4_stubs.py`.
+- Frontend: `lib/api/generated.ts`, `tests/phase2-pages.test.tsx`.
+- Docs: `docs/modules/m4b-printify.md`, `docs/implementation/master-progress.md`.
+
+### Exact verification commands and results
+
+From `backend`:
+
+```powershell
+uv run python -m app.scripts.export_openapi
+$env:TEST_DATABASE_URL="postgresql+psycopg://pod:pod@localhost:5432/pod_test_m4b"; uv run pytest -q tests/unit/test_image_worker_fairness.py
+$env:TEST_DATABASE_URL="postgresql+psycopg://pod:pod@localhost:5432/pod_test_m4b"; uv run pytest -q
+uv run ruff check .
+uv run ruff format --check app/api/suppliers.py app/jobs/worker.py app/schemas/ai.py app/suppliers/importer.py app/suppliers/matching.py app/suppliers/queries.py app/suppliers/sync.py app/suppliers/link_resolver.py app/suppliers/connectors/ tests/api/test_m4_stubs.py tests/integration/suppliers/test_printify_sync.py tests/unit/suppliers/
+uv run mypy app
+uv run alembic heads
+```
+
+Results:
+- `pytest -q tests/unit/test_image_worker_fairness.py`: **1 passed in 1.34s**.
+- Whole backend `pytest -q`: **684 passed, 2 skipped in 421.68s (0:07:01)**.
+- `ruff check .`: **All checks passed!**
+- `ruff format --check` on all 15 touched Python files: **15 files already formatted**.
+- `mypy app`: **Success: no issues found in 146 source files**.
+- `alembic heads`: **`b4a0f0000001 (head)`** (single head).
+
+From `frontend`:
+
+```powershell
+npm run gen:api
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
+Results:
+- `npm run gen:api`: exit 0 (`lib/api/generated.ts` regenerated).
+- `npm run lint`: exit 0 (`eslint .`).
+- `npm run typecheck`: exit 0 (`tsc --noEmit`).
+- `npm test`: **10 files, 67 passed** (`vitest run`).
+- `npm run build`: exit 0 (`next build`, 14 routes).
+
+### Decisions and approvals
+
+- Coordinator approval `msg_3dcd036858f9` / `msg_3e85718bd8c7`: additive fields on
+  `SupplierItem`, `BlankItem`, and `BlankRevisionItem` in `app/schemas/ai.py`;
+  explicit placeholder `canvas_w`/`canvas_h` storage; removal of the 3 sync stub
+  entries from `tests/api/test_m4_stubs.py`; separate commit for regenerated
+  `backend/openapi.json` and `frontend/lib/api/generated.ts` (plus the minimal
+  `geometry_status`/`url_kind` fixture update in `frontend/tests/phase2-pages.test.tsx`).
+- Fixed circular import (`app.suppliers.sync` -> `app.suppliers.registry` -> `app.api.auth`)
+  and `MagicMock` session handling in `process_next_sync` by locking `Supplier`
+  directly and checking `isinstance(run, SupplierSyncRun)`.
+
+### Remaining work and blockers
+
+- Live Printify catalog sync, live product link verification, and downstream
+  `plan_artwork`/`execute_artwork`/`compose_qa`/`export_package` stages belong to
+  M4D–M4H and M6. No unresolved M4B test, lint, or typecheck blocker remains.
