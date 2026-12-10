@@ -1,13 +1,17 @@
 """Registry is independent of market sources; caller owns the transaction."""
 
+from __future__ import annotations
+
 import json
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.auth import Principal
+if TYPE_CHECKING:
+    from app.api.auth import Principal
 from app.models import Supplier
 from app.schemas.ai import SupplierCreate
 from app.schemas.enums import SupplierApproval

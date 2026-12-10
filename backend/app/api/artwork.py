@@ -53,15 +53,23 @@ def artwork_error(code: str, message: str, status: int = 404) -> JSONResponse:
 
 def idea_plan(session: Session, idea_id: UUID) -> ArtworkPlan | None:
     idea = session.get(ProductIdea, idea_id)
-    if idea is None or idea.current_revision_id is None:
-        return None
+    if idea is not None and idea.current_revision_id is not None:
+        current = session.scalar(
+            select(ArtworkPlan)
+            .where(
+                ArtworkPlan.idea_revision_id == idea.current_revision_id,
+                ArtworkPlan.status != "superseded",
+            )
+            .order_by(ArtworkPlan.revision.desc())
+            .limit(1)
+        )
+        if current is not None:
+            return current
     return session.scalar(
         select(ArtworkPlan)
-        .where(
-            ArtworkPlan.idea_revision_id == idea.current_revision_id,
-            ArtworkPlan.status != "superseded",
-        )
-        .order_by(ArtworkPlan.revision.desc())
+        .join(IdeaRevision, IdeaRevision.id == ArtworkPlan.idea_revision_id)
+        .where(IdeaRevision.idea_id == idea_id, ArtworkPlan.status != "superseded")
+        .order_by(ArtworkPlan.created_at.desc(), ArtworkPlan.revision.desc())
         .limit(1)
     )
 
@@ -85,19 +93,9 @@ def _error(code: str, status: int = 404) -> JSONResponse:
     )
 
 
-def _plan(session: Session, idea_id: UUID) -> ArtworkPlan | None:
-    return session.scalar(
-        select(ArtworkPlan)
-        .join(IdeaRevision, IdeaRevision.id == ArtworkPlan.idea_revision_id)
-        .where(IdeaRevision.idea_id == idea_id, ArtworkPlan.status != "superseded")
-        .order_by(ArtworkPlan.created_at.desc(), ArtworkPlan.revision.desc())
-        .limit(1)
-    )
-
-
 @router.get("/ideas/{id}/artwork-plan", response_model=ArtworkPlanViewV1, responses=STUB_ERRORS)
 def get_artwork_plan(id: UUID, session: DB) -> ArtworkPlanViewV1 | JSONResponse:
-    plan = _plan(session, id)
+    plan = idea_plan(session, id)
     if plan is None:
         return _error("plan_missing")
     tasks = session.scalars(
@@ -120,7 +118,7 @@ def get_artwork_plan(id: UUID, session: DB) -> ArtworkPlanViewV1 | JSONResponse:
     "/ideas/{id}/artwork-assets", response_model=list[ArtworkAssetViewV1], responses=STUB_ERRORS
 )
 def get_artwork_assets(id: UUID, session: DB) -> list[ArtworkAssetViewV1] | JSONResponse:
-    plan = _plan(session, id)
+    plan = idea_plan(session, id)
     if plan is None:
         return _error("plan_missing")
     return [
@@ -162,7 +160,7 @@ def get_artwork_content(asset_id: UUID, session: DB, settings: Config) -> Respon
 def retry_artwork_task(
     id: UUID, task_key: str, body: ArtworkRetryV1, session: DB, admin: Admin
 ) -> ArtworkTaskViewV1 | JSONResponse:
-    plan = _plan(session, id)
+    plan = idea_plan(session, id)
     if plan is None:
         return _error("plan_missing")
     try:

@@ -5,7 +5,7 @@ from collections.abc import Awaitable, Callable
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.ai.base import AIProviderError
@@ -22,13 +22,27 @@ from app.ai.budget import (
 )
 from app.ai.json_repair import validate_structured
 from app.ai.usage import record_usage_event
+from app.artwork.contracts import QAReportV1
+from app.artwork.executor import retry_task, tick_plan
+from app.artwork.layer_planner import PlanningError, plan_artwork
+from app.artwork.layra_export import handle_export_package as artwork_handle_export_package
+from app.artwork.qa import handle_compose_qa as artwork_handle_compose_qa
 from app.models import (
     AIBudgetReservation,
+    ArtworkAsset,
+    ArtworkPackage,
+    ArtworkPlan,
+    ArtworkQARun,
+    ArtworkTask,
+    BlankRevision,
     IdeaRevision,
     IdeaVisual,
     ImageGeneration,
     ProductAnalysis,
     ProductIdea,
+    Supplier,
+    SupplierBlank,
+    SupplierSyncRun,
     WorkflowRun,
     WorkflowStageJob,
 )
@@ -38,12 +52,18 @@ from app.schemas.enums import (
     AnalysisStatus,
     CostStatus,
     IdeaPipelineStatus,
+    MatchReviewStatus,
+    MatchStatus,
+    PipelineKind,
+    ProviderProfile,
     ReservationStatus,
     StageName,
+    StageState,
+    SupplierApproval,
     VisualRole,
     WorkflowStatus,
 )
-from app.schemas.workflow import DevelopmentRunCreate
+from app.schemas.workflow import DevelopmentRunCreate, RunCountersV2
 from app.workflows.contracts import CandidateQuery
 from app.workflows.queue import enqueue_stage_job, record_event
 from app.workflows.stages.context import StageContext, StageResult, increment_counters
@@ -57,6 +77,84 @@ def _is_canceled(session: Session, run_id: UUID) -> bool:
     return (
         run is None or run.status == WorkflowStatus.CANCELED or run.cancel_requested_at is not None
     )
+
+
+def _is_layer_first(run: WorkflowRun) -> bool:
+    return DevelopmentRunCreate.model_validate(run.params).pipeline == PipelineKind.LAYER_FIRST
+
+
+def sync_artwork_counters(session: Session, run_id: UUID) -> None:
+    run = session.scalars(
+        select(WorkflowRun).where(WorkflowRun.id == run_id).with_for_update()
+    ).one()
+    counters = RunCountersV2.model_validate(run.counters or {})
+    plan_ids = select(ArtworkPlan.id).where(ArtworkPlan.workflow_run_id == run_id)
+    updated = counters.model_copy(
+        update={
+            "plans_created": session.scalar(
+                select(func.count())
+                .select_from(ArtworkPlan)
+                .where(ArtworkPlan.workflow_run_id == run_id)
+            )
+            or 0,
+            "tasks_succeeded": session.scalar(
+                select(func.count())
+                .select_from(ArtworkTask)
+                .where(ArtworkTask.plan_id.in_(plan_ids), ArtworkTask.state == "succeeded")
+            )
+            or 0,
+            "tasks_failed": session.scalar(
+                select(func.count())
+                .select_from(ArtworkTask)
+                .where(ArtworkTask.plan_id.in_(plan_ids), ArtworkTask.state == "failed")
+            )
+            or 0,
+            "tasks_blocked": session.scalar(
+                select(func.count())
+                .select_from(ArtworkTask)
+                .where(ArtworkTask.plan_id.in_(plan_ids), ArtworkTask.state == "blocked")
+            )
+            or 0,
+            "muse_submissions": session.scalar(
+                select(func.count())
+                .select_from(ArtworkTask)
+                .where(
+                    ArtworkTask.plan_id.in_(plan_ids),
+                    ArtworkTask.operation == "generate",
+                    ArtworkTask.attempt > 0,
+                )
+            )
+            or 0,
+            "assets_created": session.scalar(
+                select(func.count())
+                .select_from(ArtworkAsset)
+                .where(ArtworkAsset.plan_id.in_(plan_ids), ArtworkAsset.stale.is_(False))
+            )
+            or 0,
+            "qa_passed": session.scalar(
+                select(func.count())
+                .select_from(ArtworkQARun)
+                .where(
+                    ArtworkQARun.plan_id.in_(plan_ids),
+                    ArtworkQARun.status == "completed",
+                    ArtworkQARun.overall != "fail",
+                )
+            )
+            or 0,
+            "packages_validated": session.scalar(
+                select(func.count())
+                .select_from(ArtworkPackage)
+                .where(
+                    ArtworkPackage.plan_id.in_(plan_ids),
+                    ArtworkPackage.status == "package_validated",
+                    ArtworkPackage.stale.is_(False),
+                )
+            )
+            or 0,
+        }
+    )
+    run.counters = updated.model_dump(mode="json")
+    session.flush()
 
 
 async def handle_select_candidates(
@@ -195,11 +293,74 @@ async def handle_match_blank(
     )
     analysis_id = UUID(raw_analysis_id) if isinstance(raw_analysis_id, str) else None
 
+    layer_first = _is_layer_first(run)
     with ctx.sessions() as session, session.begin():
         if _is_canceled(session, run.id):
             return StageResult(output_refs={}, reason_code="canceled")
+        if layer_first:
+            sync_runs = list(
+                session.scalars(
+                    select(SupplierSyncRun).where(SupplierSyncRun.workflow_run_id == run.id)
+                )
+            )
+            if any(sr.status in {"queued", "running"} for sr in sync_runs):
+                return StageResult(
+                    output_refs={"waiting_for": "printify_sync"},
+                    deferred=True,
+                    defer_seconds=1.0,
+                    reason_code="waiting_printify_sync",
+                )
+            blocked_sync = next((sr for sr in sync_runs if sr.status == "blocked"), None)
+            if blocked_sync is not None:
+                has_catalog = session.scalar(
+                    select(BlankRevision.id)
+                    .join(SupplierBlank, SupplierBlank.id == BlankRevision.blank_id)
+                    .join(Supplier, Supplier.id == SupplierBlank.supplier_id)
+                    .where(
+                        Supplier.data_origin == run.data_origin,
+                        Supplier.approval_status.in_(
+                            [SupplierApproval.APPROVED, SupplierApproval.CANDIDATE]
+                        ),
+                    )
+                    .limit(1)
+                )
+                if has_catalog is None:
+                    code = (
+                        blocked_sync.error.get("code")
+                        if isinstance(blocked_sync.error, dict)
+                        else None
+                    ) or "BLOCKED_NO_CREDENTIALS"
+                    return StageResult(
+                        output_refs={},
+                        blocked_reason=str(code),
+                        reason_code=str(code),
+                    )
         outcome = ctx.registry.suppliers.match(session, manifest_id, analysis_id)
-        if outcome.best_match_id is None:
+        best_match_id = outcome.best_match_id
+        if best_match_id is None and layer_first and outcome.match_ids:
+            from app.models import SupplierMatch
+
+            candidate_matches = list(
+                session.scalars(
+                    select(SupplierMatch).where(
+                        SupplierMatch.id.in_(outcome.match_ids),
+                        SupplierMatch.status != MatchStatus.INCOMPATIBLE,
+                        SupplierMatch.review_status != MatchReviewStatus.REJECTED,
+                    )
+                )
+            )
+            by_id = {m.id: m for m in candidate_matches}
+            for mid in outcome.match_ids:
+                if mid in by_id:
+                    cand = by_id[mid]
+                    cand.review_status = MatchReviewStatus.ACCEPTED
+                    cand.reviewed_by = "layer-first-auto"
+                    cand.reviewed_at = ctx.clock()
+                    cand.review_reason = "auto_candidate_for_layer_first_draft"
+                    best_match_id = cand.id
+                    session.flush()
+                    break
+        if best_match_id is None:
             increment_counters(session, run.id, sourcing_required=1)
             return StageResult(
                 output_refs={
@@ -209,7 +370,8 @@ async def handle_match_blank(
                         str(outcome.sourcing_request_id) if outcome.sourcing_request_id else None
                     ),
                 },
-                reason_code="sourcing_required",
+                blocked_reason="BLOCKED_NO_MATCH" if layer_first else None,
+                reason_code="BLOCKED_NO_MATCH" if layer_first else "sourcing_required",
             )
         increment_counters(session, run.id, matched=1)
         enqueue_stage_job(
@@ -217,11 +379,11 @@ async def handle_match_blank(
             run,
             StageName.PROPOSE,
             entity_type="match",
-            entity_id=outcome.best_match_id,
+            entity_id=best_match_id,
             input_refs={
                 "manifest_id": str(manifest_id),
                 "analysis_id": str(analysis_id) if analysis_id else None,
-                "match_id": str(outcome.best_match_id),
+                "match_id": str(best_match_id),
             },
             max_attempts=ctx.settings.ai_max_attempts,
             now=ctx.clock(),
@@ -229,7 +391,7 @@ async def handle_match_blank(
     return StageResult(
         output_refs={
             "match_ids": [str(m) for m in outcome.match_ids],
-            "best_match_id": str(outcome.best_match_id),
+            "best_match_id": str(best_match_id),
         }
     )
 
@@ -348,10 +510,11 @@ async def handle_validate(
                 output_refs={"passed": False},
                 reason_code="validation_failed",
             )
+        next_stage = StageName.PLAN_ARTWORK if _is_layer_first(run) else StageName.GENERATE_VISUAL
         enqueue_stage_job(
             session,
             run,
-            StageName.GENERATE_VISUAL,
+            next_stage,
             entity_type="idea_revision",
             entity_id=idea_revision_id,
             input_refs={"idea_revision_id": str(idea_revision_id)},
@@ -631,6 +794,310 @@ async def handle_visual_qa(
     return StageResult(output_refs={"checked_visuals": len(pending_visuals)})
 
 
+async def handle_plan_artwork(
+    ctx: StageContext, run: WorkflowRun, job: WorkflowStageJob
+) -> StageResult:
+    assert job.entity_id is not None
+    idea_revision_id = job.entity_id
+    with ctx.sessions() as session:
+        if _is_canceled(session, run.id):
+            return StageResult(output_refs={}, reason_code="canceled")
+    try:
+        plan_id = await plan_artwork(
+            ctx.sessions,
+            ctx.settings,
+            idea_revision_id=idea_revision_id,
+            run_id=run.id,
+            reasoning=ctx.providers.reasoning,
+        )
+    except (AIProviderError, PlanningError) as exc:
+        code = getattr(exc, "code", None)
+        if code == "budget_exceeded":
+            return StageResult(
+                output_refs={},
+                blocked_reason="BLOCKED_BUDGET",
+                reason_code="BLOCKED_BUDGET",
+            )
+        raise
+
+    with ctx.sessions() as session, session.begin():
+        if _is_canceled(session, run.id):
+            return StageResult(output_refs={}, reason_code="canceled")
+        plan_row = session.get(ArtworkPlan, plan_id)
+        assert plan_row is not None
+        sync_artwork_counters(session, run.id)
+        if plan_row.status == "blocked":
+            blocker = (
+                plan_row.plan.get("blocked_reason") if isinstance(plan_row.plan, dict) else None
+            ) or "BLOCKED_GEOMETRY"
+            revision = session.get(IdeaRevision, idea_revision_id)
+            if revision is not None:
+                idea = session.get(ProductIdea, revision.idea_id)
+                if idea is not None:
+                    idea.pipeline_status = IdeaPipelineStatus.NEEDS_REVIEW
+                    idea.current_revision_id = idea_revision_id
+                    idea.updated_at = ctx.clock()
+            record_event(
+                session,
+                run_id=run.id,
+                stage_job_id=job.id,
+                stage=StageName.PLAN_ARTWORK,
+                entity_id=plan_id,
+                event_type="artwork_plan_blocked",
+                reason_code=blocker,
+                now=ctx.clock(),
+            )
+            return StageResult(
+                output_refs={"plan_id": str(plan_id), "status": plan_row.status},
+                blocked_reason=blocker,
+                reason_code=blocker,
+            )
+        if plan_row.workflow_run_id is not None and plan_row.workflow_run_id != run.id:
+            # Reused immutable plan from an earlier run: never mutate it across runs.
+            existing_pkg = session.scalar(
+                select(ArtworkPackage)
+                .where(
+                    ArtworkPackage.plan_id == plan_id,
+                    ArtworkPackage.stale.is_(False),
+                )
+                .limit(1)
+            )
+            if existing_pkg is not None:
+                enqueue_stage_job(
+                    session,
+                    run,
+                    StageName.PUBLISH_TO_REVIEW_FEED,
+                    entity_type="idea_revision",
+                    entity_id=plan_row.idea_revision_id,
+                    input_refs={
+                        "idea_revision_id": str(plan_row.idea_revision_id),
+                        "plan_id": str(plan_id),
+                        "package_id": str(existing_pkg.id),
+                    },
+                    max_attempts=ctx.settings.ai_max_attempts,
+                    now=ctx.clock(),
+                )
+            return StageResult(
+                output_refs={
+                    "plan_id": str(plan_id),
+                    "status": plan_row.status,
+                    "reused_from_run_id": str(plan_row.workflow_run_id),
+                },
+                reason_code="reused_existing_plan",
+            )
+        enqueue_stage_job(
+            session,
+            run,
+            StageName.EXECUTE_ARTWORK,
+            entity_type="artwork_plan",
+            entity_id=plan_id,
+            input_refs={"plan_id": str(plan_id), "idea_revision_id": str(idea_revision_id)},
+            max_attempts=ctx.settings.ai_max_attempts,
+            now=ctx.clock(),
+        )
+        return StageResult(output_refs={"plan_id": str(plan_id), "status": plan_row.status})
+
+
+async def handle_execute_artwork(
+    ctx: StageContext, run: WorkflowRun, job: WorkflowStageJob
+) -> StageResult:
+    refs = job.input_refs if isinstance(job.input_refs, dict) else {}
+    plan_id = UUID(str(refs.get("plan_id", job.entity_id)))
+    idea_revision_id_raw = refs.get("idea_revision_id")
+    qa_retries = int(refs.get("qa_retries", 0))
+    image_provider_kind = "mock" if run.provider_profile == ProviderProfile.MOCK else "muse"
+
+    tick = await tick_plan(
+        ctx.sessions,
+        ctx.settings,
+        ctx.store,
+        plan_id=plan_id,
+        run_id=run.id,
+        image_provider_kind=image_provider_kind,
+    )
+    with ctx.sessions() as session, session.begin():
+        sync_artwork_counters(session, run.id)
+        if _is_canceled(session, run.id):
+            return StageResult(output_refs={}, reason_code="canceled")
+        plan_row = session.get(ArtworkPlan, plan_id)
+        assert plan_row is not None
+        rev_id = (
+            UUID(str(idea_revision_id_raw)) if idea_revision_id_raw else plan_row.idea_revision_id
+        )
+        if tick.ambiguous:
+            return StageResult(
+                output_refs={"plan_id": str(plan_id), "counters": tick.counters},
+                ambiguous=True,
+                reason_code="submit_ambiguous",
+            )
+        if not tick.done:
+            return StageResult(
+                output_refs={"plan_id": str(plan_id), "counters": tick.counters},
+                deferred=True,
+                defer_seconds=1.0,
+                reason_code="execute_artwork_pending",
+            )
+        if tick.blocked is not None:
+            return StageResult(
+                output_refs={"plan_id": str(plan_id), "counters": tick.counters},
+                blocked_reason=tick.blocked.value,
+                reason_code=tick.blocked.value,
+            )
+        if tick.counters.get("failed", 0) > 0 or tick.counters.get("blocked", 0) > 0:
+            return StageResult(
+                output_refs={"plan_id": str(plan_id), "counters": tick.counters},
+                blocked_reason="artwork_tasks_failed",
+                reason_code="artwork_tasks_failed",
+            )
+        compose_job = enqueue_stage_job(
+            session,
+            run,
+            StageName.COMPOSE_QA,
+            entity_type="artwork_plan",
+            entity_id=plan_id,
+            input_refs={
+                "plan_id": str(plan_id),
+                "idea_revision_id": str(rev_id),
+                "qa_retries": qa_retries,
+            },
+            max_attempts=ctx.settings.ai_max_attempts,
+            now=ctx.clock(),
+        )
+        if compose_job.state == StageState.SUCCEEDED and qa_retries > 0:
+            compose_job.state = StageState.QUEUED
+            compose_job.attempt = 0
+            compose_job.available_at = ctx.clock()
+            compose_job.input_refs = {
+                "plan_id": str(plan_id),
+                "idea_revision_id": str(rev_id),
+                "qa_retries": qa_retries,
+            }
+            compose_job.updated_at = ctx.clock()
+        return StageResult(output_refs={"plan_id": str(plan_id), "counters": tick.counters})
+
+
+async def handle_compose_qa(
+    ctx: StageContext, run: WorkflowRun, job: WorkflowStageJob
+) -> StageResult:
+    refs = job.input_refs if isinstance(job.input_refs, dict) else {}
+    plan_id = UUID(str(refs.get("plan_id", job.entity_id)))
+    qa_retries = int(refs.get("qa_retries", 0))
+    result = await artwork_handle_compose_qa(ctx, run, job)
+    qa_run_id = UUID(str(result.output_refs["qa_run_id"]))
+
+    with ctx.sessions() as session, session.begin():
+        if _is_canceled(session, run.id):
+            return StageResult(output_refs={}, reason_code="canceled")
+        plan_row = session.get(ArtworkPlan, plan_id)
+        assert plan_row is not None
+        qa_run = session.get(ArtworkQARun, qa_run_id)
+        assert qa_run is not None
+        sync_artwork_counters(session, run.id)
+        if qa_run.overall == "fail" and qa_retries < ctx.settings.artwork_qa_retry_max:
+            report = QAReportV1.model_validate(qa_run.report)
+            retry_targets = [
+                key
+                for check in report.checks
+                if check.status.value == "fail"
+                for key in check.affected_task_keys
+            ]
+            target_task = None
+            if retry_targets:
+                target_task = session.scalar(
+                    select(ArtworkTask)
+                    .where(
+                        ArtworkTask.plan_id == plan_id,
+                        ArtworkTask.revision == plan_row.revision,
+                        ArtworkTask.task_key.in_(retry_targets),
+                    )
+                    .limit(1)
+                )
+            if target_task is not None and target_task.operation == "generate":
+                retry_task(
+                    session,
+                    plan_id,
+                    target_task.task_key,
+                    confirm_ambiguous=False,
+                    actor=ctx.owner,
+                    allow_succeeded=True,
+                )
+                exec_job = enqueue_stage_job(
+                    session,
+                    run,
+                    StageName.EXECUTE_ARTWORK,
+                    entity_type="artwork_plan",
+                    entity_id=plan_id,
+                    input_refs={
+                        "plan_id": str(plan_id),
+                        "idea_revision_id": str(plan_row.idea_revision_id),
+                        "qa_retries": qa_retries + 1,
+                    },
+                    max_attempts=ctx.settings.ai_max_attempts,
+                    now=ctx.clock(),
+                )
+                if exec_job.state == StageState.SUCCEEDED:
+                    exec_job.state = StageState.QUEUED
+                    exec_job.attempt = 0
+                    exec_job.available_at = ctx.clock()
+                    exec_job.input_refs = {
+                        "plan_id": str(plan_id),
+                        "idea_revision_id": str(plan_row.idea_revision_id),
+                        "qa_retries": qa_retries + 1,
+                    }
+                    exec_job.updated_at = ctx.clock()
+                return StageResult(
+                    output_refs={
+                        **result.output_refs,
+                        "retried_task_key": target_task.task_key,
+                    },
+                    reason_code="qa_retry_triggered",
+                )
+
+        enqueue_stage_job(
+            session,
+            run,
+            StageName.EXPORT_PACKAGE,
+            entity_type="artwork_plan",
+            entity_id=plan_id,
+            input_refs={
+                "plan_id": str(plan_id),
+                "idea_revision_id": str(plan_row.idea_revision_id),
+            },
+            max_attempts=ctx.settings.ai_max_attempts,
+            now=ctx.clock(),
+        )
+        return result
+
+
+async def handle_export_package(
+    ctx: StageContext, run: WorkflowRun, job: WorkflowStageJob
+) -> StageResult:
+    refs = job.input_refs if isinstance(job.input_refs, dict) else {}
+    plan_id = UUID(str(refs.get("plan_id", job.entity_id)))
+    result = await artwork_handle_export_package(ctx, run, job)
+    with ctx.sessions() as session, session.begin():
+        if _is_canceled(session, run.id):
+            return StageResult(output_refs={}, reason_code="canceled")
+        plan_row = session.get(ArtworkPlan, plan_id)
+        assert plan_row is not None
+        sync_artwork_counters(session, run.id)
+        enqueue_stage_job(
+            session,
+            run,
+            StageName.PUBLISH_TO_REVIEW_FEED,
+            entity_type="idea_revision",
+            entity_id=plan_row.idea_revision_id,
+            input_refs={
+                "idea_revision_id": str(plan_row.idea_revision_id),
+                "plan_id": str(plan_id),
+                "package_id": result.output_refs["package_id"],
+            },
+            max_attempts=ctx.settings.ai_max_attempts,
+            now=ctx.clock(),
+        )
+        return result
+
+
 async def handle_publish_to_review_feed(
     ctx: StageContext, run: WorkflowRun, job: WorkflowStageJob
 ) -> StageResult:
@@ -646,17 +1113,53 @@ async def handle_publish_to_review_feed(
         idea = session.get(ProductIdea, revision.idea_id)
         assert idea is not None
 
-        visuals = list(
-            session.scalars(
-                select(IdeaVisual).where(IdeaVisual.idea_revision_id == idea_revision_id)
-            )
-        )
-        passed_visuals = [v for v in visuals if v.qa_status == "passed"]
         reasons: list[str] = []
         if revision.validation_status != "passed":
             reasons.append("validation_not_passed")
-        if not passed_visuals:
-            reasons.append("no_passed_visual")
+        if _is_layer_first(run):
+            plan_row = session.scalar(
+                select(ArtworkPlan)
+                .where(
+                    ArtworkPlan.idea_revision_id == idea_revision_id,
+                    ArtworkPlan.status != "superseded",
+                )
+                .order_by(ArtworkPlan.revision.desc())
+                .limit(1)
+            )
+            if plan_row is None:
+                reasons.append("artwork_plan_missing")
+            else:
+                qa_run = session.scalar(
+                    select(ArtworkQARun)
+                    .where(
+                        ArtworkQARun.plan_id == plan_row.id,
+                        ArtworkQARun.status == "completed",
+                    )
+                    .order_by(ArtworkQARun.created_at.desc())
+                    .limit(1)
+                )
+                if qa_run is None or qa_run.overall == "fail":
+                    reasons.append("artwork_qa_failed")
+                pkg = session.scalar(
+                    select(ArtworkPackage)
+                    .where(
+                        ArtworkPackage.plan_id == plan_row.id,
+                        ArtworkPackage.status == "package_validated",
+                        ArtworkPackage.stale.is_(False),
+                    )
+                    .limit(1)
+                )
+                if pkg is None:
+                    reasons.append("artwork_package_missing")
+        else:
+            visuals = list(
+                session.scalars(
+                    select(IdeaVisual).where(IdeaVisual.idea_revision_id == idea_revision_id)
+                )
+            )
+            passed_visuals = [v for v in visuals if v.qa_status == "passed"]
+            if not passed_visuals:
+                reasons.append("no_passed_visual")
 
         if not reasons:
             idea.pipeline_status = IdeaPipelineStatus.REVIEW_READY
@@ -695,6 +1198,10 @@ STAGE_HANDLERS: dict[StageName, StageHandler] = {
     StageName.VALIDATE: handle_validate,
     StageName.GENERATE_VISUAL: handle_generate_visual,
     StageName.VISUAL_QA: handle_visual_qa,
+    StageName.PLAN_ARTWORK: handle_plan_artwork,
+    StageName.EXECUTE_ARTWORK: handle_execute_artwork,
+    StageName.COMPOSE_QA: handle_compose_qa,
+    StageName.EXPORT_PACKAGE: handle_export_package,
     StageName.PUBLISH_TO_REVIEW_FEED: handle_publish_to_review_feed,
 }
 

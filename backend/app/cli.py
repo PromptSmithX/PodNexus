@@ -20,6 +20,7 @@ from app.jobs.worker import Worker
 from app.models import (
     CrawlRun,
     IdeaRevision,
+    MarketProduct,
     ProductIdea,
     Source,
     Supplier,
@@ -99,6 +100,53 @@ def seed(session: Session) -> None:
     if changed:
         source.config = config
         session.flush()
+
+
+def seed_offline(
+    sessions: Callable[[], Session],
+    *,
+    settings: Settings | None = None,
+    store: ObjectStore | None = None,
+) -> None:
+    """Idempotently seed base sources and offline fixture market data for offline runs."""
+    from app.setup.profiles import ensure_offline_isolated
+
+    cfg = settings or get_settings()
+    obj_store = store or LocalObjectStore(cfg.object_storage_path)
+    with sessions() as session, session.begin():
+        ensure_offline_isolated(session)
+        seed(session)
+        source = session.scalars(select(Source).where(Source.domain == "pawfecthouse.com")).one()
+        source_id = source.id
+        has_fixture_market = (
+            session.scalar(
+                select(MarketProduct.id)
+                .where(MarketProduct.data_origin == DataOrigin.FIXTURE)
+                .limit(1)
+            )
+            is not None
+        )
+    if not has_fixture_market:
+        _run_fixture_crawl(
+            sessions,
+            source_id,
+            "pawfecthouse",
+            [CrawlLevel.DISCOVERY, CrawlLevel.DETAIL],
+            settings=cfg,
+            store=obj_store,
+            seed_urls_override=SEED_COLLECTION_URLS,
+        )
+        try:
+            _run_fixture_crawl(
+                sessions,
+                source_id,
+                "pawfecthouse_dynamic",
+                [CrawlLevel.PERSONALIZATION],
+                settings=cfg,
+                store=obj_store,
+            )
+        except RunControlError:
+            pass
 
 
 def _run_fixture_crawl(
@@ -288,6 +336,7 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="POD Intelligence crawler")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("seed")
+    commands.add_parser("seed-offline")
     fixture = commands.add_parser("run-fixture")
     fixture.add_argument("--fixture-set", required=True)
     fixture.add_argument("--levels", default="discovery,detail")
@@ -310,6 +359,9 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     sessions = session_factory()
     try:
+        if args.command == "seed-offline":
+            seed_offline(sessions)
+            return
         if args.command == "demo-phase2":
             summary = run_demo_phase2(sessions, target_ideas=args.target_ideas)
             print(json.dumps(summary))

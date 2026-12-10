@@ -38,11 +38,16 @@ def reserve_image(
     # per-attempt ledger is added to the frozen foundation schema.
     day_used = sum(r.units for r in counted if r.scope_key == scope)
     run_used = sum(r.units for r in counted if r.workflow_run_id == run_id)
+    is_offline_mock = (
+        run.params.get("profile") == "offline"
+        and str(run.provider_profile) == "mock"
+        and str(run.mode) == "fixture"
+    )
+    day_cap = None if is_offline_mock else settings.muse_max_submissions_per_day
     if (
         cap <= 0
-        or settings.muse_max_submissions_per_day <= 0
         or run_used + 1 > cap
-        or day_used + 1 > settings.muse_max_submissions_per_day
+        or (day_cap is not None and (day_cap <= 0 or day_used + 1 > day_cap))
     ):
         raise QuotaExceeded("BLOCKED_BUDGET")
     previous = existing.units if existing and existing.status != "released" else 0

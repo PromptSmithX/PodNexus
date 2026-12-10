@@ -4,6 +4,7 @@ repo_root="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root" || exit 4
 docker_command="${PODNEXUS_DOCKER:-docker}"
 curl_command="${PODNEXUS_CURL:-curl}"
+project_name="${PODNEXUS_PROJECT:-pod-final}"
 command="${1:---help}"
 if [ "$#" -gt 0 ]; then shift; fi
 case "$command" in
@@ -11,10 +12,10 @@ case "$command" in
     printf '%s\n' 'podnexus setup [--no-muse] | doctor [--live] [--json] | run --profile offline|pilot|daily [--detach] [--json] [--timeout N] | status [--run-id ID] [--json] | resume --run-id ID [--detach] [--json] | export --idea-id ID [--out PATH] | logs | stop'
     ;;
   doctor|run|status|resume|export)
-    exec "$docker_command" compose -p pod-final exec -T api python -m app.cli "$command" "$@"
+    exec "$docker_command" compose -p "$project_name" exec -T api python -m app.cli "$command" "$@"
     ;;
-  logs) exec "$docker_command" compose -p pod-final logs --tail 200 api worker ;;
-  stop) exec "$docker_command" compose -p pod-final stop ;;
+  logs) exec "$docker_command" compose -p "$project_name" logs --tail 200 api worker ;;
+  stop) exec "$docker_command" compose -p "$project_name" stop ;;
   setup)
     if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] && [ "$1" != '--no-muse' ]; }; then
       printf '%s\n' 'Tham so setup khong hop le.'; exit 4
@@ -38,11 +39,11 @@ case "$command" in
         *) printf '%s\n' 'Muse can host Windows da dang nhap; cau hinh MUSE_HOST_URL hoac dung --no-muse.'; exit 4 ;;
       esac
     fi
-    "$docker_command" compose -p pod-final up --build -d || exit $?
+    "$docker_command" compose -p "$project_name" up --build -d || exit $?
     env_value() { sed -n "s/^$1=//p" .env | tail -n 1 | tr -d '\r'; }
-    api_port="$(env_value API_HOST_PORT)"; api_port="${api_port:-8000}"
-    ui_port="$(env_value FRONTEND_HOST_PORT)"; ui_port="${ui_port:-3000}"
-    ui_url="$(env_value PUBLIC_UI_URL)"; ui_url="${ui_url:-http://localhost:$ui_port}"
+    api_port="${API_HOST_PORT:-$(env_value API_HOST_PORT)}"; api_port="${api_port:-8000}"
+    ui_port="${FRONTEND_HOST_PORT:-$(env_value FRONTEND_HOST_PORT)}"; ui_port="${ui_port:-3000}"
+    ui_url="${PUBLIC_UI_URL:-$(env_value PUBLIC_UI_URL)}"; ui_url="${ui_url:-http://localhost:$ui_port}"
     for url in "http://localhost:$api_port/api/v1/health" "$ui_url"; do
       ready=false
       for ((attempt=0; attempt<90; attempt++)); do
@@ -51,7 +52,7 @@ case "$command" in
       done
       if [ "$ready" != true ]; then printf '%s\n' "Qua thoi gian cho $url. Kiem tra podnexus logs."; exit 4; fi
     done
-    "$docker_command" compose -p pod-final exec -T api python -m app.cli seed || exit $?
+    "$docker_command" compose -p "$project_name" exec -T api python -m app.cli seed || exit $?
     printf '%s\n' "San sang: $ui_url/setup"
     ;;
   *) printf '%s\n' 'Lenh khong hop le. Dung podnexus --help.'; exit 4 ;;

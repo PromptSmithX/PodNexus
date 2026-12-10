@@ -8726,6 +8726,7 @@ export interface operations {
         created_to?: string | null;
         match_status?: components["schemas"]["MatchStatus"] | null;
         concept_family_id?: string | null;
+        workflow_run_id?: string | null;
         sort?: "score" | "created_at";
         include_rejected?: boolean;
       };

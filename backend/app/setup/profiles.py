@@ -2,11 +2,11 @@
 
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.core.settings import Settings, ai_live_ready
-from app.models import MarketProduct, Source, Supplier
+from app.models import CrawlRun, MarketProduct, Source, Supplier
 from app.schemas.enums import (
     AccessStatus,
     DataOrigin,
@@ -22,6 +22,35 @@ from app.setup.errors import SetupError
 from app.setup.state import read_setting
 
 
+def has_live_market_data(session: Session) -> bool:
+    """Return True if the DB contains any non-fixture market product or live crawl run."""
+    if (
+        session.scalar(
+            select(MarketProduct.id).where(MarketProduct.data_origin != DataOrigin.FIXTURE).limit(1)
+        )
+        is not None
+    ):
+        return True
+    return (
+        session.scalar(
+            select(CrawlRun.id)
+            .where(or_(CrawlRun.mode == "live", CrawlRun.data_origin != DataOrigin.FIXTURE))
+            .limit(1)
+        )
+        is not None
+    )
+
+
+def ensure_offline_isolated(session: Session) -> None:
+    """Refuse offline/fixture seeding or execution when the DB holds live market data."""
+    if has_live_market_data(session):
+        raise SetupError(
+            "BLOCKED_SOURCE_PERMISSION",
+            "Cơ sở dữ liệu đang chứa dữ liệu live; không thể chạy offline chung.",
+            "Chạy offline trên stack riêng: đặt PODNEXUS_PROJECT=pod-offline và cổng khác",
+        )
+
+
 def build_profile(
     session: Session, settings: Settings, profile: RunProfile | str
 ) -> DevelopmentRunCreate:
@@ -34,6 +63,8 @@ def build_profile(
             status=422,
         )
     offline = profile == RunProfile.OFFLINE
+    if offline:
+        ensure_offline_isolated(session)
     if not offline:
         if (
             not settings.gemini_api_key
@@ -98,6 +129,21 @@ def build_profile(
             )
         )
     )
+    if not source_ids and not offline:
+        has_fixture = (
+            session.scalar(
+                select(MarketProduct.id)
+                .where(MarketProduct.data_origin == DataOrigin.FIXTURE)
+                .limit(1)
+            )
+            is not None
+        )
+        if has_fixture:
+            raise SetupError(
+                "BLOCKED_SOURCE_PERMISSION",
+                "Chỉ có dữ liệu FIXTURE (SYNTHETIC); chạy live không được dùng dữ liệu mẫu.",
+                "Thu thập hoặc nhập dữ liệu thị trường có quyền sử dụng.",
+            )
     if not source_ids:
         raise SetupError(
             "BLOCKED_SOURCE_PERMISSION",

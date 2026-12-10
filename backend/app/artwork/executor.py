@@ -61,7 +61,9 @@ class ExecutorTickResult:
     counters: dict[str, int] = field(default_factory=dict)
 
 
-def _snapshot(session: Session, task: ArtworkTask, error: str | None = None) -> None:
+def _snapshot(
+    session: Session, task: ArtworkTask, error: str | None = None, *, retryable: bool = False
+) -> None:
     if task.attempt < 1:
         return
     existing = session.scalar(
@@ -79,7 +81,7 @@ def _snapshot(session: Session, task: ArtworkTask, error: str | None = None) -> 
                 provider_handle={"image_generation_id": str(task.image_generation_id)}
                 if task.image_generation_id
                 else {},
-                error={"code": error} if error else None,
+                error={"code": error, "retryable": retryable} if error else None,
                 started_at=task.started_at,
                 finished_at=utcnow(),
             )
@@ -87,12 +89,20 @@ def _snapshot(session: Session, task: ArtworkTask, error: str | None = None) -> 
         session.flush()
 
 
-def _fail(session: Session, task: ArtworkTask, code: str, *, retryable: bool = False) -> None:
+def _fail(
+    session: Session,
+    task: ArtworkTask,
+    code: str,
+    *,
+    retryable: bool = False,
+    resumable: bool = False,
+) -> None:
+    """Fail a task. ``retryable`` auto-retries; ``resumable`` only lets an operator resume it."""
     task.blocked_reason = code
     task.root_task_key = task.task_key
     task.state = "failed"
     task.finished_at = utcnow()
-    _snapshot(session, task, code)
+    _snapshot(session, task, code, retryable=retryable or resumable)
     if retryable and task.attempt < task.max_attempts:
         # Hash-derived jitter is deterministic across restarts, avoiding synchronized retries.
         jitter = int(task.request_hash[:4], 16) / 65535
@@ -296,7 +306,13 @@ def _observe(session: Session, store: ObjectStore, task: ArtworkTask) -> None:
             task.root_task_key = task.task_key
             _snapshot(session, task, task.blocked_reason)
         else:
-            _fail(session, task, code, retryable=uncharged and code == "bridge_unreachable")
+            _fail(
+                session,
+                task,
+                code,
+                retryable=uncharged and code == "bridge_unreachable",
+                resumable=True,
+            )
 
 
 async def tick_plan(
@@ -533,7 +549,13 @@ async def tick_plan(
 
 
 def retry_task(
-    session: Session, plan_id: UUID, task_key: str, *, confirm_ambiguous: bool, actor: str
+    session: Session,
+    plan_id: UUID,
+    task_key: str,
+    *,
+    confirm_ambiguous: bool,
+    actor: str,
+    allow_succeeded: bool = False,
 ) -> list[str]:
     plan = session.scalar(select(ArtworkPlan).where(ArtworkPlan.id == plan_id).with_for_update())
     if plan is None:
@@ -551,7 +573,10 @@ def retry_task(
     target = tasks[task_key]
     if target.state == "ambiguous" and not confirm_ambiguous:
         raise ValueError("confirm_ambiguous_required")
-    if target.state not in {"failed", "blocked", "ambiguous"}:
+    allowed_states = {"failed", "blocked", "ambiguous"} | (
+        {"succeeded"} if allow_succeeded else set()
+    )
+    if target.state not in allowed_states:
         raise ValueError("task_not_retryable")
     invalid = {task_key}
     while True:

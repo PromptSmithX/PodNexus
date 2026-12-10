@@ -98,6 +98,15 @@ def canvas_from_geometry(
     # otherwise physical template size + supplier DPI is the only valid derivation.
     width = external.get("canvas_width_px") or external.get("placeholder_width_px")
     height = external.get("canvas_height_px") or external.get("placeholder_height_px")
+    if (
+        width is None
+        and height is None
+        and external.get("connector") == "printify"
+        and geometry.coordinate_system == "normalized_0_1"
+        and geometry.canvas_w > 1
+        and geometry.canvas_h > 1
+    ):
+        width, height = geometry.canvas_w, geometry.canvas_h
     if width is not None and height is not None:
         try:
             w, h = float(width), float(height)

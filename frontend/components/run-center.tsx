@@ -49,8 +49,10 @@ export function RunCenter() {
           market: "US",
           target_ideas: 1,
           max_candidates: 10,
-          max_images: status.data.budgets.muse_max_per_run,
-          max_muse_submissions: status.data.budgets.muse_max_per_run,
+          max_images:
+            profile === "offline" ? 4 : status.data.budgets.muse_max_per_run,
+          max_muse_submissions:
+            profile === "offline" ? 4 : status.data.budgets.muse_max_per_run,
           max_artwork_ideas: 1,
           max_cost_usd: status.data.budgets.gemini_run_usd,
           snapshot_cutoff: null,
@@ -74,47 +76,57 @@ export function RunCenter() {
     <section className="panel space-y-3" aria-label="Run Center">
       <h2 className="font-semibold">Run Center</h2>
       <QueryContent query={status}>
-        {(data) => (
-          <>
-            <ul className="flex flex-wrap gap-3 text-sm">
-              {data.readiness.map((r) => (
-                <li key={r.key}>
-                  {r.ok === true ? "✓" : "!"} {r.message}
-                  <p>{r.action}</p>
+        {(data) => {
+          const offlineBlock = data.readiness.find(
+            (r) => r.key === "offline_isolation" && r.ok === false,
+          );
+          return (
+            <>
+              <ul className="flex flex-wrap gap-3 text-sm">
+                {data.readiness.map((r) => (
+                  <li key={r.key}>
+                    {r.ok === true ? "✓" : "!"} {r.message}
+                    <p>{r.action}</p>
+                  </li>
+                ))}
+                <li>
+                  Layra:{" "}
+                  {data.layra.exporter_ready
+                    ? "Exporter sẵn sàng"
+                    : "Exporter chưa sẵn sàng"}{" "}
+                  · đang chờ import
                 </li>
-              ))}
-              <li>
-                Layra:{" "}
-                {data.layra.exporter_ready
-                  ? "Exporter sẵn sàng"
-                  : "Exporter chưa sẵn sàng"}{" "}
-                · đang chờ import
-              </li>
-            </ul>
-            <Button
-              disabled={!data.can_run_pilot || !ready || run.isPending}
-              onClick={() => start("pilot")}
-            >
-              Chạy end-to-end
-            </Button>
-            {!data.can_run_pilot && (
-              <p role="status">
-                {data.run_disabled_reason ||
-                  "Chưa đủ điều kiện chạy pilot. Kiểm tra Thiết lập & Kết nối."}
-              </p>
-            )}
-            {!ready && <p>Chưa tải đủ nguồn dữ liệu và catalog.</p>}
-            <Button
-              variant="outline"
-              disabled={!ready || run.isPending}
-              onClick={() => start("offline")}
-            >
-              Chạy offline (dữ liệu mẫu)
-            </Button>
-            <p className="text-xs">Offline: FIXTURE · SYNTHETIC</p>
-            <RunCenterAutomation />
-          </>
-        )}
+              </ul>
+              <Button
+                disabled={!data.can_run_pilot || !ready || run.isPending}
+                onClick={() => start("pilot")}
+              >
+                Chạy end-to-end
+              </Button>
+              {!data.can_run_pilot && (
+                <p role="status">
+                  {data.run_disabled_reason ||
+                    "Chưa đủ điều kiện chạy pilot. Kiểm tra Thiết lập & Kết nối."}
+                </p>
+              )}
+              {!ready && <p>Chưa tải đủ nguồn dữ liệu và catalog.</p>}
+              <Button
+                variant="outline"
+                disabled={!ready || run.isPending || !!offlineBlock}
+                onClick={() => start("offline")}
+              >
+                Chạy offline (dữ liệu mẫu)
+              </Button>
+              {offlineBlock && (
+                <p role="status">
+                  {offlineBlock.message} {offlineBlock.action}
+                </p>
+              )}
+              <p className="text-xs">Offline: FIXTURE · SYNTHETIC</p>
+              <RunCenterAutomation />
+            </>
+          );
+        }}
       </QueryContent>
       <MutationError error={run.error || sources.error || suppliers.error} />
     </section>

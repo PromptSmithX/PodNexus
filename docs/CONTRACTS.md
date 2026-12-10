@@ -343,3 +343,8 @@ approval and a new migration; never mutate the initial revision after wave 1 sta
 ## Master spec v4 foundation (M4A)
 
 The layer-first contracts, additive persistence, setup secret source and authenticated API stubs are frozen in [artwork-plan-v1.md](contracts/artwork-plan-v1.md). This extends the Phase 2 workflow and preserves ResearchExport v1; Muse image quotas use provider_quota_reservations separately from existing USD reservations. JSON schemas and clearly SYNTHETIC fixtures live under docs/contracts; generated OpenAPI and TypeScript remain the API source of truth.
+
+## Layer-first integration (M4H)
+
+- `GET /api/v1/ideas` accepts an optional `workflow_run_id` UUID query parameter to filter ideas produced by a specific development run.
+- `WorkflowRun`s with `pipeline=layer_first` execute `validate -> plan_artwork -> execute_artwork -> compose_qa -> export_package -> publish_to_review_feed`, request a Printify sync on run start (`printify-fixture` with in-process `MockTransport` for `offline` profile, `printify` for live profiles), and update `RunCountersV2` from persisted rows.

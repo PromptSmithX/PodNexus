@@ -5,11 +5,45 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.settings import Settings
-from app.models import ArtworkPlan, ArtworkTask, WorkflowRun, WorkflowStageJob
-from app.schemas.enums import RunProfile, StageState, WorkflowStatus
+from app.models import (
+    ArtworkPlan,
+    ArtworkTask,
+    ArtworkTaskAttempt,
+    MarketProduct,
+    WorkflowRun,
+    WorkflowStageJob,
+)
+from app.schemas.enums import DataOrigin, RunProfile, StageState, WorkflowStatus
 from app.setup.errors import SetupError
-from app.setup.profiles import build_profile
+from app.setup.profiles import build_profile, ensure_offline_isolated
 from app.workflows import engine
+
+
+def _seed_offline_once(session: Session, settings: Settings) -> None:
+    """Seed SYNTHETIC fixtures on the first offline run; `setup` never seeds them."""
+    if session.scalar(
+        select(MarketProduct.id).where(MarketProduct.data_origin == DataOrigin.FIXTURE).limit(1)
+    ):
+        return
+    seed_offline = import_module("app.cli").seed_offline
+    bind = session.get_bind()
+    seed_offline(lambda: Session(bind=bind, expire_on_commit=False), settings=settings)
+
+
+def _may_resume(session: Session, task: ArtworkTask) -> bool:
+    """Operator resume grants exactly one extra attempt beyond ``max_attempts``.
+
+    Only when the last recorded failure was retryable; ambiguous tasks are never auto-retried.
+    """
+    if task.state == "ambiguous" or task.attempt > task.max_attempts:
+        return False
+    error = session.scalar(
+        select(ArtworkTaskAttempt.error)
+        .where(ArtworkTaskAttempt.task_id == task.id)
+        .order_by(ArtworkTaskAttempt.attempt.desc())
+        .limit(1)
+    )
+    return isinstance(error, dict) and error.get("retryable") is True
 
 
 def start_run(
@@ -20,6 +54,9 @@ def start_run(
     actor: str,
     idempotency_key: str | None,
 ) -> WorkflowRun:
+    if RunProfile(profile) == RunProfile.OFFLINE:
+        ensure_offline_isolated(session)
+        _seed_offline_once(session, settings)
     if idempotency_key:
         # Serialize identical requests before checking; engine owns the unique key.
         session.execute(
@@ -36,8 +73,11 @@ def start_run(
     run = engine.create_run(
         session, body, actor=actor, settings=settings, idempotency_key=idempotency_key
     )
-    if body.profile != RunProfile.OFFLINE:
-        sync = import_module("app.suppliers.sync")
+    sync = import_module("app.suppliers.sync")
+    if body.profile == RunProfile.OFFLINE:
+        supplier = sync.ensure_printify_fixture_supplier(session)
+        sync.request_sync(session, supplier.id, trigger="run", workflow_run_id=run.id)
+    else:
         supplier = sync.ensure_printify_supplier(session)
         sync.request_sync(session, supplier.id, trigger="run", workflow_run_id=run.id)
     return run
@@ -73,9 +113,11 @@ def resume_run(session: Session, run_id: UUID, *, actor: str) -> WorkflowRun:
         executor = import_module("app.artwork.executor")
         for task in tasks:
             # Dependency-blocked tasks are reset by retry_task for their root only.
+            if task.state not in {"failed", "blocked"}:
+                continue
             if task.root_task_key and task.root_task_key != task.task_key:
                 continue
-            if task.attempt >= task.max_attempts:
+            if not _may_resume(session, task):
                 continue
             executor.retry_task(
                 session, task.plan_id, task.task_key, confirm_ambiguous=False, actor=actor

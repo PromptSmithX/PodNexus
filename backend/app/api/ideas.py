@@ -55,6 +55,7 @@ def get_ideas(
     created_to: datetime | None = None,
     match_status: MatchStatus | None = None,
     concept_family_id: UUID | None = None,
+    workflow_run_id: UUID | None = None,
     sort: Literal["score", "created_at"] = "score",
     include_rejected: bool = False,
 ) -> Page[IdeaListItem]:
@@ -71,6 +72,7 @@ def get_ideas(
             "created_to": created_to,
             "match_status": match_status,
             "concept_family_id": concept_family_id,
+            "workflow_run_id": workflow_run_id,
         },
         limit=limit,
         cursor=cursor,

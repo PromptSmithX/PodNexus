@@ -252,12 +252,13 @@ def validate_spec(
         check("zone_bounds", normalized(z.rect), z.id, "Zone must fit normalized [0,1] canvas")
         if template and template.geometry:
             geometry = template.geometry
-            check(
-                "safe_region",
-                any(in_safe(z.rect, polygon(s, geometry)) for s in geometry.safe),
-                z.id,
-                "Zone must stay inside a safe region",
-            )
+            if geometry.safe:
+                check(
+                    "safe_region",
+                    any(in_safe(z.rect, polygon(s, geometry)) for s in geometry.safe),
+                    z.id,
+                    "Zone must stay inside a safe region",
+                )
             check(
                 "exclusion",
                 not any(overlaps(z.rect, polygon(s, geometry)) for s in geometry.exclusion),

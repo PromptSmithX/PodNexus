@@ -17,7 +17,42 @@ Contracts and module notes live in [docs/CONTRACTS.md](docs/CONTRACTS.md) and `d
 
 ---
 
-## Quick Start (one command)
+## Quickstart
+
+From the repository root (Docker Desktop must be running):
+
+```powershell
+# 1. Start the stack and migrate DB (add -NoMuse to skip Muse host). `setup` does NOT seed fixtures.
+powershell -File .\scripts\podnexus.ps1 setup
+
+# 2. Open the UI to inspect readiness and configure keys/budgets when running live
+#    http://localhost:3000/setup
+
+# 3. Run the full layer-first pipeline offline (fixture market + fake Printify + mock Gemini/Muse)
+powershell -File .\scripts\podnexus.ps1 run --profile offline
+
+# 4. Run the live pilot (requires Gemini key, Printify token, Muse login, and approved budget in /setup)
+powershell -File .\scripts\podnexus.ps1 run --profile pilot
+
+# 5. Inspect latest run or resume a blocked/failed run
+powershell -File .\scripts\podnexus.ps1 status
+powershell -File .\scripts\podnexus.ps1 resume --run-id <run-id>
+```
+
+- **Offline demo (isolated stack):** the default `pod-final` stack is the operator's live stack and refuses offline runs once it holds live data (`BLOCKED_SOURCE_PERMISSION`; the Run Center offline button is disabled). The first offline run seeds SYNTHETIC fixtures automatically, only on a fixture-only/empty DB. Run the demo on a separate stack:
+
+  ```powershell
+  $env:PODNEXUS_PROJECT='pod-offline'; $env:POSTGRES_HOST_PORT='55433'; $env:API_HOST_PORT='8001'; $env:FRONTEND_HOST_PORT='3001'; $env:NEXT_PUBLIC_API_BASE_URL='http://localhost:8001/api/v1'; $env:PUBLIC_UI_URL='http://localhost:3001'; $env:FRONTEND_ORIGIN='http://localhost:3001'
+  powershell -File .\scripts\podnexus.ps1 setup -NoMuse
+  powershell -File .\scripts\podnexus.ps1 run --profile offline
+  ```
+
+- **Muse prerequisites (live runs):** Windows host with Node.js 24/npm; `setup` builds/starts `tools/muse-host` on port `47830` unless `-NoMuse` is passed. Open `/setup` or `/images` to complete Muse login before running `pilot`/`daily`.
+- **Linux / macOS:** Use `./scripts/podnexus.sh setup --no-muse` (and `doctor`, `run`, `status`, `resume`, `export`, `logs`, `stop`). Muse's desktop host helper is Windows-only; set `MUSE_HOST_URL` to a supported Windows host helper for live image generation.
+
+---
+
+## Quick Start (Legacy Phase 1/2)
 
 From the repository root (Docker Desktop must be running):
 

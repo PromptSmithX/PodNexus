@@ -23,6 +23,7 @@ from app.models import (
 from app.schemas.enums import AccessStatus, BlockerCode, DataOrigin, SupplierApproval
 from app.schemas.setup import ConnectionProvider, LayraReadinessV1, ReadinessItemV1, SetupStatusV1
 from app.setup.connections import budget_settings, connection_status
+from app.setup.profiles import has_live_market_data
 from app.setup.state import read_setting
 from app.storage import LocalObjectStore
 
@@ -113,6 +114,18 @@ def setup_status(session: Session, settings: Settings) -> SetupStatusV1:
         f"Có {market_count} sản phẩm hợp lệ cho live; {fixture_count} SYNTHETIC fixture.",
         "Thu thập hoặc nhập dữ liệu thị trường có quyền sử dụng.",
         BlockerCode.BLOCKED_SOURCE_PERMISSION,
+    )
+    isolated = not has_live_market_data(session)
+    item(
+        "offline_isolation",
+        isolated,
+        "Có thể chạy offline (không có dữ liệu live)."
+        if isolated
+        else "Cơ sở dữ liệu đang chứa dữ liệu live; chạy offline bị khóa.",
+        "Không cần thao tác."
+        if isolated
+        else "Chạy offline trên stack riêng: PODNEXUS_PROJECT=pod-offline và cổng khác.",
+        None if isolated else BlockerCode.BLOCKED_SOURCE_PERMISSION,
     )
     providers: list[ConnectionProvider] = ["gemini", "printify", "muse"]
     connections = [connection_status(session, settings, p) for p in providers]

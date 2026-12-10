@@ -1,5 +1,52 @@
 # Master spec v4 implementation progress
 
+## M4H — End-to-end integration, offline E2E, Playwright & docs (2026-12-10)
+
+Implemented on child worktree `m4h-integration` on top of local `main` (`64c8426`).
+No live Gemini, Muse, Printify or competitor calls, no push, no main merge, and
+no `pod-final` database modifications were performed. All backend pytest runs
+explicitly set `TEST_DATABASE_URL=postgresql+psycopg://pod:pod@localhost:5432/pod_test_m4h`
+and ran serially. Playwright E2E ran against an isolated `PODNEXUS_PROJECT=pod-m4h-e2e`
+compose stack (`55433`/`8001`/`3001`, `CRAWL_LIVE_ENABLED=false`), stopped afterwards.
+
+### What works
+
+- **Layer-first stage wiring (`backend/app/workflows/stages/handlers.py`, `backend/app/workflows/engine.py`)**:
+  - `handle_match_blank` waits on active `SupplierSyncRun`s, propagates sync
+    credentials blockers, auto-accepts non-incompatible Printify candidates for
+    `layer_first` draft execution, and returns `BLOCKED_NO_MATCH` when no match exists.
+  - `handle_validate` routes `layer_first` runs to `plan_artwork -> execute_artwork -> compose_qa -> export_package -> publish_to_review_feed`.
+  - `handle_plan_artwork` handles blocked geometry plans, reuses completed plans safely across runs, and updates `RunCountersV2` (`sync_artwork_counters`) from persisted rows.
+  - `handle_execute_artwork` drives `tick_plan` (deferred until terminal; maps `blocked`/`ambiguous`).
+  - `handle_compose_qa` triggers at most `artwork_qa_retry_max` targeted retries via `retry_task(..., allow_succeeded=True)` on failing generative tasks, then advances to `export_package` -> `publish_to_review_feed`.
+- **Offline Printify transport & compose integration (`backend/app/suppliers/connectors/printify_fixture.py`, `backend/app/suppliers/sync.py`, `backend/app/setup/runs.py`, `backend/app/cli.py`, `scripts/podnexus.ps1`, `scripts/podnexus.sh`)**:
+  - In-process `fixture_printify_transport()` selected by `offline` profile on `WorkflowRun` (never by missing credentials).
+  - `seed-offline` CLI command seeds `pawfecthouse` fixture market idempotently during `podnexus setup`.
+  - `PODNEXUS_PROJECT` env override added to `scripts/podnexus.ps1`/`.sh`.
+- **Integration defect fixes**:
+  - Unified duplicate `idea_plan` / `_plan` helpers in `backend/app/api/artwork.py`.
+  - Added `workflow_run_id` query filter to `GET /api/v1/ideas` (`backend/app/api/ideas.py`, `backend/app/creative/queries.py`), regenerated `backend/openapi.json` and `frontend/lib/api/generated.ts`, and wired it in `frontend/components/ideas.tsx` and `frontend/components/development-runs.tsx`.
+  - Fixed circular import in `backend/app/suppliers/{matching,importer,registry}.py` when `worker` imports `default_registry()`.
+  - Guarded empty `geometry.safe` in `backend/app/creative/validation.py` and Printify placeholder pixel fallback (`canvas_w`/`canvas_h` > 1) in `backend/app/artwork/layer_planner.py`.
+  - Allowed `uv_print` <-> `sublimation` adaptation in `backend/app/suppliers/matching.py`.
+  - Fixed `resume_run` in `backend/app/setup/runs.py` to retry `max_attempts=1` failed `generate` tasks and skip descendants already reset by `retry_task`.
+  - Scoped `muse_max_submissions_per_day` in `backend/app/artwork/budget.py` so `profile == "offline"` runs are not blocked by the live `0` default while still enforcing `max_muse_submissions` (and `frontend/components/run-center.tsx` sends `4` for offline).
+- **Tests & Docs**:
+  - `backend/tests/integration/e2e/test_master_offline.py` (4 E2E tests covering §15.2 assertions, failure+resume, negative cases, ambiguous no-resubmit, and local `doctor`).
+  - `frontend/e2e/master.spec.ts` (`E2E_MASTER=1`) verified against `pod-m4h-e2e` with screenshots in `docs/architecture/screenshots/master-*.png`.
+  - Updated `README.md` Quickstart, `docs/CONTRACTS.md`, and `docs/implementation/live-pilot.md`.
+
+### Exact verification commands and results
+
+- Backend full suite (`cd backend; $env:TEST_DATABASE_URL="postgresql+psycopg://pod:pod@localhost:5432/pod_test_m4h"; uv run python -m pytest -q`): **796 passed, 2 skipped** (8m09s).
+- Backend lint (`cd backend; uv run ruff check .`): **All checks passed!**
+- Backend format check on touched files (`uv run ruff format --check ...`): **0 diffs**.
+- Backend mypy on touched files (`uv run mypy ...`): **Success: no issues found in 14 source files**.
+- Alembic heads (`cd backend; uv run alembic heads`): `b4a0f0000001 (head)` (single head).
+- Frontend checks (`cd frontend; npm run lint; npm run typecheck; npm test; npm run build`): **eslint 0 errors, tsc 0 errors, vitest 11 files / 84 passed, next build 15 routes**.
+- Playwright E2E (`cd frontend; $env:E2E_MASTER="1"; $env:E2E_BASE_URL="http://localhost:3001"; npm run e2e -- e2e/master.spec.ts`): **1 passed (11.0s)**.
+- Local doctor (`powershell -File .\scripts\podnexus.ps1 doctor --json`): **exit 0** (no paid/network calls).
+
 ## M4A — frozen foundation (2026-12-10)
 
 Implemented on the child worktree containing local main `cccf587`. M4A provides

@@ -40,6 +40,7 @@ export function Ideas() {
     niche: url.params.get("niche"),
     supplier_id: url.params.get("supplier_id"),
     concept_family_id: url.params.get("concept_family_id"),
+    workflow_run_id: url.params.get("workflow_run_id"),
     created_from: url.params.get("created_from"),
     created_to: url.params.get("created_to"),
     match_status: enumValue(url.params.get("match_status"), matchStatuses),
@@ -94,8 +95,7 @@ export function Ideas() {
       <IdeaFilters suppliers={suppliers.data ?? []} />
       {url.params.has("workflow_run_id") && (
         <p className="mb-3 text-sm">
-          Lượt chạy: {url.params.get("workflow_run_id")} · API chưa trả quan hệ
-          lượt chạy; danh sách có thể chứa ý tưởng từ lượt khác.
+          Đang lọc theo lượt chạy: {url.params.get("workflow_run_id")}
         </p>
       )}
       {(url.params.get("artwork_qa") || url.params.get("layra_package")) && (

@@ -115,9 +115,7 @@ export function DevelopmentRunDetail({ id }: { id: string }) {
           href={`/ideas?workflow_run_id=${encodeURIComponent(id)}&pipeline_status=&review_status=`}
         >
           Xem ý tưởng của lượt chạy
-        </Link>{" "}
-        · API chưa hỗ trợ lọc theo lượt; danh sách hiện có thể bao gồm ý tưởng
-        từ lượt khác.
+        </Link>
       </p>
       <QueryContent query={run}>
         {(data) => (

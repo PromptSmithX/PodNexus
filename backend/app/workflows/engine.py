@@ -29,7 +29,9 @@ from app.models import (
 from app.schemas.enums import (
     AccessStatus,
     DataOrigin,
+    PipelineKind,
     ProviderProfile,
+    RunProfile,
     StageName,
     StageState,
     SupplierApproval,
@@ -38,6 +40,12 @@ from app.schemas.enums import (
 )
 from app.schemas.workflow import DevelopmentRunCreate, RunCountersV2
 from app.storage import ObjectStore
+from app.suppliers.sync import (
+    ensure_printify_fixture_supplier,
+    ensure_printify_supplier,
+    process_next_sync,
+    request_sync,
+)
 from app.workflows.contracts import ServiceRegistry
 from app.workflows.errors import WorkflowControlError
 from app.workflows.queue import (
@@ -156,11 +164,11 @@ def create_run(
 
     origin = _expected_origin(body.mode)
     if body.market_source_ids:
-        sources = list(
-            session.scalars(select(Source).where(Source.id.in_(body.market_source_ids)))
-        )
+        sources = list(session.scalars(select(Source).where(Source.id.in_(body.market_source_ids))))
         if len(sources) != len(set(body.market_source_ids)):
-            raise WorkflowControlError(404, "source_not_found", "One or more market sources not found")
+            raise WorkflowControlError(
+                404, "source_not_found", "One or more market sources not found"
+            )
         if body.mode == WorkflowMode.LIVE and any(
             s.access_status != AccessStatus.APPROVED for s in sources
         ):
@@ -168,7 +176,9 @@ def create_run(
                 403, "source_not_approved", "Live workflow requires approved market sources"
             )
 
-    if not _has_approved_catalog(session, mode=body.mode, supplier_ids=body.supplier_ids):
+    if body.pipeline != PipelineKind.LAYER_FIRST and not _has_approved_catalog(
+        session, mode=body.mode, supplier_ids=body.supplier_ids
+    ):
         raise WorkflowControlError(
             409,
             "no_approved_catalog",
@@ -208,17 +218,20 @@ def create_run(
         reason_code=body.mode.value,
         now=instant,
     )
+    if body.pipeline == PipelineKind.LAYER_FIRST:
+        supplier = (
+            ensure_printify_fixture_supplier(session)
+            if body.profile == RunProfile.OFFLINE
+            else ensure_printify_supplier(session)
+        )
+        request_sync(session, supplier.id, trigger="run", workflow_run_id=run.id)
     session.flush()
     return run
 
 
-def refresh_run(
-    session: Session, run: WorkflowRun, *, now: datetime | None = None
-) -> WorkflowRun:
+def refresh_run(session: Session, run: WorkflowRun, *, now: datetime | None = None) -> WorkflowRun:
     instant = now or utcnow()
-    jobs = list(
-        session.scalars(select(WorkflowStageJob).where(WorkflowStageJob.run_id == run.id))
-    )
+    jobs = list(session.scalars(select(WorkflowStageJob).where(WorkflowStageJob.run_id == run.id)))
     if run.status == WorkflowStatus.CANCELED:
         if not any(j.state == StageState.RUNNING for j in jobs):
             run.finished_at = run.finished_at or instant
@@ -229,9 +242,7 @@ def refresh_run(
         return run
 
     if any(j.state in {StageState.QUEUED, StageState.RUNNING, StageState.RETRY_WAIT} for j in jobs):
-        if run.status == WorkflowStatus.QUEUED and any(
-            j.state == StageState.RUNNING for j in jobs
-        ):
+        if run.status == WorkflowStatus.QUEUED and any(j.state == StageState.RUNNING for j in jobs):
             run.status = WorkflowStatus.RUNNING
             run.started_at = run.started_at or instant
         session.flush()
@@ -293,9 +304,7 @@ def cancel_run(
 
     jobs = list(
         session.scalars(
-            select(WorkflowStageJob)
-            .where(WorkflowStageJob.run_id == run.id)
-            .with_for_update()
+            select(WorkflowStageJob).where(WorkflowStageJob.run_id == run.id).with_for_update()
         )
     )
     for job in jobs:
@@ -452,9 +461,7 @@ async def process_next_workflow_job(
 
     started = time.monotonic()
     resolved_registry = registry or default_registry()
-    resolved_providers = providers or build_providers(
-        settings, run.provider_profile, mode=run.mode
-    )
+    resolved_providers = providers or build_providers(settings, run.provider_profile, mode=run.mode)
     ctx = StageContext(
         sessions=sessions,
         settings=settings,
@@ -555,9 +562,7 @@ async def process_next_workflow_job(
             stage=job.stage.value,
             timing_ms=round((time.monotonic() - started) * 1000),
             error_code=getattr(error, "code", None) if error else None,
-            error_message=(
-                " ".join(str(redact(str(error))).split())[:240] if error else None
-            ),
+            error_message=(" ".join(str(redact(str(error))).split())[:240] if error else None),
         )
     return True
 
@@ -577,6 +582,7 @@ async def drain_workflow(
     """Drain a workflow run (interleaving image ticks) until terminal or no due work."""
     processed = 0
     for _ in range(max_ticks):
+        sync_done = await process_next_sync(sessions, settings, store, owner)
         img = await process_image(
             sessions, settings, store, owner, poll_interval=0.05, workflow_run_id=run_id
         )
@@ -590,8 +596,8 @@ async def drain_workflow(
             run_id=run_id,
             clock=clock,
         )
-        if img or wf:
-            processed += int(img) + int(wf)
+        if sync_done or img or wf:
+            processed += int(sync_done) + int(img) + int(wf)
             continue
         if run_id is not None:
             with sessions() as session:
