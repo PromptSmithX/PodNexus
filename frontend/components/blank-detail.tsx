@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { phase2 } from "@/lib/api/phase2";
 import { Badge, Empty, PageTitle, date, money } from "./common";
 import { FixtureBanner, QueryContent, unknown } from "./phase2-common";
+import { SupplierBlankMetadata } from "./supplier-sync";
 
 export function BlankDetailView({ id }: { id: string }) {
   const query = useQuery({
@@ -29,6 +30,7 @@ export function BlankDetailView({ id }: { id: string }) {
             }
           />
           <FixtureBanner origin={blank.data_origin} />
+          <SupplierBlankMetadata blank={blank} />
           <div className="flex flex-wrap gap-2">
             <Badge status={blank.approval_status} />
             <Badge status={blank.availability} />

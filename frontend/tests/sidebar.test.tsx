@@ -7,7 +7,7 @@ vi.mock("next/navigation", () => ({ usePathname: () => "/products" }));
 describe("foundation navigation", () => {
   it("shows the phase-one destinations and image generation and identifies the current page", () => {
     render(<Sidebar />);
-    expect(screen.getAllByRole("link")).toHaveLength(13);
+    expect(screen.getAllByRole("link")).toHaveLength(14);
     expect(screen.getByRole("link", { name: "Tạo ảnh" })).toHaveAttribute(
       "href",
       "/images",

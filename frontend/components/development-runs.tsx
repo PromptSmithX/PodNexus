@@ -1,6 +1,11 @@
 ﻿"use client";
 
 import Link from "next/link";
+import {
+  RunCenter,
+  RunCenterResume,
+  RunCenterArtworkCounters,
+} from "./run-center";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { phase2 } from "@/lib/api/phase2";
 import { activeRun } from "@/lib/api/queries";
@@ -34,8 +39,14 @@ export function DevelopmentRuns() {
       <PageTitle
         title="Tiến độ phát triển"
         description="Theo dõi lượt chạy, ngân sách và các bước bị chặn."
-        action={<CreateDevelopmentRun onCreated={() => void query.refetch()} />}
+        action={
+          <details>
+            <summary>Tùy chọn lượt chạy cũ</summary>
+            <CreateDevelopmentRun onCreated={() => void query.refetch()} />
+          </details>
+        }
       />
+      <RunCenter />
       <QueryContent query={query}>
         {(data) => (
           <>
@@ -98,16 +109,35 @@ export function DevelopmentRunDetail({ id }: { id: string }) {
   return (
     <>
       <PageTitle title="Chi tiết lượt phát triển" description={id} />
+      <p className="mb-4 text-sm">
+        <Link
+          className="text-link"
+          href={`/ideas?workflow_run_id=${encodeURIComponent(id)}&pipeline_status=&review_status=`}
+        >
+          Xem ý tưởng của lượt chạy
+        </Link>{" "}
+        · API chưa hỗ trợ lọc theo lượt; danh sách hiện có thể bao gồm ý tưởng
+        từ lượt khác.
+      </p>
       <QueryContent query={run}>
         {(data) => (
           <div className="space-y-5">
             <FixtureBanner origin={data.data_origin} />
+            {data.mode === "live" && (
+              <p role="status">LIVE · Dữ liệu được cho phép</p>
+            )}
+            {["failed", "blocked", "partial"].includes(data.status) && (
+              <RunCenterResume id={id} />
+            )}
             <Badge status={data.status} />
             <p>
               {date(data.created_at)} · {data.provider_profile} · Ngân sách USD{" "}
               {data.budget_usd}
             </p>
             <DevelopmentCounters counters={data.counters} />
+            {data.params?.pipeline === "layer_first" && (
+              <RunCenterArtworkCounters counters={data.counters} />
+            )}
             <section className="panel space-y-2" aria-label="Chi phí lượt chạy">
               <h2 className="text-base font-semibold">
                 Chi phí &amp; hình ảnh

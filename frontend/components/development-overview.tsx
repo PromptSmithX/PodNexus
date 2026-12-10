@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { RunCenter } from "./run-center";
 import { useQuery } from "@tanstack/react-query";
 import { phase2 } from "@/lib/api/phase2";
 import { date, Empty } from "./common";
@@ -20,6 +21,7 @@ export function DevelopmentOverview() {
   return (
     <section className="mt-8 space-y-5 border-t pt-6">
       <h2 className="text-xl font-semibold">Phát triển sản phẩm</h2>
+      <RunCenter />
       <ProviderStatus />
       <QueryContent query={suppliers}>
         {(data) =>
