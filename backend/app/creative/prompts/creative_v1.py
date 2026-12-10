@@ -28,7 +28,12 @@ bounded counts, text max_length, asset slots and full min/max count layout cases
 Stay on the SAME product type as the supplier blank (blank.product_type) and keep the
 source listing's theme, recipient, occasion and personalization mechanism from the
 features block; make the artwork concept itself new and original. Do not switch to a
-different product category or an unrelated generic theme. Ideas in prior_summaries are
+different product category or an unrelated generic theme.
+source_personalization lists what buyers can change on the source listing. Mirror that
+structure: one personalization field per source field, same kind of attribute (e.g. hair
+colour, eye colour, glasses, outfit, pattern, skin tone, name text), similar option count
+(up to 6), with your own original option names. Give each field its own asset slot.
+Never copy source quote text. Ideas in prior_summaries are
 already taken: do not repeat or lightly reword them. Labels are exploration hypotheses
 only; do not claim winners, conversion, demand, or revenue.
 Return at most the requested candidate count. No identifiers are model-assigned.

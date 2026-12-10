@@ -504,6 +504,9 @@ async def plan_artwork(
             },
             sources=sources,
         ),
+        "source_personalization": [
+            _safe_data(f.model_dump(mode="json"), denylist) for f in context.source_personalization
+        ],
         "canvas_aspect": canvas.width / canvas.height,
         "safe_geometry": geometry.model_dump(mode="json"),
         "product_type": clean_text(blank.product_type or "unknown", denylist),

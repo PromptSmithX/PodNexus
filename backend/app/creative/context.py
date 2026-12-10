@@ -1,3 +1,4 @@
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
@@ -8,6 +9,7 @@ from app.models import (
     AnalysisInputManifest,
     BlankRevision,
     IdeaRevision,
+    PersonalizationConfig,
     PrintTemplate,
     ProductAnalysis,
     ProductIdea,
@@ -32,6 +34,46 @@ class TemplateContext(Contract):
     geometry: PrintRegionGeometryV1 | None
 
 
+class SourceFieldV1(Contract):
+    """Structure of one source personalization option (what the buyer can change)."""
+
+    key: str
+    type: str
+    option_count: int
+    # Short attribute labels of image options only (e.g. "Blonde"); never quotes/text.
+    option_labels: list[str] = []
+
+
+IMAGE_FIELD_TYPES = {"image_choice", "swatch", "select", "dropdown", "color"}
+
+
+def source_fields(schema: object) -> list[SourceFieldV1]:
+    fields = schema.get("fields", []) if isinstance(schema, dict) else []
+    out: dict[str, SourceFieldV1] = {}
+    for field in fields if isinstance(fields, list) else []:
+        if not isinstance(field, dict) or not field.get("key") or field["key"] in out:
+            continue
+        raw = field.get("options")
+        options: list[Any] = raw if isinstance(raw, list) else []
+        kind = str(field.get("type") or "unknown")
+        labels = (
+            [
+                str(o.get("label_raw") or o.get("label") or "")[:30]
+                for o in options[:8]
+                if isinstance(o, dict)
+            ]
+            if kind in IMAGE_FIELD_TYPES
+            else []
+        )
+        out[field["key"]] = SourceFieldV1(
+            key=str(field["key"])[:60],
+            type=kind,
+            option_count=len(options),
+            option_labels=[label for label in labels if label],
+        )
+    return list(out.values())[:12]
+
+
 class CreativeContext(Contract):
     manifest_id: UUID
     analysis_id: UUID
@@ -43,6 +85,8 @@ class CreativeContext(Contract):
     blank: BlankRevisionV1
     templates: list[TemplateContext]
     prior_summaries: list[str]
+    # The source listing's personalization structure; mirror it with original artwork.
+    source_personalization: list[SourceFieldV1] = []
 
 
 def eligible(match: SupplierMatch) -> bool:
@@ -97,7 +141,13 @@ def assemble(session: Session, manifest_id: UUID, match_id: UUID) -> CreativeCon
         .order_by(ProductIdea.created_at.desc())
         .limit(40)
     ).scalars()
+    config = (
+        session.get(PersonalizationConfig, manifest.personalization_config_id)
+        if manifest.personalization_config_id
+        else None
+    )
     return CreativeContext(
+        source_personalization=source_fields(config.schema if config else None),
         manifest_id=manifest_id,
         analysis_id=analysis.id,
         match_id=match_id,
