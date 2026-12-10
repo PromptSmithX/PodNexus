@@ -214,12 +214,16 @@ async def test_muse_probe_checks_status_only_and_does_not_generate(sessions, set
 class FakeGemini:
     """Stands in for both configured Gemini models; records which ones were called."""
 
-    def __init__(self, sessions, model, error=None):
+    def __init__(self, sessions, model, error=None, transient=0):
         self.sessions, self.model, self.error, self.calls = sessions, model, error, []
+        self.transient = transient  # number of leading retryable 503-style failures
 
     async def _answer(self, request):
         self.calls.append(type(request).__name__)
         assert request.max_output_tokens == 1024
+        if self.transient:
+            self.transient -= 1
+            raise AIProviderError("unavailable", retryable=True)
         if self.error:
             raise AIProviderError(self.error)
         with self.sessions() as session:
@@ -266,7 +270,7 @@ async def test_gemini_probe_checks_both_models_and_reconciles(sessions, settings
     [
         ("output_truncated", "không đúng định dạng (configured-reasoning). [output_truncated]"),
         ("auth", "Khóa Gemini sai"),
-        ("unavailable", "Tên model không tồn tại hoặc không hỗ trợ (configured-reasoning)"),
+        ("model_not_found", "Tên model không tồn tại hoặc không hỗ trợ (configured-reasoning)"),
     ],
 )
 async def test_gemini_probe_names_the_real_reason_and_model(
@@ -738,3 +742,59 @@ def test_unlimited_gemini_reservations_ignore_daily_and_run_caps(db_session, tmp
             profile=ProviderProfile.CONFIGURED,
             amount_usd=Decimal("100"),
         )
+
+
+async def test_gemini_probe_retries_transient_503_then_connects(sessions, settings, monkeypatch):
+    with sessions() as session, session.begin():
+        save_setting(session, "live_approved", True)
+    waits = []
+
+    async def no_wait(seconds):
+        waits.append(seconds)
+
+    monkeypatch.setattr(doctor, "probe_sleep", no_wait)
+    reasoning = FakeGemini(sessions, "configured-reasoning", transient=2)
+    monkeypatch.setattr(
+        doctor,
+        "build_providers",
+        lambda *args, **kwargs: SimpleNamespace(
+            vision=FakeGemini(sessions, "configured-vision"), reasoning=reasoning
+        ),
+    )
+    result = await doctor.probe_connection(sessions, settings, "gemini", live=True)
+    assert result.state == "connected" and len(reasoning.calls) == 3 and waits == [2.0, 4.0]
+
+
+async def test_gemini_probe_reports_overload_not_missing_model(sessions, settings, monkeypatch):
+    with sessions() as session, session.begin():
+        save_setting(session, "live_approved", True)
+    async def no_wait(seconds):
+        return None
+
+    monkeypatch.setattr(doctor, "probe_sleep", no_wait)
+    reasoning = FakeGemini(sessions, "configured-reasoning", transient=5)
+    monkeypatch.setattr(
+        doctor,
+        "build_providers",
+        lambda *args, **kwargs: SimpleNamespace(
+            vision=FakeGemini(sessions, "configured-vision"), reasoning=reasoning
+        ),
+    )
+    result = await doctor.probe_connection(sessions, settings, "gemini", live=True)
+    assert result.state == "error" and "quá tải tạm thời" in result.detail
+    assert "không tồn tại" not in result.detail and len(reasoning.calls) == 3
+
+
+async def test_gemini_probe_does_not_retry_unknown_model(sessions, settings, monkeypatch):
+    with sessions() as session, session.begin():
+        save_setting(session, "live_approved", True)
+    reasoning = FakeGemini(sessions, "configured-reasoning", error="model_not_found")
+    monkeypatch.setattr(
+        doctor,
+        "build_providers",
+        lambda *args, **kwargs: SimpleNamespace(
+            vision=FakeGemini(sessions, "configured-vision"), reasoning=reasoning
+        ),
+    )
+    result = await doctor.probe_connection(sessions, settings, "gemini", live=True)
+    assert "không tồn tại" in result.detail and len(reasoning.calls) == 1

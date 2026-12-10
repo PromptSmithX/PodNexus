@@ -23,6 +23,7 @@ AIErrorCode = Literal[
     "timeout",
     "network",
     "unavailable",
+    "model_not_found",
     "disabled",
     "budget_exceeded",
 ]

@@ -66,7 +66,7 @@ class GeminiProvider:
                 400: "invalid_request",
                 401: "auth",
                 403: "auth",
-                404: "unavailable",
+                404: "model_not_found",
                 429: "rate_limited",
             }
             code = codes.get(exc.code or 0, "unavailable")

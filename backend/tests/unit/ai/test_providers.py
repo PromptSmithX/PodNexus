@@ -97,6 +97,11 @@ async def test_gemini_request_shape_and_usage():
         (errors.ClientError(403, {"error": {"message": "secret prompt"}}), "auth", False),
         (errors.ClientError(429, {"error": {"message": "rate"}}), "rate_limited", True),
         (errors.ServerError(503, {"error": {"message": "secret prompt"}}), "unavailable", True),
+        (
+            errors.ClientError(404, {"error": {"message": "secret prompt"}}),
+            "model_not_found",
+            False,
+        ),
         (TimeoutError(), "timeout", True),
         (httpx.ConnectError("secret"), "network", True),
     ],

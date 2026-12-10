@@ -1,5 +1,6 @@
 """Explicit, bounded connection probes; local doctor does not use the network."""
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from decimal import Decimal
 
@@ -31,13 +32,18 @@ class DoctorReportV1(Contract):
     notes: list[str]
 
 
+PROBE_RETRY_DELAYS = (2.0, 4.0)
+probe_sleep = asyncio.sleep
+
+
 def gemini_error_detail(code: str, model: str | None) -> str:
     """One honest Vietnamese reason per provider code; the code itself stays visible."""
     name = f" ({model})" if model else ""
     messages = {
         "budget_exceeded": "BLOCKED_BUDGET: Chưa đủ ngân sách được duyệt.",
         "auth": "Khóa Gemini sai hoặc hết quyền.",
-        "unavailable": f"Tên model không tồn tại hoặc không hỗ trợ{name}.",
+        "model_not_found": f"Tên model không tồn tại hoặc không hỗ trợ{name}.",
+        "unavailable": f"Google Gemini đang quá tải tạm thời{name}, thử lại sau ít phút.",
         "invalid_request": f"Tên model không tồn tại hoặc không hỗ trợ{name}.",
         "rate_limited": "Gemini đang giới hạn lượt gọi, thử lại sau.",
         "quota": "Gemini đã hết quota của khóa này.",
@@ -132,24 +138,37 @@ async def probe_connection(
                 )
                 for model, call in calls:
                     failed_model = model
-                    with sessions() as session, session.begin():
-                        reservation = reserve_budget(
-                            session,
-                            settings=settings,
-                            profile=ProviderProfile.CONFIGURED,
-                            amount_usd=cap or Decimal(0),
-                        )
-                        reservation_id = reservation.id
-                    try:
-                        result_json = await call()
-                        if result_json.parsed_json != {"ok": True}:
-                            raise AIProviderError("invalid_output")
-                    except Exception as exc:
+                    # Google returns transient 503s on new models; retry before reporting.
+                    for attempt in range(len(PROBE_RETRY_DELAYS) + 1):
                         with sessions() as session, session.begin():
-                            settle_failed_call(
-                                session, reservation_id, exc, profile=ProviderProfile.CONFIGURED
+                            reservation = reserve_budget(
+                                session,
+                                settings=settings,
+                                profile=ProviderProfile.CONFIGURED,
+                                amount_usd=cap or Decimal(0),
                             )
-                        raise
+                            reservation_id = reservation.id
+                        try:
+                            result_json = await call()
+                            if result_json.parsed_json != {"ok": True}:
+                                raise AIProviderError("invalid_output")
+                        except Exception as exc:
+                            with sessions() as session, session.begin():
+                                settle_failed_call(
+                                    session,
+                                    reservation_id,
+                                    exc,
+                                    profile=ProviderProfile.CONFIGURED,
+                                )
+                            if (
+                                isinstance(exc, AIProviderError)
+                                and exc.retryable
+                                and attempt < len(PROBE_RETRY_DELAYS)
+                            ):
+                                await probe_sleep(PROBE_RETRY_DELAYS[attempt])
+                                continue
+                            raise
+                        break
                     with sessions() as session, session.begin():
                         actual, cost_status = compute_gemini_cost(
                             settings, result_json.usage, ProviderProfile.CONFIGURED
