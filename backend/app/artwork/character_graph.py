@@ -13,6 +13,9 @@ from app.artwork.contracts import (
 from app.artwork.prompt_compiler import canonical_hash, compile
 
 BASE = "base-character-master"
+MAX_STYLES = 12
+MAX_COLORS = 72  # e.g. 12 hairstyles x 6 hair colours, all CPU recolors
+ZONE_MARGIN = {"hair": 0.2, "top": 0.15, "bottom": 0.15, "glasses": 0.1}
 PROBES = {
     "hair": "Paint all existing hair solid flat pure green (#00FF00), keeping the exact same hair shape.",
     "skin": "Paint all visible skin (face, ears, neck, hands) solid flat pure green (#00FF00); keep eyes, eyebrows, mouth and hair.",
@@ -69,13 +72,13 @@ def generation_keys(plan: ArtworkPlanV1) -> list[str]:
     keys = [BASE]
     for layer in plan.layers:
         if layer.role.startswith("part_") and layer.role != "part_skin":
-            if any(o.derivation == "master" for o in layer.options):
-                keys.append(layer.id + "-master")
-            keys.extend(
-                layer.id + "-" + o.key + "-master"
-                for o in layer.options
-                if o.derivation == "generate"
-            )
+            styles = [o for o in layer.options if o.derivation in {"master", "generate"}]
+            for o in styles[:MAX_STYLES]:
+                keys.append(
+                    layer.id + "-master"
+                    if o.derivation == "master"
+                    else f"{layer.id}-{o.key}-master"
+                )
     return keys
 
 
@@ -155,21 +158,28 @@ def build(
         y0 = max(0, (part_box.y - box.y) / box.h)
         x1 = min(1, (part_box.x + part_box.w - box.x) / box.w)
         y1 = min(1, (part_box.y + part_box.h - box.y) / box.h)
+        # The planner's box is a hint: widen it generously so a part is never clipped
+        # (hair may fall to the shoulders, a top covers the arms).
+        margin = ZONE_MARGIN.get(kind, 0.15)
+        x0, y0 = max(0.0, x0 - margin), max(0.0, y0 - margin)
+        x1, y1 = min(1.0, x1 + margin), min(1.0, y1 + margin)
+        if kind == "hair":
+            x0, y0, x1, y1 = min(x0, 0.05), 0.0, max(x1, 0.95), max(y1, 0.7)
         zone = {"x": x0, "y": y0, "w": x1 - x0, "h": y1 - y0}
-        styles = [o for o in layer.options if o.derivation in {"master", "generate"}]
-        colors = [o for o in layer.options if o.derivation == "recolor"]
-        if len(styles) > 12 or len({o.color_hex for o in colors}) > (6 if kind == "hair" else 8):
-            raise ValueError("character_option_cap_exceeded")
-        # First style uses the existing layer master prompt, preserving prompt contracts.
+        # Lenient caps: keep the first options instead of rejecting the whole plan.
+        styles = [o for o in layer.options if o.derivation in {"master", "generate"}][:MAX_STYLES]
+        colors = [o for o in layer.options if o.derivation == "recolor" and o.color_hex][
+            :MAX_COLORS
+        ]
         if not styles:
-            raise ValueError("character_requires_master_style")
+            continue  # nothing to draw for this layer; it simply has no generated asset
         style_assets: dict[str, str] = {}
         for index, style in enumerate(styles):
             normalized = layer.id + "-" + style.key
             if kind == "skin":
                 parent = layer.id + "-region-layer"
                 if index:
-                    raise ValueError("skin_styles_use_recolor")
+                    break  # skin tones are recolors of the one skin region
                 add(
                     parent,
                     "region_layer",
@@ -213,8 +223,7 @@ def build(
             style_assets[style.key] = normalized
             assets.append(normalized)
         for color in colors:
-            if not color.color_hex:
-                raise ValueError("recolor_requires_target_color")
+            assert color.color_hex is not None
             # Combo keys identify their source style; plain colour keys use the master style.
             source = next(
                 (key for key in style_assets if color.key.startswith(key + "-")), styles[0].key

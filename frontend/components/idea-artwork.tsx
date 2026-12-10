@@ -28,7 +28,9 @@ export function SupplierLinkBadge({ pin }: { pin: Schema<"SupplierPinV1"> }) {
         >
           {pin.url_kind === "product_detail"
             ? "Link chi tiết đã xác minh"
-            : "Link catalog chung - chưa xác minh"}
+            : pin.url_kind === "candidate_unverified"
+              ? "Trang phôi trên Printify - chưa xác minh"
+              : "Link catalog chung - chưa xác minh"}
         </a>
       ) : (
         <p>Chưa có link nhà cung cấp</p>

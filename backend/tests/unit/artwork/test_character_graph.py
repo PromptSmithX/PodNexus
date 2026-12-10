@@ -103,3 +103,24 @@ def test_character_stack_repairs_boxes_and_keeps_noncharacters_unchanged():
     assert all(layer.box == arranged[0].box for layer in arranged)
     original = make_plan().layers
     assert arrange_layers(original) is original
+
+
+def test_character_graph_is_lenient_with_too_many_options_and_wide_hair_zone():
+    plan = character_plan()
+    hair = plan.layers[2]
+    extra = [
+        dict(key=f"style-{i}", label=f"Style {i}", derivation="generate", prompt_intent="A style")
+        for i in range(14)
+    ]
+    plan.layers[2] = hair.model_copy(
+        update={"options": [hair.options[0], *[type(hair.options[0])(**o) for o in extra]]}
+    )
+    keys = generation_keys(plan)
+    prompts = PromptSetDraftV1(
+        prompts=[dict(task_key=k, prompt="Original SYNTHETIC character part") for k in keys]
+    )
+    graph = compile_task_graph(plan, prompts)  # no "cap exceeded" rejection
+    extracts = [t for t in graph.tasks if t.operation == "extract_overlay" and t.layer_id == "hair"]
+    assert len(extracts) == 12
+    zone = extracts[0].params["zone_box_normalized"]
+    assert zone["y"] == 0 and zone["h"] >= 0.7 and zone["w"] >= 0.9
