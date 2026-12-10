@@ -110,7 +110,7 @@ def test_vertical_slice_demo_phase2_idempotent_and_review_brief(
     assert first["counters"]["review_ready"] == 6
     assert first["counters"]["ideas_proposed"] == 6
     assert first["counters"]["matched"] == 6
-    assert first["counters"]["sourcing_required"] == 5
+    assert first["counters"]["sourcing_required"] == 6
     assert first["counters"]["images_succeeded"] == 12
     assert len(first["idea_ids"]) == 6
 

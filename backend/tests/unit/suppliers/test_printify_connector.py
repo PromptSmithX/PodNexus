@@ -20,7 +20,7 @@ from app.suppliers.connectors.base import (
 )
 from app.suppliers.connectors.mapping import map_variant
 from app.suppliers.connectors.printify import PrintifyConnector
-from app.suppliers.link_resolver import FALLBACK, resolve_link
+from app.suppliers.link_resolver import resolve_link
 
 FIXTURES = Path(__file__).parents[2] / "fixtures/printify"
 
@@ -242,9 +242,9 @@ async def public_resolver(host, port):
     "status,text,kind",
     [
         (200, "<h1>SYNTHETIC Ceramic Ornament</h1>", "product_detail"),
-        (200, "Other title", "catalog_fallback"),
-        (404, "SYNTHETIC Ceramic Ornament", "catalog_fallback"),
-        (302, "SYNTHETIC Ceramic Ornament", "catalog_fallback"),
+        (200, "Other title", "candidate_unverified"),
+        (404, "SYNTHETIC Ceramic Ornament", "candidate_unverified"),
+        (302, "SYNTHETIC Ceramic Ornament", "candidate_unverified"),
     ],
 )
 async def test_public_link_verified_fallback_and_week_cache(status, text, kind):
@@ -266,8 +266,8 @@ async def test_public_link_verified_fallback_and_week_cache(status, text, kind):
     result = await resolve_link(bp, now=now, **kwargs)
     assert result["url_kind"] == kind
     assert bool(result["url_verified_at"]) == (kind == "product_detail")
-    if kind == "catalog_fallback":
-        assert result["product_url"] == FALLBACK
+    if kind == "candidate_unverified":
+        assert result["product_url"].startswith("https://printify.com/app/products/")
     assert await resolve_link(bp, previous=result, now=now + timedelta(days=6), **kwargs) == result
     assert len(calls) == 1
     await resolve_link(bp, previous=result, now=now + timedelta(days=8), **kwargs)
@@ -287,7 +287,14 @@ async def test_public_link_rejects_private_address():
         transport=httpx.MockTransport(handle),
         sleep=no_sleep,
     )
-    assert result["url_kind"] == "catalog_fallback"
+    assert result["url_kind"] == "candidate_unverified"
+
+
+async def test_unverified_without_brand_keeps_specific_product_link():
+    result = await resolve_link(PrintifyBlueprint(id=12345, title="SYNTHETIC fixture"))
+    assert result["product_url"] == "https://printify.com/app/products/12345"
+    assert result["url_kind"] == "candidate_unverified"
+    assert result["url_evidence"]["warning"] == "supplier_product_link_unverified"
 
 
 @pytest.mark.parametrize(
@@ -312,9 +319,9 @@ def test_classify_title_specific_family_first(title, expected):
 
 
 def test_blueprint_description_never_decides_the_type():
-    from app.suppliers.connectors.mapping import product_type
-
     from types import SimpleNamespace
+
+    from app.suppliers.connectors.mapping import product_type
 
     hoodie = SimpleNamespace(title="Zip Hoodie", description="Softer than your favourite tee.")
     assert product_type(hoodie) == "hoodie"  # type: ignore[arg-type]

@@ -1,0 +1,269 @@
+"""Register owned character edits and extract overlays using the approved M7 prototype."""
+
+from typing import Any
+
+import cv2
+import numpy as np
+from numpy.typing import NDArray
+from PIL import Image
+
+from app.artwork.processors import ProcessorError, _load, _png
+
+Array = NDArray[Any]
+DEFAULTS: dict[str, Any] = {
+    "delta_e": {"hair": 30.0, "glasses": 30.0, "top": 9.0, "bottom": 9.0},
+    "default_delta_e": 30.0,
+    "min_inliers": 40,
+    "min_inlier_ratio": 0.3,
+    "min_fraction": 0.001,
+    "max_fraction": 0.45,
+    "lowe_ratio": 0.75,
+    "ransac_px": 3.0,
+    "green_hue": (45, 80),
+    "green_saturation": 120,
+    "green_value": 90,
+    "hair_sample_pixels": 500,
+    "hair_color_distance": 30,
+    "hair_white_lightness": 94,
+    "hair_white_chroma": 4,
+    "component_canvas_fraction": 0.0005,
+    "component_largest_fraction": 0.08,
+    "background_min_channel": 238,
+    "metric_white_lightness": 96,
+}
+SIFT_FACTORY = vars(cv2).get("SIFT_create")
+HAS_SIFT = callable(SIFT_FACTORY)
+if callable(SIFT_FACTORY):
+    try:
+        SIFT_FACTORY()
+    except cv2.error:
+        HAS_SIFT = False
+
+
+def _bgr(data: bytes) -> Array:
+    return cv2.cvtColor(np.asarray(_load(data).convert("RGB")), cv2.COLOR_RGB2BGR)
+
+
+def _mask(data: bytes, shape: tuple[int, ...] | None = None) -> Array:
+    image = _load(data).convert("L")
+    result = (np.asarray(image) > 127).astype(np.uint8)
+    if shape is not None and result.shape != shape[:2]:
+        raise ProcessorError("mask_dimensions")
+    return result
+
+
+def _kernel(size: int) -> Array:
+    return np.ones((size, size), np.uint8)
+
+
+def register(base_png: bytes, edit_png: bytes) -> tuple[Array, dict[str, Any]]:
+    base, edit = _bgr(base_png), _bgr(edit_png)
+    if min(*base.shape[:2], *edit.shape[:2]) < 4:
+        raise ProcessorError("align_failed")
+    g1, g2 = (cv2.cvtColor(i, cv2.COLOR_BGR2GRAY) for i in (base, edit))
+    factory = getattr(cv2, "SIFT_create" if HAS_SIFT else "ORB_create")
+    detector = factory(nfeatures=6000 if HAS_SIFT else 8000)
+    norm = cv2.NORM_L2 if HAS_SIFT else cv2.NORM_HAMMING
+    k1, d1 = detector.detectAndCompute(g1, None)
+    k2, d2 = detector.detectAndCompute(g2, None)
+    if d1 is None or d2 is None or len(d1) < 2 or len(d2) < 2:
+        raise ProcessorError("align_failed")
+    pairs = cv2.BFMatcher(norm).knnMatch(d2, d1, k=2)
+    good = [
+        m
+        for m, n in (p for p in pairs if len(p) == 2)
+        if m.distance < DEFAULTS["lowe_ratio"] * n.distance
+    ]
+    if len(good) < 3:
+        raise ProcessorError("align_failed")
+    src = np.asarray([k2[m.queryIdx].pt for m in good], dtype=np.float32)
+    dst = np.asarray([k1[m.trainIdx].pt for m in good], dtype=np.float32)
+    matrix, inl = cv2.estimateAffinePartial2D(
+        src, dst, method=cv2.RANSAC, ransacReprojThreshold=DEFAULTS["ransac_px"]
+    )
+    inliers = int(inl.sum()) if inl is not None else 0
+    ratio = inliers / len(good)
+    if matrix is None or inliers < DEFAULTS["min_inliers"] or ratio < DEFAULTS["min_inlier_ratio"]:
+        raise ProcessorError("align_failed")
+    a = cv2.resize(g1, None, fx=0.5, fy=0.5).astype(np.float32) / 255
+    b = cv2.resize(g2, None, fx=0.5, fy=0.5).astype(np.float32) / 255
+    warp: Array = matrix.astype(np.float32).copy()
+    warp[:, 2] *= 0.5
+    ecc = None
+    try:
+        ecc, warp = cv2.findTransformECC(
+            a,
+            b,
+            cv2.invertAffineTransform(warp).astype(np.float32),
+            cv2.MOTION_AFFINE,
+            (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 100, 1e-5),
+            np.ones_like(a, dtype=np.uint8),
+            5,
+        )
+        matrix = np.asarray(cv2.invertAffineTransform(warp), dtype=np.float32)
+        matrix[:, 2] = matrix[:, 2] / 0.5
+    except cv2.error:
+        pass
+    h, w = base.shape[:2]
+    warped = cv2.warpAffine(
+        edit,
+        matrix,
+        (w, h),
+        flags=cv2.INTER_CUBIC,
+        borderMode=cv2.BORDER_CONSTANT,
+        borderValue=(255, 255, 255),
+    )
+    return warped, {
+        "matches": len(good),
+        "inliers": inliers,
+        "inlier_ratio": ratio,
+        "ecc": None if ecc is None else float(ecc),
+    }
+
+
+def region_mask(base_png: bytes, probe_png: bytes) -> bytes:
+    warped, _ = register(base_png, probe_png)
+    hsv = cv2.cvtColor(warped, cv2.COLOR_BGR2HSV)
+    green: Array = (
+        (hsv[..., 0] > DEFAULTS["green_hue"][0])
+        & (hsv[..., 0] < DEFAULTS["green_hue"][1])
+        & (hsv[..., 1] > DEFAULTS["green_saturation"])
+        & (hsv[..., 2] > DEFAULTS["green_value"])
+    ).astype(np.uint8)
+    green = cv2.morphologyEx(green, cv2.MORPH_CLOSE, _kernel(5))
+    return _png(Image.fromarray(green * 255))
+
+
+def _fill(mask: Array) -> Array:
+    height, width = mask.shape
+    flood = mask.copy() * 255
+    cv2.floodFill(flood, np.zeros((height + 2, width + 2), np.uint8), (0, 0), 128)
+    result: Array = ((flood == 255) | (flood == 0)).astype(np.uint8)
+    return result
+
+
+def face_regions(skin_mask: bytes) -> tuple[Array, Array]:
+    skin = _mask(skin_mask)
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(skin)
+    face = np.zeros_like(skin)
+    candidates = [i for i in range(1, n) if stats[i, cv2.CC_STAT_TOP] < skin.shape[0] * 0.5]
+    if candidates:
+        face[labels == max(candidates, key=lambda i: stats[i, cv2.CC_STAT_AREA])] = 1
+    filled = _fill(face)
+    return filled, filled & (1 - face)
+
+
+def _rgba(bgr: Array, keep: Array, sigma: float) -> bytes:
+    alpha = cv2.GaussianBlur(keep.astype(np.float32), (0, 0), sigma)
+    return _png(
+        Image.fromarray(
+            np.dstack(
+                [
+                    cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB),
+                    (np.clip(alpha, 0, 1) * 255).astype(np.uint8),
+                ]
+            )
+        )
+    )
+
+
+def extract_overlay(
+    base_png: bytes,
+    edit_png: bytes,
+    *,
+    part_kind: str,
+    zone_box_px: tuple[int, int, int, int],
+    hair_mask: bytes,
+    skin_mask: bytes,
+) -> tuple[bytes, dict[str, Any]]:
+    base = _bgr(base_png)
+    warped, metrics = register(base_png, edit_png)
+    lab1, lab2 = (
+        cv2.GaussianBlur(cv2.cvtColor(i.astype(np.float32) / 255, cv2.COLOR_BGR2LAB), (5, 5), 0)
+        for i in (base, warped)
+    )
+    delta = np.sqrt(((lab1 - lab2) ** 2).sum(axis=2))
+    h, w = delta.shape
+    x, y, width, height = zone_box_px
+    if min(x, y) < 0 or min(width, height) < 1 or x + width > w or y + height > h:
+        raise ProcessorError("invalid_part_zone")
+    zone = np.zeros((h, w), np.uint8)
+    zone[y : y + height, x : x + width] = 1
+    thresholds = DEFAULTS["delta_e"]
+    assert isinstance(thresholds, dict)
+    m = ((delta > thresholds.get(part_kind, DEFAULTS["default_delta_e"])) & (zone > 0)).astype(
+        np.uint8
+    )
+    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, _kernel(3))
+    skin, hair = _mask(skin_mask, base.shape), _mask(hair_mask, base.shape)
+    if part_kind == "hair":
+        face, features = face_regions(skin_mask)
+        outside = m & (1 - face)
+        pixels = lab2[outside > 0]
+        hair_color = (
+            (
+                np.sqrt(((lab2 - np.median(pixels, axis=0)) ** 2).sum(axis=2))
+                < DEFAULTS["hair_color_distance"]
+            ).astype(np.uint8)
+            if len(pixels) > DEFAULTS["hair_sample_pixels"]
+            else np.ones_like(m)
+        )
+        m = outside | (m & face & hair_color & (1 - cv2.dilate(features, _kernel(7))))
+        white = (
+            (lab2[..., 0] > DEFAULTS["hair_white_lightness"])
+            & (np.abs(lab2[..., 1]) < DEFAULTS["hair_white_chroma"])
+            & (np.abs(lab2[..., 2]) < DEFAULTS["hair_white_chroma"])
+        )
+        m = (m | (hair & zone)) & (1 - white.astype(np.uint8))
+        m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, _kernel(7))
+    elif part_kind == "glasses":
+        m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, _kernel(5))
+    elif part_kind in {"top", "bottom"}:
+        m = _fill(cv2.morphologyEx(m, cv2.MORPH_CLOSE, _kernel(15)))
+        m &= 1 - cv2.dilate(skin, _kernel(5))
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(m)
+    keep = np.zeros_like(m)
+    if n > 1:
+        largest = stats[1:, cv2.CC_STAT_AREA].max()
+        for i in range(1, n):
+            if stats[i, cv2.CC_STAT_AREA] >= max(
+                DEFAULTS["component_canvas_fraction"] * h * w,
+                DEFAULTS["component_largest_fraction"] * largest,
+            ):
+                keep[labels == i] = 1
+    fraction = float(keep.mean())
+    if fraction < DEFAULTS["min_fraction"]:
+        raise ProcessorError("overlay_empty")
+    if fraction > DEFAULTS["max_fraction"]:
+        raise ProcessorError("overlay_too_large")
+    outside_de = delta[
+        (keep == 0)
+        & ~(
+            (lab1[..., 0] > DEFAULTS["metric_white_lightness"])
+            & (lab2[..., 0] > DEFAULTS["metric_white_lightness"])
+        )
+    ]
+    metrics.update(
+        mask_fraction=fraction,
+        mean_de_outside_mask=float(outside_de.mean()) if outside_de.size else 0.0,
+        p95_de_outside_mask=float(np.percentile(outside_de, 95)) if outside_de.size else 0.0,
+    )
+    return _rgba(warped, keep, 1.2), metrics
+
+
+def base_cutout(base_png: bytes, hair_mask: bytes) -> bytes:
+    base = _bgr(base_png)
+    h, w = base.shape[:2]
+    flood = (base.min(axis=2) > DEFAULTS["background_min_channel"]).astype(np.uint8) * 255
+    for x, y in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)):
+        if flood[y, x] == 255:
+            cv2.floodFill(flood, None, (x, y), 128)
+    keep = (flood != 128).astype(np.uint8) & (
+        1 - cv2.dilate(_mask(hair_mask, base.shape), _kernel(5))
+    )
+    return _rgba(base, keep, 1.0)
+
+
+def region_layer(base_png: bytes, mask: bytes) -> bytes:
+    base = _bgr(base_png)
+    return _rgba(base, _mask(mask, base.shape), 1.2)

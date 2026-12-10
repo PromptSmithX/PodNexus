@@ -85,6 +85,7 @@ class ChoiceOptionV1(Contract):
     label: Label
     color_hex: HexColor | None = None
     derivation: Literal["master", "recolor", "generate"]
+    prompt_intent: str | None = Field(None, min_length=1, max_length=600)
 
 
 def validate_options(options: list[ChoiceOptionV1], default: str | None) -> None:
@@ -148,7 +149,9 @@ class SupplierPinV1(Contract):
     supplier_match_id: UUID | None = None
     external_ids: dict[str, str] = Field(default_factory=dict)
     product_url: str | None = None
-    url_kind: Literal["product_detail", "catalog_fallback", "unknown"] = "unknown"
+    url_kind: Literal["product_detail", "catalog_fallback", "candidate_unverified", "unknown"] = (
+        "unknown"
+    )
     geometry_status: Literal["verified", "partial", "unknown"] = "unknown"
 
 
@@ -325,6 +328,10 @@ class PromptSetDraftV1(Contract):
 
 
 class TaskOperation(StrEnum):
+    REGION_MASK = "region_mask"
+    BASE_CUTOUT = "base_cutout"
+    EXTRACT_OVERLAY = "extract_overlay"
+    REGION_LAYER = "region_layer"
     GENERATE = "generate"
     NORMALIZE = "normalize"
     RECOLOR = "recolor"

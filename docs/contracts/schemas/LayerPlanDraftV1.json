@@ -80,6 +80,20 @@
           "minLength": 1,
           "title": "Label",
           "type": "string"
+        },
+        "prompt_intent": {
+          "anyOf": [
+            {
+              "maxLength": 600,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Prompt Intent"
         }
       },
       "required": [

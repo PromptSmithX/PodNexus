@@ -1,0 +1,105 @@
+"""SYNTHETIC character plans over the existing frozen plan format."""
+
+from test_planner import make_plan
+
+from app.artwork.character_graph import arrange_layers
+from app.artwork.contracts import LayerSpecV1, PromptSetDraftV1
+from app.artwork.task_graph import compile_task_graph, generation_keys
+
+
+def character_plan():
+    plan = make_plan()
+    box = dict(x=10, y=10, w=150, h=150)
+    plan.layers = [
+        LayerSpecV1(
+            id="character",
+            order=1,
+            type="image",
+            label="Original Character",
+            framing="box",
+            box=box,
+            role="base_character",
+        ),
+        LayerSpecV1(
+            id="skin",
+            order=2,
+            type="choice",
+            label="Skin Tone",
+            framing="box",
+            box=box,
+            role="part_skin",
+            default="warm",
+            options=[
+                dict(key="warm", label="Warm", derivation="master"),
+                dict(key="deep", label="Deep", derivation="recolor", color_hex="#704020"),
+            ],
+        ),
+        LayerSpecV1(
+            id="hair",
+            order=3,
+            type="choice",
+            label="Hair",
+            framing="box",
+            box=box,
+            role="part_hair",
+            default="bob",
+            options=[
+                dict(key="bob", label="Bob", derivation="master"),
+                dict(
+                    key="braid",
+                    label="Braid",
+                    derivation="generate",
+                    prompt_intent="Give her a side braid",
+                ),
+                dict(key="bob-red", label="Red Bob", derivation="recolor", color_hex="#a04020"),
+                dict(key="braid-red", label="Red Braid", derivation="recolor", color_hex="#a04020"),
+            ],
+        ),
+    ]
+    return plan
+
+
+def test_character_graph_probes_extraction_references_and_recolors():
+    plan = character_plan()
+    prompts = PromptSetDraftV1(
+        prompts=[
+            dict(task_key=k, prompt="Original SYNTHETIC character part")
+            for k in generation_keys(plan)
+        ]
+    )
+    graph = compile_task_graph(plan, prompts)
+    tasks = {t.task_key: t for t in graph.tasks}
+    assert tasks["base-character-master"].reference_task_keys == []
+    assert tasks["hair-region"].operation == "region_mask"
+    assert tasks["skin-region"].operation == "region_mask"
+    assert tasks["skin-region"].depends_on == ["base-character-master", "probe-skin"]
+    assert tasks["skin-region"].provider == "cpu"
+    assert tasks["skin-region"].budget_units == 0
+    assert tasks["base-character-cutout"].operation == "base_cutout"
+    assert tasks["skin-region"].output_role == "skin_region"
+    assert tasks["hair-braid-extract"].operation == "extract_overlay"
+    assert tasks["hair-braid"].depends_on == ["hair-braid-extract"]
+    assert tasks["hair-braid-red"].depends_on == ["hair-braid"]
+    assert tasks["hair-bob-red"].depends_on == ["hair-bob"]
+    assert all(
+        t.output_box == tasks["base-character-normalize"].output_box
+        for t in graph.tasks
+        if t.operation == "normalize"
+    )
+    for task in graph.tasks:
+        if task.operation == "generate" and task.task_key != "base-character-master":
+            assert task.reference_task_keys == ["base-character-master"]
+            assert "Change ONLY" in task.prompt.prompt
+            assert "reserved" not in task.prompt.prompt and "composition" not in task.prompt.prompt
+    assert "Give her a side braid" in tasks["hair-braid-master"].prompt.prompt
+
+
+def test_character_stack_repairs_boxes_and_keeps_noncharacters_unchanged():
+    plan = character_plan()
+    layers = list(reversed(plan.layers))
+    layers[0] = layers[0].model_copy(update={"box": None, "framing": "canvas"})
+    arranged = arrange_layers(layers)
+    assert [layer.role for layer in arranged] == ["base_character", "part_skin", "part_hair"]
+    assert all(layer.box == arranged[0].box for layer in arranged)
+    original = make_plan().layers
+    assert arrange_layers(original) is original

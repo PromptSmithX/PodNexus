@@ -575,6 +575,117 @@ def parse_teeinblue_campaign(
                 )
             )
 
+    # Expand actual two-level groups after dependency aggregation, keeping simple
+    # category groups and their stable keys unchanged.
+    expanded: list[PersonalizationField] = []
+    renamed: dict[str, str] = {}
+    for field_item in fields:
+        group_layer = next(
+            (
+                layer
+                for aw in artworks
+                for template in aw.get("data") or []
+                for layer in template.get("layers") or []
+                if isinstance(layer, dict)
+                and layer.get("type") == "group-clipart-categories"
+                and _canonical_field_key(layer, _layer_label(layer), cc_by_id) == field_item.key
+            ),
+            None,
+        )
+        group_id = group_layer.get("grouped_clipart") if group_layer else None
+        children = children_by_parent.get(group_id, []) if isinstance(group_id, int) else []
+        children = [child for child in children if child.get("options")]
+        if not children:
+            expanded.append(field_item)
+            continue
+        variants = list(dict.fromkeys(str(c.get("name") or "Option") for c in children))
+        styles: list[PersonalizationOption] = []
+        names: dict[str, int] = {}
+        for child in children:
+            variant = str(child.get("name") or "")
+            for index, option in enumerate(child.get("options") or []):
+                name = str(option.get("name") or f"Style {index + 1}")
+                name = (
+                    re.sub(
+                        r"(?<![A-Za-z0-9])" + re.escape(variant) + r"(?![A-Za-z0-9])",
+                        "",
+                        name,
+                        flags=re.IGNORECASE,
+                    ).strip(" -_")
+                    or f"Style {index + 1}"
+                )
+                canonical = _dedupe_key(name)
+                if canonical in names:
+                    continue
+                # Unrelated child naming conventions still share positional styles.
+                if child is not children[0] and index < len(styles):
+                    names[canonical] = index
+                    continue
+                if len(styles) >= 60:
+                    continue
+                names[canonical] = len(styles)
+                styles.append(
+                    PersonalizationOption(
+                        value_raw=name,
+                        label_raw=name,
+                        position=len(styles),
+                        thumbnail_ref=_cdn_url(option.get("thumbnail")),
+                    )
+                )
+        if len(variants) == 1:
+            expanded.append(field_item.model_copy(update={"options": styles}))
+            continue
+        variant_key = field_item.key + "_variant"
+        renamed[field_item.key] = variant_key
+        variant_options = [
+            PersonalizationOption(
+                value_raw=name,
+                label_raw=name,
+                position=i,
+                thumbnail_ref=_cdn_url(
+                    next(c for c in children if str(c.get("name") or "Option") == name).get(
+                        "thumbnail"
+                    )
+                ),
+            )
+            for i, name in enumerate(variants)
+        ]
+        expanded.append(
+            field_item.model_copy(
+                update={
+                    "key": variant_key,
+                    "label_raw": (field_item.label_raw or field_item.key) + " Variant",
+                    "options": variant_options,
+                }
+            )
+        )
+        visibility = field_item.visible_when if isinstance(field_item.visible_when, dict) else {}
+        expanded.append(
+            field_item.model_copy(
+                update={
+                    "key": field_item.key + "_style",
+                    "label_raw": (field_item.label_raw or field_item.key) + " Style",
+                    "options": styles,
+                    "visible_when": {**visibility, variant_key: variants},
+                }
+            )
+        )
+    fields = expanded
+    for field_item in fields:
+        if isinstance(field_item.visible_when, dict):
+            field_item.visible_when = {
+                renamed.get(key, key): condition_value
+                for key, condition_value in field_item.visible_when.items()
+            }
+        field_dependencies = field_item.constraints.get("varies_by")
+        if isinstance(field_dependencies, str):
+            field_item.constraints["varies_by"] = renamed.get(
+                field_dependencies, field_dependencies
+            )
+        elif isinstance(field_dependencies, list):
+            field_item.constraints["varies_by"] = [
+                renamed.get(key, key) if isinstance(key, str) else key for key in field_dependencies
+            ]
     has_personalization = len(fields) > 0
     root_ev = context.new_evidence(
         url=campaign_url,

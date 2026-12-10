@@ -714,3 +714,129 @@ uv run alembic heads
   M4C's own routes from `backend/tests/api/test_m4_stubs.py`.
 - No remaining blockers; live provider probes and live pilot execution require real
   credentials entered via `/setup` in M6.
+
+## M7 — character layer alignment (2026-12-11)
+
+Implemented the approved draw-on-owned-base → register → extract method in the
+existing artwork DAG/executor. Character plans receive hair/skin probes, CPU
+regions, cutout and skin masters, aligned style overlays, per-style recolors,
+one local regeneration attempt and explicit failed-option QA with partial draft
+exports. Non-character graphs retain their existing path. Planner v3/KEEP
+prompts, source two-level clipart groups, shared text-bearing preview inputs,
+English package titles and product-specific unverified supplier links are wired.
+
+Files: `backend/app/artwork/{character_graph,overlay,composer,contracts,executor,
+layer_planner,layra_export,package_validation,prompt_compiler,qa,task_graph}.py`,
+artwork prompt modules; Teeinblue parser; creative context/prompts; link resolver;
+supplier summary literals/model constraint; additive migration
+`b7a0f0000001_candidate_supplier_link.py`; backend dependency/lock; related unit,
+integration and migration tests; generated OpenAPI/JSON schemas/TypeScript client;
+`docs/contracts/artwork-plan-v1.md` and `docs/modules/m7-layer-align.md`.
+
+Decisions and approvals:
+
+- Main `699cf97` was already an ancestor of this worktree HEAD.
+- Prototype thresholds are defaults in `overlay.DEFAULTS`; no product-specific
+  processing rule or live provider call was introduced. The twelve existing
+  owned prototype edits were processed read-only with the port: 12/12 passed
+  registration/extraction; observed mask fractions 0.0041–0.1504 and inliers
+  496–985. Experiment files were not modified.
+- Hole filling uses the prototype's exterior flood seed. Optional white
+  defringing/enclosed-white removal was not added.
+- Character layout ordering and shared boxes are normalized during planning.
+  Combo recolors choose the style prefix; plain colour keys use the master style.
+  Failed branches remain persisted as failed/blocked, with tick `needs_review`
+  counters allowing other options to export; no failed asset is substituted.
+- Coordinator approvals `msg_33933935b5be`, `msg_21266c8b30eb` and
+  `msg_9c65638574f5` allow `candidate_unverified` in supplier literals/model check,
+  its new migration, schema/OpenAPI/client regeneration, and further strictly
+  required additive M7 contract changes. Added optional choice
+  `prompt_intent` because M7 requires individual option intents. Old contracts
+  and `catalog_fallback` rows still validate. Downgrade retains URLs/evidence and
+  maps the new kind to `unknown` before restoring the old constraint.
+- Only the generated frontend client changed; the coordinator owns UI label changes.
+- The first complete backend run found three stale assertions already failing on
+  archived unmodified `main` code/fixtures: sourcing count 6 (old expected 5),
+  Teeinblue CDN host now seeded, manifest image cap 12 (old boundary 5). Updated
+  those three tests to match existing production behavior and test the 12/13
+  image boundary; no production CLI/intelligence implementation was changed.
+
+Verification history (all pytest invocations serial, with
+`$env:TEST_DATABASE_URL='postgresql+psycopg://pod:pod@localhost:5432/pod_test_m7'`
+set explicitly; commands below run in `backend` unless noted):
+
+- `uv add 'opencv-python-headless==4.13.0.92'`, `uv sync --extra dev`,
+  `uv lock --check`: installed/locked the pinned headless OpenCV, lock check clean.
+- First unit selection failed at fixture setup because `.pytest_cache` did not
+  yet exist (144 errors); created that local cache directory and reran.
+- `uv run pytest -q tests/unit/artwork tests/unit/crawlers/test_teeinblue.py tests/unit/crawlers/test_teeinblue_groups.py tests/unit/suppliers/test_printify_connector.py --tb=short`:
+  **154 passed** at that stage, after updating parser/link/preview assertions.
+- First `uv run pytest -q --tb=short` (output captured to local temp):
+  **846 passed, 5 failed, 2 skipped in 593.90s**. Two new tests omitted required
+  `vision=None` and were fixed; the other three were the baseline assertions above.
+- Baseline diagnostic: `git -C .. archive --output <temp>/main.tar main backend/app backend/tests/fixtures`,
+  unpacked read-only under a new task temp directory, then
+  `uv run python $env:TEMP\m7_baseline_tests.py` (explicit M7 test DB) invokes
+  `pytest.main(['-q', 'tests/integration/e2e/test_vertical_slice.py::test_vertical_slice_demo_phase2_idempotent_and_review_brief', 'tests/integration/test_database.py::test_seed_merges_missing_hosts_into_existing_source', 'tests/unit/schemas/test_phase2_contracts.py::test_manifest_explicit_nulls_and_image_cap', '--tb=short'])`
+  with the archived `app` first on `sys.path`: **3 failed in 17.75s**, reproducing
+  those exact three stale assertions on main. Earlier diagnostic attempts used
+  an incorrect archive path / lacked fixture files and were not baseline proof.
+- `uv run pytest -q tests/integration/artwork/test_executor.py -k character tests/integration/migrations/test_m7_link_kind.py tests/unit/artwork/test_overlay.py tests/unit/artwork/test_character_graph.py --tb=short`:
+  **4 passed, 22 deselected** (the `-k` selection applies across all supplied paths).
+- Two broader mixed unit/integration selections failed collection because existing
+  bare `from conftest import migration_config` resolves the crawler conftest when
+  supplied alongside selected crawler test paths. Subsequent verification uses
+  separate selections and the normal whole-suite collection order.
+- `uv run python -m app.scripts.export_contract_schemas` and
+  `uv run python -m app.scripts.export_openapi`: regenerated current contracts.
+- `uv run ruff check .`: clean; `uv run mypy app`: **180 source files clean**;
+  `uv run alembic heads`: **b7a0f0000001 (head)**, single head.
+- Frontend `npm ci` installed dependencies; first `npm run gen:api` before install
+  failed because openapi-typescript was absent. After install, `npm run gen:api`,
+  `npm run lint`, `npm run typecheck`, `npm test`, `npm run build` all succeeded:
+  **86 tests across 11 files**, Next production build clean. No hand-edited frontend
+  implementation or model-generated business data was added.
+
+Additional completed selections:
+
+- `uv run pytest -q tests/integration/artwork tests/integration/migrations/test_m7_link_kind.py tests/integration/e2e/test_vertical_slice.py::test_vertical_slice_demo_phase2_idempotent_and_review_brief tests/integration/test_database.py::test_seed_merges_missing_hosts_into_existing_source --tb=short`:
+  **35 passed in 118.39s**. Includes real PostgreSQL/storage, one automatic
+  regeneration with distinct idempotency keys, terminal option failure and valid
+  partial ZIP, no replay duplicates, and URL-kind migration roundtrip.
+- `uv run pytest -q tests/unit/artwork tests/unit/crawlers/test_teeinblue.py tests/unit/crawlers/test_teeinblue_groups.py tests/unit/suppliers/test_printify_connector.py tests/unit/schemas/test_phase2_contracts.py --tb=short`:
+  **168 passed in 4.73s** at that stage. Later focused checks cover the final
+  whole-word variant stripping and corrupt-image QA guard.
+- Final formatting scope was the 31 touched Python files (including the new
+  files); `uv run ruff format --check <those files>`: **31 already formatted**.
+
+Final verification:
+
+- `$env:TEST_DATABASE_URL='postgresql+psycopg://pod:pod@localhost:5432/pod_test_m7'; uv run pytest -q --tb=short > $env:TEMP\m7-pytest-final.txt 2>&1`:
+  **856 passed, 2 skipped in 582.07s (0:09:42)**, exit 0.
+- During that run, final review tightened whole-word variant stripping, the
+  corrupt-image choice-QA guard, and restored the prototype's exact flood-hole
+  implementation. The last two regression cases were added after collection;
+  they and all affected unit suites were checked serially afterward with
+  `$env:TEST_DATABASE_URL='postgresql+psycopg://pod:pod@localhost:5432/pod_test_m7'; uv run pytest -q tests/unit/artwork tests/unit/crawlers/test_teeinblue.py tests/unit/crawlers/test_teeinblue_groups.py tests/unit/suppliers/test_printify_connector.py tests/unit/schemas/test_phase2_contracts.py --tb=short`:
+  **170 passed in 5.21s**, exit 0. Shift/rotation extraction exceeds 0.85 alpha
+  IoU, excludes deliberately redrawn face features and white background, and
+  checks ORB/ECC fallback, masks/cutout and exact recolor alpha preservation.
+- `uv run ruff check .`: **All checks passed**, exit 0.
+- `$files = @(git diff HEAD --name-only -- '*.py' | Where-Object { $_.StartsWith('backend/') } | ForEach-Object { $_.Substring(8) }); uv run ruff format --check $files`:
+  **31 files already formatted**, exit 0.
+- `uv run mypy app`: **180 source files clean**, exit 0.
+- `uv run alembic heads`: **b7a0f0000001 (head)**, single head, exit 0.
+- `uv lock --check`: **71 packages resolved**, lock current, exit 0.
+- `uv run python $env:TEMP\m7_local_cpu_check.py` was repeated against the final
+  CPU implementation: **12/12** pre-existing owned experiment edits passed;
+  no experiment writes or provider requests occurred.
+- Frontend `npm run gen:api` was repeated after final schema export, exit 0;
+  earlier lint/typecheck/86-test suite/production build were all green. Only the
+  generated client is included in this delivery.
+- `git diff --check` / staged whitespace check: clean.
+
+No unresolved worker test/lint/typecheck blocker remains. No real Gemini, Muse,
+Printify or competitor calls were made, and no push/merge was performed. The
+coordinator retains live visual acceptance, live supplier verification, any
+frontend unverified-link label adjustment, and Layra import verification;
+packages truthfully remain candidates with `waiting_layra_import`.

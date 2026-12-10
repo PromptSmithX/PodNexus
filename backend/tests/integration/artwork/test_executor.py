@@ -203,6 +203,122 @@ async def drain(env, provider=None):
     pytest.fail("DAG did not settle")
 
 
+@pytest.mark.parametrize("always_fail", [False, True])
+async def test_character_retry_option_failure_qa_and_partial_export(
+    environment, monkeypatch, always_fail
+):
+    from PIL import Image
+
+    from app.artwork import overlay, processors
+    from app.artwork.contracts import ArtworkPlanV1, LayerSpecV1, PromptSetDraftV1
+    from app.artwork.layra_export import export_package
+    from app.artwork.package_validation import validate_package_zip
+    from app.artwork.prompt_compiler import canonical_hash
+    from app.artwork.qa import run_artwork_qa
+    from app.artwork.task_graph import compile_task_graph, generation_keys, persist_task_graph
+
+    sessions, settings, store, (run_id, plan_id, _) = environment
+    with sessions.begin() as session:
+        row = session.get(ArtworkPlan, plan_id)
+        plan = ArtworkPlanV1.model_validate(row.plan)
+        plan.layers = [
+            LayerSpecV1(
+                id="character",
+                order=1,
+                type="image",
+                label="Original Character",
+                framing="canvas",
+                role="base_character",
+            ),
+            LayerSpecV1(
+                id="hair",
+                order=2,
+                type="choice",
+                label="Hair Style",
+                framing="canvas",
+                role="part_hair",
+                default="bob",
+                options=[
+                    dict(key="bob", label="Bob", derivation="master"),
+                    dict(key="braid", label="Braid", derivation="generate"),
+                ],
+            ),
+        ]
+        row.plan = plan.model_dump(mode="json")
+        row.plan_hash = canonical_hash(row.plan)
+        persist_task_graph(
+            session,
+            plan_id,
+            compile_task_graph(
+                plan,
+                PromptSetDraftV1(
+                    prompts=[
+                        dict(task_key=k, prompt="Original SYNTHETIC character part")
+                        for k in generation_keys(plan)
+                    ]
+                ),
+            ),
+        )
+    fixture = processors._png(Image.new("RGBA", (256, 256), (90, 40, 20, 180)))
+    mask = processors._png(Image.new("L", (256, 256), 255))
+    monkeypatch.setattr(overlay, "region_mask", lambda *args: mask)
+    monkeypatch.setattr(overlay, "base_cutout", lambda *args: fixture)
+    calls = 0
+
+    def extract(base, edit, **kwargs):
+        nonlocal calls
+        calls += 1
+        # One failing option, then retry; another style remains usable.
+        if calls == 1 or (always_fail and calls == 3):
+            raise processors.ProcessorError("overlay_empty")
+        return fixture, dict(matches=100, inliers=90, inlier_ratio=0.9, ecc=0.99, mask_fraction=0.1)
+
+    monkeypatch.setattr(overlay, "extract_overlay", extract)
+    provider = MockProvider()
+    for _ in range(80):
+        result = await tick(environment)
+        if result.done:
+            break
+        await process_next(
+            sessions,
+            settings,
+            store,
+            "SYNTHETIC-worker",
+            poll_interval=0,
+            workflow_run_id=run_id,
+            provider=provider,
+        )
+    assert result.done
+    with sessions() as session:
+        assert session.scalar(select(func.count()).select_from(ImageGeneration)) == 6
+        source = session.scalar(select(ArtworkTask).where(ArtworkTask.task_key == "hair-master"))
+        assert source.attempt == 2
+        images = list(session.scalars(select(ImageGeneration)))
+        assert len({image.idempotency_key for image in images}) == 6
+        assert all(image.reference_key for image in images if image.mode == "reference")
+        assert len([image for image in images if image.mode == "text"]) == 1
+    qa_id = await run_artwork_qa(sessions, settings, store, plan_id=plan_id, vision=None)
+    package_id = export_package(sessions, settings, store, plan_id=plan_id)
+    with sessions() as session:
+        qa = session.get(ArtworkQARun, qa_id)
+        package = session.get(ArtworkPackage, package_id)
+        assert validate_package_zip(store.get(package.zip_storage_key)).valid
+        assert any(c["check_id"] == "overlay_metrics" for c in qa.report["checks"])
+        failed = [c for c in qa.report["checks"] if c["check_id"] == "needs_review"]
+        assert bool(failed) == always_fail
+        if always_fail:
+            assert result.counters["needs_review"] == 2
+            from io import BytesIO
+            from zipfile import ZipFile
+
+            with ZipFile(BytesIO(store.get(package.zip_storage_key))) as archive:
+                assert not any(name.endswith("/bob.png") for name in archive.namelist())
+                assert any(name.endswith("/braid.png") for name in archive.namelist())
+    await tick(environment)
+    with sessions() as session:
+        assert session.scalar(select(func.count()).select_from(ImageGeneration)) == 6
+
+
 async def test_restart_no_duplicates_cpu_layers_and_multi_reference(environment):
     env = environment
     add_task(env, "master", "generate")

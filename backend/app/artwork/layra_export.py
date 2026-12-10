@@ -14,7 +14,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.artwork.composer import FONT_DIR, compose, jpeg
+from app.artwork.composer import FONT_DIR, compose, jpeg, preview_inputs
 from app.artwork.contracts import LayraManifestV0
 from app.artwork.package_validation import PackageValidationV1, validate_package_zip
 from app.artwork.qa import RULES_VERSION, digest, load_layers
@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 
 
 __all__ = ["export_package", "validate_package_zip", "PackageValidationV1"]
-EXPORTER_VERSION = "layra-export.v0.1"
+EXPORTER_VERSION = "layra-export.v0.2"
 
 
 def json_bytes(value: Any) -> bytes:
@@ -124,7 +124,7 @@ def export_package(
         )
         grade = "production" if production else "draft"
         title = (
-            str(revision.spec.get("title", "Original Artwork"))
+            str(revision.spec.get("title_en") or revision.spec.get("title") or "Original Artwork")
             if isinstance(revision.spec, dict)
             else "Original Artwork"
         )
@@ -190,6 +190,8 @@ def export_package(
                         "task_key": task.task_key,
                         "operation": task.operation,
                         "provider": task.provider,
+                        "state": task.state,
+                        "blocked_reason": task.blocked_reason,
                         "prompt": task_spec.get("prompt"),
                         "processors": task_spec.get("params", {}),
                     }
@@ -245,9 +247,7 @@ def export_package(
             )
         )
         files["manifest.json"] = manifest.model_dump_json().encode()
-        files["preview.jpg"] = jpeg(
-            compose(layers, plan.canvas, choices={}, texts={}, photo="none")
-        )
+        files["preview.jpg"] = jpeg(compose(layers, plan.canvas, **preview_inputs(layers)))
         checksums = {name: hashlib.sha256(data).hexdigest() for name, data in sorted(files.items())}
         product_url = plan.supplier.product_url
         if product_url:

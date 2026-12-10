@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from importlib import import_module
 from io import BytesIO
 from pathlib import Path
+from typing import TypedDict
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
@@ -42,6 +43,29 @@ class ComposeLayer:
     asset: bytes | None = None
     options: dict[str, bytes] = field(default_factory=dict)
     task_key: str | None = None
+
+
+class PreviewInputs(TypedDict):
+    choices: dict[str, str]
+    texts: dict[str, str]
+    photo: str
+
+
+def preview_inputs(layers: list[ComposeLayer]) -> PreviewInputs:
+    """Stable sample inputs, also reproducible from the exported manifest."""
+    return {
+        "choices": {
+            item.spec.id: item.spec.default or "" for item in layers if item.spec.type == "choice"
+        },
+        "texts": {
+            item.spec.id: ("Emily" if "name" in item.spec.label.casefold() else item.spec.label)[
+                : item.spec.max_length
+            ]
+            for item in layers
+            if item.spec.type == "text"
+        },
+        "photo": "portrait" if any(item.spec.type == "photo" for item in layers) else "none",
+    }
 
 
 def synthetic_photo(kind: str) -> Image.Image:

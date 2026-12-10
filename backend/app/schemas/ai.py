@@ -203,7 +203,9 @@ class TemplateReadinessV1(Contract):
 
 class BlankItem(Contract):
     geometry_status: Literal["verified", "partial", "unknown"] = "unknown"
-    url_kind: Literal["product_detail", "catalog_fallback", "unknown"] = "unknown"
+    url_kind: Literal["product_detail", "catalog_fallback", "candidate_unverified", "unknown"] = (
+        "unknown"
+    )
     product_url: str | None = None
     url_verified_at: datetime | None = None
     external_ids: dict[str, JsonValue] = Field(default_factory=dict)
@@ -224,7 +226,9 @@ class BlankItem(Contract):
 
 class BlankRevisionItem(Contract):
     geometry_status: Literal["verified", "partial", "unknown"] = "unknown"
-    url_kind: Literal["product_detail", "catalog_fallback", "unknown"] = "unknown"
+    url_kind: Literal["product_detail", "catalog_fallback", "candidate_unverified", "unknown"] = (
+        "unknown"
+    )
     product_url: str | None = None
     url_verified_at: datetime | None = None
     external_ids: dict[str, JsonValue] = Field(default_factory=dict)

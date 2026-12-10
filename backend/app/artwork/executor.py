@@ -13,7 +13,7 @@ from PIL import Image, ImageDraw
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.artwork import processors
+from app.artwork import overlay, processors
 from app.artwork.assets import save_asset
 from app.artwork.budget import QuotaExceeded, reserve_image, settle_image
 from app.artwork.contracts import ArtworkPlanV1, Box, TaskGraphV1, TaskSpecV1
@@ -41,6 +41,10 @@ from app.schemas.enums import BlockerCode
 from app.storage import ObjectStore
 
 EXECUTION_OPS = {
+    "region_mask",
+    "base_cutout",
+    "extract_overlay",
+    "region_layer",
     "generate",
     "normalize",
     "recolor",
@@ -177,7 +181,35 @@ def _cpu(
     layer = next((item for item in plan.layers if item.id == task.layer_id), None)
     meta: dict[str, Any] = {"processor": spec.operation, "params": spec.params}
     mime = "image/png"
-    if spec.operation == "normalize":
+    if spec.operation in {"region_mask", "base_cutout", "extract_overlay", "region_layer"}:
+        inputs = [store.get(parent.storage_key) for parent in parents]
+        if spec.operation == "region_mask":
+            data = overlay.region_mask(inputs[0], inputs[1])
+        elif spec.operation == "base_cutout":
+            data = overlay.base_cutout(inputs[0], inputs[1])
+        elif spec.operation == "region_layer":
+            data = overlay.region_layer(inputs[0], inputs[1])
+        else:
+            image = processors._load(inputs[0])
+            zone = spec.params.get("zone_box_normalized")
+            if not isinstance(zone, dict):
+                raise processors.ProcessorError("invalid_part_zone")
+            x, y, w, h = (float(str(zone[k])) for k in ("x", "y", "w", "h"))
+            data, details = overlay.extract_overlay(
+                inputs[0],
+                inputs[1],
+                part_kind=str(spec.params["part_kind"]),
+                zone_box_px=(
+                    round(x * image.width),
+                    round(y * image.height),
+                    round(w * image.width),
+                    round(h * image.height),
+                ),
+                hair_mask=inputs[2],
+                skin_mask=inputs[3],
+            )
+            meta.update(details)
+    elif spec.operation == "normalize":
         data, details = processors.normalize(data, target, fit=str(spec.params.get("fit", "cover")))
         meta.update(details)
     elif spec.operation == "recolor":
@@ -242,10 +274,11 @@ def _cpu(
         data,
         parents=parents,
         provenance=meta,
-        rights=parents[0].rights if parents else {"source": "processed"},
+        rights={**(parents[0].rights if parents else {}), "source": "processed"},
         mime=mime,
     )
     task.state = "succeeded"
+    task.blocked_reason = task.root_task_key = None
     task.finished_at = utcnow()
     _snapshot(session, task)
 
@@ -466,6 +499,12 @@ async def tick_plan(
                     task.state = "blocked"
                     task.blocked_reason = "BLOCKED_RIGHTS"
                     continue
+                if spec.params.get("edit_part") and spec.reference_task_keys != [
+                    "base-character-master"
+                ]:
+                    task.state = "blocked"
+                    task.blocked_reason = "BLOCKED_RIGHTS"
+                    continue
                 try:
                     reserve_image(session, settings, task, run_id)
                 except QuotaExceeded:
@@ -504,6 +543,26 @@ async def tick_plan(
                 try:
                     _cpu(session, store, task, spec, plan, tasks)
                 except (OSError, ValueError) as exc:
+                    if (
+                        spec.operation == "extract_overlay"
+                        and str(exc) in {"align_failed", "overlay_empty", "overlay_too_large"}
+                        and task.attempt < 2
+                    ):
+                        task.state = "failed"
+                        task.finished_at = utcnow()
+                        _snapshot(session, task, str(exc), retryable=True)
+                        source = tasks[str(spec.params["regenerate_task_key"])]
+                        for asset in session.scalars(
+                            select(ArtworkAsset).where(ArtworkAsset.task_id == source.id)
+                        ):
+                            asset.stale = True
+                        source.state = "queued"
+                        source.image_generation_id = None
+                        source.finished_at = None
+                        task.state = "waiting_dependencies"
+                        task.finished_at = None
+                        task.blocked_reason = str(exc)
+                        continue
                     _fail(
                         session,
                         task,
@@ -515,6 +574,21 @@ async def tick_plan(
         session.flush()
         execution = [t for t in tasks.values() if t.operation in EXECUTION_OPS]
         counts = dict(Counter(t.state for t in execution))
+        # Local option failures are visible in QA and persisted task counters,
+        # but do not stop the workflow from exporting other valid options.
+        if any(layer.role == "base_character" for layer in plan.layers):
+            review = [
+                t
+                for t in execution
+                if t.state in {"failed", "blocked"}
+                and t.blocked_reason in {"align_failed", "overlay_empty", "overlay_too_large"}
+                and t.layer_id is not None
+                and t.option_key is not None
+            ]
+            for task in review:
+                counts[task.state] -= 1
+            if review:
+                counts["needs_review"] = len(review)
         blocker = next(
             (
                 BlockerCode(str(t.blocked_reason))

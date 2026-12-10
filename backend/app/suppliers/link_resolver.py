@@ -35,17 +35,27 @@ async def resolve_link(
     if previous and previous.get("url_evidence", {}).get("fetched_at"):
         try:
             fetched = datetime.fromisoformat(previous["url_evidence"]["fetched_at"])
-            if fetched > now - timedelta(days=7):
+            cached = str(previous.get("product_url") or "")
+            product_prefix = f"https://printify.com/app/products/{blueprint.id}"
+            if (
+                (cached == product_prefix or cached.startswith(product_prefix + "/"))
+                and fetched > now - timedelta(days=7)
+                and previous.get("url_kind")
+                in {
+                    "product_detail",
+                    "candidate_unverified",
+                }
+            ):
                 return previous
         except (ValueError, TypeError):
             pass
     brand = str((blueprint.model_extra or {}).get("brand") or "")
-    candidate = (
-        f"https://printify.com/app/products/{blueprint.id}/{slug(brand)}/{slug(blueprint.title)}"
-    )
+    candidate = f"https://printify.com/app/products/{blueprint.id}"
+    if brand and blueprint.title.strip():
+        candidate += f"/{slug(brand)}/{slug(blueprint.title)}"
     result: dict[str, Any] = {
-        "product_url": FALLBACK,
-        "url_kind": "catalog_fallback",
+        "product_url": candidate,
+        "url_kind": "candidate_unverified",
         "url_verified_at": None,
         "url_evidence": {
             "status": None,

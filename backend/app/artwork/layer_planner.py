@@ -22,6 +22,7 @@ from app.ai.budget import (
 from app.ai.json_repair import validate_structured
 from app.ai.providers.mock import MockStructuredProvider
 from app.ai.usage import record_usage_event
+from app.artwork.character_graph import arrange_layers
 from app.artwork.contracts import (
     ArtworkPlanV1,
     Canvas,
@@ -204,8 +205,13 @@ def build_plan(
             regions.append(
                 ReservedRegionV1(id=item.id + "-reserved", kind=item.type.value, box=layer.box)
             )
+    layers = arrange_layers(layers)
     errors = validate_boxes(layers, canvas, geometry)
-    if blank.product_type and "ornament" in blank.product_type.casefold():
+    if (
+        blank.product_type
+        and "ornament" in blank.product_type.casefold()
+        and not any(layer.role == "base_character" for layer in layers)
+    ):
         by_id = {layer.id: layer for layer in layers}
         background = by_id.get("background")
         if (

@@ -6,6 +6,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.artwork import character_graph
 from app.artwork.contracts import (
     ArtworkPlanV1,
     Box,
@@ -25,8 +26,11 @@ def prefix(layer_id: str) -> str:
 
 
 def generation_keys(plan: ArtworkPlanV1) -> list[str]:
-    keys: list[str] = []
+    character = any(layer.role == "base_character" for layer in plan.layers)
+    keys: list[str] = character_graph.generation_keys(plan) if character else []
     for layer in plan.layers:
+        if character and (layer.role == "base_character" or layer.role.startswith("part_")):
+            continue
         base = prefix(layer.id)
         if layer.type in (LayerType.IMAGE, LayerType.CHOICE):
             keys.append(base + "-master")
@@ -45,6 +49,9 @@ def compile_task_graph(plan: ArtworkPlanV1, prompts: PromptSetDraftV1) -> TaskGr
         raise ValueError("generation_prompt_keys_mismatch")
     tasks: list[TaskSpecV1] = []
     assets: list[str] = []
+    character = any(layer.role == "base_character" for layer in plan.layers)
+    if character:
+        tasks, assets = character_graph.build(plan, drafts)
     canvas_box = Box(x=0, y=0, w=plan.canvas.width, h=plan.canvas.height)
     zones = [
         {
@@ -66,6 +73,8 @@ def compile_task_graph(plan: ArtworkPlanV1, prompts: PromptSetDraftV1) -> TaskGr
         return task
 
     for layer in plan.layers:
+        if character and (layer.role == "base_character" or layer.role.startswith("part_")):
+            continue
         base = prefix(layer.id)
         box = layer.box or canvas_box
         common: dict[str, Any] = {

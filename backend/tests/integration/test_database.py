@@ -104,7 +104,11 @@ def test_seed_merges_missing_hosts_into_existing_source(db_session):
         "www.pawfecthouse.com",
         "api.teeinblue.com",
     ]
-    assert source.config["image_cdn_hosts"] == ["cdn.shopify.com", "pawfecthouse.com"]
+    assert source.config["image_cdn_hosts"] == [
+        "cdn.shopify.com",
+        "pawfecthouse.com",
+        "cdn.teeinblue.com",
+    ]
 
 
 def test_partial_external_id_unique_and_null_allowed(db_session):

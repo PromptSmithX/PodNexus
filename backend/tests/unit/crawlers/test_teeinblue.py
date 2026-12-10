@@ -34,7 +34,7 @@ async def test_teeinblue_ceramic_campaign() -> None:
     assert result.has_personalization is True
     assert result.has_live_preview is True
     assert result.coverage == Coverage.COMPLETE_FOR_OBSERVED_SCOPE
-    assert len(result.fields) == 33
+    assert len(result.fields) == 45
 
     by_key = {f.key: f for f in result.fields}
     tpl = by_key["template"]
@@ -59,15 +59,15 @@ async def test_teeinblue_ceramic_campaign() -> None:
     assert quote.constraints.get("varies_by") == "choose_design_color"
     assert len(quote.options) == 8
 
-    outfit2 = by_key["choose_outfit_option_2"]
+    outfit2 = by_key["choose_outfit_option_2_variant"]
     assert [opt.value_raw for opt in outfit2.options] == ["Coat", "Dress"]
     assert outfit2.parent_group == "woman #2"
     assert outfit2.visible_when is None
 
-    hair1 = by_key["choose_hairstyle_1"]
-    hair2 = by_key["choose_hairstyle_2"]
-    assert hair1.label_raw == "Choose Hairstyle #1"
-    assert hair2.label_raw == "Choose Hair Style #2"
+    hair1 = by_key["choose_hairstyle_1_variant"]
+    hair2 = by_key["choose_hairstyle_2_variant"]
+    assert hair1.label_raw == "Choose Hairstyle #1 Variant"
+    assert hair2.label_raw == "Choose Hair Style #2 Variant"
     assert hair1.parent_group == "woman #1"
     assert hair2.parent_group == "woman #2"
     assert len(hair1.options) == 7
@@ -115,7 +115,7 @@ async def test_teeinblue_long_distance_acrylic_campaign() -> None:
     assert result.has_personalization is True
     assert result.has_live_preview is True
     assert result.coverage == Coverage.COMPLETE_FOR_OBSERVED_SCOPE
-    assert len(result.fields) == 10
+    assert len(result.fields) == 18
 
     by_key = {f.key: f for f in result.fields}
     tpl = by_key["template"]
@@ -127,20 +127,20 @@ async def test_teeinblue_long_distance_acrylic_campaign() -> None:
     assert quote.type == "radio"
     assert len(quote.options) == 7
 
-    state1 = by_key["choose_state_color_1"]
-    assert state1.label_raw == "Choose State Color #1"
+    state1 = by_key["choose_state_color_1_variant"]
+    assert state1.label_raw == "Choose State Color #1 Variant"
     assert state1.repeat_by == "template"
     assert state1.index == 1
     assert state1.parent_group == "state #1"
     assert state1.visible_when is None
 
-    state3 = by_key["choose_state_color_3"]
+    state3 = by_key["choose_state_color_3_variant"]
     assert state3.repeat_by == "template"
     assert state3.index == 3
     assert state3.parent_group == "state #3"
     assert state3.visible_when == {"template": ["3", "4", "5", "6", "7", "8"]}
 
-    state8 = by_key["choose_state_color_8"]
+    state8 = by_key["choose_state_color_8_variant"]
     assert state8.visible_when == {"template": ["8"]}
 
 

@@ -165,3 +165,18 @@ Shared blocker values are the nine `BlockerCode` members in `schemas/enums.py`;
 the new error payload is `{code,message,action,run_id,task_id,retryable}` with
 Vietnamese guidance. `not_implemented` is the stub code, outside the blocker enum.
 Connection input uses SecretStr; no response schema contains a secret field.
+
+## M7 additive character overlay support
+
+`TaskOperation` also accepts `region_mask`, `base_cutout`, `extract_overlay`,
+and `region_layer`; these are deterministic CPU operations with zero image
+budget. `ChoiceOptionV1.prompt_intent` is optional (null by default) and carries
+the original part-only option intent. Existing plans remain valid.
+
+Supplier pins and blank summaries also accept `candidate_unverified`, retaining
+`catalog_fallback` for old rows. Unverified links now retain their specific
+candidate product URL and warning. Migration `b7a0f0000001` widens the persisted
+blank URL-kind check without changing existing rows. Character task graphs,
+retry/partial-export policy and processor defaults are documented in
+`docs/modules/m7-layer-align.md`; JSON snapshots and generated API types reflect
+these additive fields and values.
