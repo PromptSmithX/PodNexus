@@ -1,7 +1,7 @@
 from typing import Literal
 from uuid import UUID
 
-from pydantic import Field, JsonValue
+from pydantic import Field, JsonValue, field_validator
 
 from app.schemas.enums import VisualRole
 from app.schemas.extraction import Contract
@@ -92,6 +92,13 @@ class VisualRequestV1(Contract):
 
 class ProductionV1(Contract):
     status: Literal["concept_only"]
+
+    @field_validator("status", mode="before")
+    @classmethod
+    def _system_owned_status(cls, value: object) -> str:
+        # The pipeline owns this field; a model answer like "ready" must not drop the idea.
+        return "concept_only"
+
     complexity: Literal["low", "medium", "high"]
     risks: list[str]
     designer_checks: list[str]

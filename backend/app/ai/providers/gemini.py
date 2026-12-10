@@ -20,6 +20,8 @@ class GeminiProvider:
     ) -> None:
         self.model = model
         self.timeout_seconds = timeout_seconds
+        self.retry_delays: tuple[float, ...] = (3.0, 8.0, 20.0, 40.0)
+        self.sleep = asyncio.sleep
         self.client = (
             client
             if client is not None
@@ -33,6 +35,18 @@ class GeminiProvider:
         return await self.generate(request)
 
     async def generate(self, request: StructuredRequest) -> StructuredResult:
+        # Google 503 "high demand" spikes are frequent and short: wait and retry in place
+        # instead of burning a whole stage attempt.
+        for delay in (*self.retry_delays, None):
+            try:
+                return await self._generate_once(request)
+            except AIProviderError as exc:
+                if delay is None or exc.code not in {"unavailable", "rate_limited"}:
+                    raise
+                await self.sleep(max(delay, exc.retry_after or 0))
+        raise AssertionError("unreachable")
+
+    async def _generate_once(self, request: StructuredRequest) -> StructuredResult:
         started = time.monotonic()
         # JSON string encoding ensures untrusted text cannot terminate the data block.
         parts = [

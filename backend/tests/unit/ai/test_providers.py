@@ -107,12 +107,34 @@ async def test_gemini_request_shape_and_usage():
     ],
 )
 async def test_error_mapping_is_sanitized(error, expected, retryable):
-    fake, _ = client(error=error)
+    fake, call = client(error=error)
     provider = GeminiProvider(api_key="test", model="test-model", client=fake)
+    provider.sleep = AsyncMock()
     with pytest.raises(AIProviderError) as caught:
         await provider.generate(request())
     assert caught.value.code == expected and caught.value.retryable is retryable
+    # Temporary overload/throttling is retried in place before giving up; others fail fast.
+    expected_calls = (
+        len(provider.retry_delays) + 1 if expected in {"unavailable", "rate_limited"} else 1
+    )
+    assert call.await_count == expected_calls
     assert "secret" not in str(caught.value)
+
+
+async def test_gemini_503_then_success_is_retried_in_place():
+    ok = SimpleNamespace(
+        text='{"a": 1}',
+        prompt_feedback=None,
+        candidates=[SimpleNamespace(finish_reason=SimpleNamespace(value="STOP"))],
+        usage_metadata=SimpleNamespace(prompt_token_count=1, candidates_token_count=1),
+    )
+    fake, call = client()
+    call.side_effect = [errors.ServerError(503, {"error": {"message": "busy"}}), ok]
+    provider = GeminiProvider(api_key="test", model="test-model", client=fake)
+    provider.sleep = AsyncMock()
+    result = await provider.generate(request())
+    assert result.parsed_json == {"a": 1}
+    assert call.await_count == 2 and provider.sleep.await_count == 1
 
 
 @pytest.mark.parametrize(
