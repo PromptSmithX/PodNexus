@@ -1,8 +1,11 @@
 import { api } from "./client";
 import type { components, operations } from "./generated";
 
-export type Schema<K extends keyof components["schemas"]> =
-  components["schemas"][K];
+// Keep the established read-model alias when OpenAPI separates input/output schemas.
+type Schemas = components["schemas"] & {
+  ProductIdeaSpecV1: components["schemas"]["ProductIdeaSpecV1-Output"];
+};
+export type Schema<K extends keyof Schemas> = Schemas[K];
 export type ProductQuery = NonNullable<
   operations["products_api_v1_products_get"]["parameters"]["query"]
 >;

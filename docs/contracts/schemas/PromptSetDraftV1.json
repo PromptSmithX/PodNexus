@@ -1,0 +1,57 @@
+{
+  "$defs": {
+    "TaskPromptDraftV1": {
+      "additionalProperties": false,
+      "properties": {
+        "negative_constraints": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 12,
+          "title": "Negative Constraints",
+          "type": "array"
+        },
+        "prompt": {
+          "maxLength": 1800,
+          "minLength": 1,
+          "title": "Prompt",
+          "type": "string"
+        },
+        "qa_expectations": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Qa Expectations",
+          "type": "array"
+        },
+        "task_key": {
+          "maxLength": 48,
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "title": "Task Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_key",
+        "prompt"
+      ],
+      "title": "TaskPromptDraftV1",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "prompts": {
+      "items": {
+        "$ref": "#/$defs/TaskPromptDraftV1"
+      },
+      "title": "Prompts",
+      "type": "array"
+    }
+  },
+  "required": [
+    "prompts"
+  ],
+  "title": "PromptSetDraftV1",
+  "type": "object"
+}

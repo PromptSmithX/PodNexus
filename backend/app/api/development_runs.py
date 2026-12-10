@@ -6,12 +6,14 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
+from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.auth import Principal, authenticate, require_admin
 from app.api.pagination import cursor_scope, paginate
 from app.api.run_control import invoke
+from app.api.setup import STUB_ERRORS, artwork_not_implemented
 from app.core.settings import Settings, get_settings
 from app.db import get_session
 from app.models import (
@@ -83,9 +85,7 @@ TERMINAL_STAGE_STATES = {
 def _build_run_detail_metrics(
     session: Session, run_id: UUID
 ) -> tuple[list[WorkflowStageSummary], WorkflowSpendSummary]:
-    jobs = list(
-        session.scalars(select(WorkflowStageJob).where(WorkflowStageJob.run_id == run_id))
-    )
+    jobs = list(session.scalars(select(WorkflowStageJob).where(WorkflowStageJob.run_id == run_id)))
     events = list(
         session.scalars(
             select(WorkflowEvent).where(
@@ -97,9 +97,7 @@ def _build_run_detail_metrics(
     reservations = list(
         session.execute(
             select(AIBudgetReservation, WorkflowStageJob.stage)
-            .outerjoin(
-                WorkflowStageJob, WorkflowStageJob.id == AIBudgetReservation.stage_job_id
-            )
+            .outerjoin(WorkflowStageJob, WorkflowStageJob.id == AIBudgetReservation.stage_job_id)
             .where(AIBudgetReservation.workflow_run_id == run_id)
         ).all()
     )
@@ -352,3 +350,14 @@ def post_development_jobs_id_retry(
         ),
     )
     return StageRetryResult(id=job.id, run_id=job.run_id, state=job.state.value)
+
+
+@router.post(
+    "/development-runs/{id}/resume",
+    status_code=202,
+    response_model=DevelopmentRunItem,
+    responses=STUB_ERRORS,
+    dependencies=[Depends(require_admin)],
+)
+def resume_development_run(id: UUID) -> JSONResponse:
+    return artwork_not_implemented(run_id=id)

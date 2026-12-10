@@ -1,0 +1,343 @@
+{
+  "$defs": {
+    "ArtDirectionV1": {
+      "additionalProperties": false,
+      "properties": {
+        "forbid_baked_personalization": {
+          "const": true,
+          "default": true,
+          "title": "Forbid Baked Personalization",
+          "type": "boolean"
+        },
+        "lighting": {
+          "title": "Lighting",
+          "type": "string"
+        },
+        "motifs": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Motifs",
+          "type": "array"
+        },
+        "palette": {
+          "items": {
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "type": "string"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "Palette",
+          "type": "array"
+        },
+        "style": {
+          "title": "Style",
+          "type": "string"
+        }
+      },
+      "required": [
+        "style",
+        "palette",
+        "lighting",
+        "motifs"
+      ],
+      "title": "ArtDirectionV1",
+      "type": "object"
+    },
+    "ChoiceOptionV1": {
+      "additionalProperties": false,
+      "properties": {
+        "color_hex": {
+          "anyOf": [
+            {
+              "pattern": "^#[0-9a-fA-F]{6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Color Hex"
+        },
+        "derivation": {
+          "enum": [
+            "master",
+            "recolor",
+            "generate"
+          ],
+          "title": "Derivation",
+          "type": "string"
+        },
+        "key": {
+          "maxLength": 48,
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "title": "Key",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "label",
+        "derivation"
+      ],
+      "title": "ChoiceOptionV1",
+      "type": "object"
+    },
+    "DraftLayerV1": {
+      "additionalProperties": false,
+      "properties": {
+        "align": {
+          "anyOf": [
+            {
+              "enum": [
+                "left",
+                "center",
+                "right"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Align"
+        },
+        "box": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NormBox"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "color": {
+          "anyOf": [
+            {
+              "pattern": "^#[0-9a-fA-F]{6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Color"
+        },
+        "default": {
+          "anyOf": [
+            {
+              "maxLength": 48,
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Default"
+        },
+        "fit": {
+          "anyOf": [
+            {
+              "enum": [
+                "cover",
+                "contain"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fit"
+        },
+        "framing": {
+          "$ref": "#/$defs/Framing"
+        },
+        "id": {
+          "maxLength": 48,
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "mask_shape": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MaskShape"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "max_length": {
+          "anyOf": [
+            {
+              "maximum": 64,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Length"
+        },
+        "options": {
+          "items": {
+            "$ref": "#/$defs/ChoiceOptionV1"
+          },
+          "title": "Options",
+          "type": "array"
+        },
+        "prompt_intent": {
+          "anyOf": [
+            {
+              "maxLength": 600,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Prompt Intent"
+        },
+        "role": {
+          "title": "Role",
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/$defs/LayerType"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "label",
+        "role",
+        "framing"
+      ],
+      "title": "DraftLayerV1",
+      "type": "object"
+    },
+    "Framing": {
+      "enum": [
+        "canvas",
+        "box"
+      ],
+      "title": "Framing",
+      "type": "string"
+    },
+    "LayerType": {
+      "enum": [
+        "image",
+        "choice",
+        "photo",
+        "text"
+      ],
+      "title": "LayerType",
+      "type": "string"
+    },
+    "MaskShape": {
+      "enum": [
+        "rect",
+        "rounded_rect",
+        "ellipse"
+      ],
+      "title": "MaskShape",
+      "type": "string"
+    },
+    "NormBox": {
+      "additionalProperties": false,
+      "properties": {
+        "h": {
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "H",
+          "type": "number"
+        },
+        "w": {
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "W",
+          "type": "number"
+        },
+        "x": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Y",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ],
+      "title": "NormBox",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "art_direction": {
+      "$ref": "#/$defs/ArtDirectionV1"
+    },
+    "concept_title": {
+      "title": "Concept Title",
+      "type": "string"
+    },
+    "layers": {
+      "items": {
+        "$ref": "#/$defs/DraftLayerV1"
+      },
+      "minItems": 1,
+      "title": "Layers",
+      "type": "array"
+    },
+    "notes": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Notes",
+      "type": "array"
+    }
+  },
+  "required": [
+    "concept_title",
+    "art_direction",
+    "layers"
+  ],
+  "title": "LayerPlanDraftV1",
+  "type": "object"
+}

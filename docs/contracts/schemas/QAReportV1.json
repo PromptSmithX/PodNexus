@@ -1,0 +1,174 @@
+{
+  "$defs": {
+    "JsonValue": {},
+    "QACheckResultV1": {
+      "additionalProperties": false,
+      "properties": {
+        "affected_layer_ids": {
+          "items": {
+            "maxLength": 48,
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "type": "string"
+          },
+          "title": "Affected Layer Ids",
+          "type": "array"
+        },
+        "affected_task_keys": {
+          "items": {
+            "maxLength": 48,
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "type": "string"
+          },
+          "title": "Affected Task Keys",
+          "type": "array"
+        },
+        "check_id": {
+          "title": "Check Id",
+          "type": "string"
+        },
+        "check_version": {
+          "title": "Check Version",
+          "type": "string"
+        },
+        "evidence": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Evidence",
+          "type": "object"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "severity": {
+          "$ref": "#/$defs/QASeverity"
+        },
+        "status": {
+          "$ref": "#/$defs/QAStatus"
+        }
+      },
+      "required": [
+        "check_id",
+        "check_version",
+        "status",
+        "severity",
+        "message"
+      ],
+      "title": "QACheckResultV1",
+      "type": "object"
+    },
+    "QAPreviewV1": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "maxLength": 48,
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "title": "Key",
+          "type": "string"
+        },
+        "kind": {
+          "const": "qa_preview",
+          "default": "qa_preview",
+          "title": "Kind",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "storage_key": {
+          "title": "Storage Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "label",
+        "storage_key"
+      ],
+      "title": "QAPreviewV1",
+      "type": "object"
+    },
+    "QASeverity": {
+      "enum": [
+        "critical",
+        "major",
+        "minor"
+      ],
+      "title": "QASeverity",
+      "type": "string"
+    },
+    "QAStatus": {
+      "enum": [
+        "pass",
+        "warn",
+        "fail",
+        "unknown"
+      ],
+      "title": "QAStatus",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "asset_hashes": {
+      "additionalProperties": {
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "title": "Asset Hashes",
+      "type": "object"
+    },
+    "checks": {
+      "items": {
+        "$ref": "#/$defs/QACheckResultV1"
+      },
+      "title": "Checks",
+      "type": "array"
+    },
+    "overall": {
+      "$ref": "#/$defs/QAStatus",
+      "default": "unknown"
+    },
+    "plan_hash": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Plan Hash",
+      "type": "string"
+    },
+    "previews": {
+      "items": {
+        "$ref": "#/$defs/QAPreviewV1"
+      },
+      "title": "Previews",
+      "type": "array"
+    },
+    "schema_version": {
+      "const": "artwork-qa.v1",
+      "default": "artwork-qa.v1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "visual_qa": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Visual Qa"
+    }
+  },
+  "required": [
+    "plan_hash",
+    "checks"
+  ],
+  "title": "QAReportV1",
+  "type": "object"
+}

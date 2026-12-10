@@ -53,7 +53,20 @@ def test_migration_upgrade_downgrade_upgrade(database_url, db_engine):
         "raw_documents",
     }
     assert original_tables.issubset(Base.metadata.tables)
-    assert len(Base.metadata.tables) == 37
+    new_tables = {
+        "app_settings",
+        "supplier_sync_runs",
+        "artwork_plans",
+        "artwork_tasks",
+        "artwork_task_attempts",
+        "artwork_assets",
+        "artwork_qa_runs",
+        "artwork_packages",
+        "layra_receipts",
+        "provider_quota_reservations",
+    }
+    assert new_tables.issubset(Base.metadata.tables)
+    assert len(Base.metadata.tables) == 47
 
 
 def test_seed_is_idempotent_and_ready_for_live(db_session):

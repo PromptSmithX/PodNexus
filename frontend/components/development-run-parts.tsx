@@ -10,6 +10,14 @@ import { Button } from "./ui/button";
 import { Modal } from "./ui/dialog";
 
 const counterLabels: Record<keyof Schema<"RunCountersV2">, string> = {
+  plans_created: "Kế hoạch đã tạo",
+  tasks_succeeded: "Tác vụ hoàn thành",
+  tasks_failed: "Tác vụ thất bại",
+  tasks_blocked: "Tác vụ bị chặn",
+  muse_submissions: "Lượt gửi Muse",
+  assets_created: "Tài nguyên đã tạo",
+  qa_passed: "QA đạt",
+  packages_validated: "Gói đã xác thực",
   eligible: "Đủ điều kiện",
   analyzed: "Đã phân tích",
   matched: "Đã ghép phôi",

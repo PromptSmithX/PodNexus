@@ -237,6 +237,10 @@ class StageName(StrEnum):
     MATCH_BLANK = "match_blank"
     PROPOSE = "propose"
     VALIDATE = "validate"
+    PLAN_ARTWORK = "plan_artwork"
+    EXECUTE_ARTWORK = "execute_artwork"
+    COMPOSE_QA = "compose_qa"
+    EXPORT_PACKAGE = "export_package"
     GENERATE_VISUAL = "generate_visual"
     VISUAL_QA = "visual_qa"
     PUBLISH_TO_REVIEW_FEED = "publish_to_review_feed"
@@ -265,3 +269,32 @@ class ReservationStatus(StrEnum):
     CONSUMED = "consumed"
     RELEASED = "released"
     UNCERTAIN = "uncertain"
+
+
+class RunProfile(StrEnum):
+    LEGACY = "legacy"
+    OFFLINE = "offline"
+    PILOT = "pilot"
+    DAILY = "daily"
+
+
+class PipelineKind(StrEnum):
+    LEGACY = "legacy"
+    LAYER_FIRST = "layer_first"
+
+
+class MarketMode(StrEnum):
+    EXISTING = "existing"
+    REFRESH_AUTHORIZED = "refresh_authorized"
+
+
+class BlockerCode(StrEnum):
+    BLOCKED_NO_CREDENTIALS = "BLOCKED_NO_CREDENTIALS"
+    BLOCKED_SOURCE_PERMISSION = "BLOCKED_SOURCE_PERMISSION"
+    BLOCKED_MUSE_AUTH = "BLOCKED_MUSE_AUTH"
+    BLOCKED_MUSE_CAPABILITY = "BLOCKED_MUSE_CAPABILITY"
+    BLOCKED_BUDGET = "BLOCKED_BUDGET"
+    BLOCKED_NO_MATCH = "BLOCKED_NO_MATCH"
+    BLOCKED_GEOMETRY = "BLOCKED_GEOMETRY"
+    BLOCKED_RIGHTS = "BLOCKED_RIGHTS"
+    WAITING_LAYRA_IMPORT = "WAITING_LAYRA_IMPORT"

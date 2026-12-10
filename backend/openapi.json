@@ -4676,6 +4676,228 @@
         }
       }
     },
+    "/api/v1/suppliers/{id}/sync-runs": {
+      "post": {
+        "summary": "Post Supplier Sync",
+        "operationId": "post_supplier_sync_api_v1_suppliers__id__sync_runs_post",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierSyncRunV1"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtworkErrorV1"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        }
+      },
+      "get": {
+        "summary": "Get Supplier Syncs",
+        "operationId": "get_supplier_syncs_api_v1_suppliers__id__sync_runs_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SupplierSyncRunV1"
+                  },
+                  "title": "Response Get Supplier Syncs Api V1 Suppliers  Id  Sync Runs Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtworkErrorV1"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        }
+      }
+    },
+    "/api/v1/suppliers/{id}/sync-runs/{run_id}": {
+      "get": {
+        "summary": "Get Supplier Sync",
+        "operationId": "get_supplier_sync_api_v1_suppliers__id__sync_runs__run_id__get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierSyncRunV1"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtworkErrorV1"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        }
+      }
+    },
     "/api/v1/ideas": {
       "get": {
         "summary": "Get Ideas",
@@ -6010,6 +6232,76 @@
         }
       }
     },
+    "/api/v1/development-runs/{id}/resume": {
+      "post": {
+        "summary": "Resume Development Run",
+        "operationId": "resume_development_run_api_v1_development_runs__id__resume_post",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevelopmentRunItem"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtworkErrorV1"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        }
+      }
+    },
     "/api/v1/ai/providers/status": {
       "get": {
         "summary": "Get Ai Providers Status",
@@ -6156,6 +6448,776 @@
               }
             },
             "description": "Not Implemented"
+          }
+        }
+      }
+    },
+    "/api/v1/setup/status": {
+      "get": {
+        "tags": [
+          "setup"
+        ],
+        "summary": "Get Setup Status",
+        "operationId": "get_setup_status_api_v1_setup_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupStatusV1"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtworkErrorV1"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/settings/connections/{provider}": {
+      "put": {
+        "tags": [
+          "setup"
+        ],
+        "summary": "Put Connection",
+        "operationId": "put_connection_api_v1_settings_connections__provider__put",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "gemini",
+                "printify",
+                "muse"
+              ],
+              "type": "string",
+              "title": "Provider"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionUpdateV1"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionStatusV1"
+                }
+              }
+            }
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtworkErrorV1"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/settings/connections/{provider}/check": {
+      "post": {
+        "tags": [
+          "setup"
+        ],
+        "summary": "Check Connection",
+        "operationId": "check_connection_api_v1_settings_connections__provider__check_post",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "gemini",
+                "printify",
+                "muse"
+              ],
+              "type": "string",
+              "title": "Provider"
+            }
+          },
+          {
+            "name": "live",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Live"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionStatusV1"
+                }
+              }
+            }
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtworkErrorV1"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/settings/budgets": {
+      "put": {
+        "tags": [
+          "setup"
+        ],
+        "summary": "Put Budgets",
+        "operationId": "put_budgets_api_v1_settings_budgets_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BudgetSettingsV1-Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetSettingsV1-Output"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtworkErrorV1"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ideas/{id}/artwork-plan": {
+      "get": {
+        "tags": [
+          "artwork"
+        ],
+        "summary": "Get Artwork Plan",
+        "operationId": "get_artwork_plan_api_v1_ideas__id__artwork_plan_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtworkPlanViewV1"
+                }
+              }
+            }
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtworkErrorV1"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ideas/{id}/artwork-assets": {
+      "get": {
+        "tags": [
+          "artwork"
+        ],
+        "summary": "Get Artwork Assets",
+        "operationId": "get_artwork_assets_api_v1_ideas__id__artwork_assets_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ArtworkAssetViewV1"
+                  },
+                  "title": "Response Get Artwork Assets Api V1 Ideas  Id  Artwork Assets Get"
+                }
+              }
+            }
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtworkErrorV1"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/artwork-assets/{asset_id}/content": {
+      "get": {
+        "tags": [
+          "artwork"
+        ],
+        "summary": "Get Artwork Content",
+        "operationId": "get_artwork_content_api_v1_artwork_assets__asset_id__content_get",
+        "parameters": [
+          {
+            "name": "asset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Asset Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtworkErrorV1"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ideas/{id}/artwork-tasks/{task_key}/retry": {
+      "post": {
+        "tags": [
+          "artwork"
+        ],
+        "summary": "Retry Artwork Task",
+        "operationId": "retry_artwork_task_api_v1_ideas__id__artwork_tasks__task_key__retry_post",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          },
+          {
+            "name": "task_key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArtworkRetryV1"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtworkTaskViewV1"
+                }
+              }
+            }
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtworkErrorV1"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ideas/{id}/artwork-qa": {
+      "get": {
+        "tags": [
+          "artwork"
+        ],
+        "summary": "Get Artwork Qa",
+        "operationId": "get_artwork_qa_api_v1_ideas__id__artwork_qa_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QAReportViewV1"
+                }
+              }
+            }
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtworkErrorV1"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ideas/{id}/artwork-preview": {
+      "post": {
+        "tags": [
+          "artwork"
+        ],
+        "summary": "Post Artwork Preview",
+        "operationId": "post_artwork_preview_api_v1_ideas__id__artwork_preview_post",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArtworkPreviewV1"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtworkErrorV1"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ideas/{id}/packages": {
+      "get": {
+        "tags": [
+          "artwork"
+        ],
+        "summary": "Get Artwork Packages",
+        "operationId": "get_artwork_packages_api_v1_ideas__id__packages_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ArtworkPackageViewV1"
+                  },
+                  "title": "Response Get Artwork Packages Api V1 Ideas  Id  Packages Get"
+                }
+              }
+            }
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtworkErrorV1"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ideas/{id}/packages/{package_id}/download": {
+      "get": {
+        "tags": [
+          "artwork"
+        ],
+        "summary": "Download Artwork Package",
+        "operationId": "download_artwork_package_api_v1_ideas__id__packages__package_id__download_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          },
+          {
+            "name": "package_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Package Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtworkErrorV1"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/automation/schedule": {
+      "get": {
+        "tags": [
+          "automation"
+        ],
+        "summary": "Get Schedule",
+        "operationId": "get_schedule_api_v1_automation_schedule_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationScheduleV1"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtworkErrorV1"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "automation"
+        ],
+        "summary": "Put Schedule",
+        "operationId": "put_schedule_api_v1_automation_schedule_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomationScheduleV1"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationScheduleV1"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtworkErrorV1"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
         }
       }
@@ -6574,7 +7636,7 @@
         ],
         "title": "AnalysisStatus"
       },
-      "ArtDirectionV1": {
+      "ArtDirectionV1-Input": {
         "properties": {
           "style": {
             "type": "string",
@@ -6605,6 +7667,558 @@
           "typography"
         ],
         "title": "ArtDirectionV1"
+      },
+      "ArtworkAssetViewV1": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "layer_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 48,
+                "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Layer Id"
+          },
+          "option_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 48,
+                "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Option Key"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "mime": {
+            "type": "string",
+            "title": "Mime"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "has_alpha": {
+            "type": "boolean",
+            "title": "Has Alpha"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          },
+          "stale": {
+            "type": "boolean",
+            "title": "Stale"
+          },
+          "provenance": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Provenance"
+          },
+          "download_url": {
+            "type": "string",
+            "title": "Download Url"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "role",
+          "mime",
+          "has_alpha",
+          "sha256",
+          "stale",
+          "provenance",
+          "download_url"
+        ],
+        "title": "ArtworkAssetViewV1"
+      },
+      "ArtworkErrorV1": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "action": {
+            "type": "string",
+            "title": "Action"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "retryable": {
+            "type": "boolean",
+            "title": "Retryable",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "action"
+        ],
+        "title": "ArtworkErrorV1"
+      },
+      "ArtworkPackageViewV1": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "plan_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Plan Id"
+          },
+          "idea_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Idea Id"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PackageStatus"
+          },
+          "layra_status": {
+            "$ref": "#/components/schemas/LayraStatus"
+          },
+          "manifest": {
+            "$ref": "#/components/schemas/LayraManifestV0"
+          },
+          "manifest_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manifest Sha256"
+          },
+          "zip_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zip Sha256"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          },
+          "validation": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Validation"
+          },
+          "stale": {
+            "type": "boolean",
+            "title": "Stale"
+          },
+          "download_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Download Url"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "plan_id",
+          "idea_id",
+          "version",
+          "status",
+          "layra_status",
+          "manifest",
+          "validation",
+          "stale"
+        ],
+        "title": "ArtworkPackageViewV1"
+      },
+      "ArtworkPlanV1": {
+        "properties": {
+          "schema_version": {
+            "type": "string",
+            "const": "artwork-plan.v1",
+            "title": "Schema Version",
+            "default": "artwork-plan.v1"
+          },
+          "idea_revision_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Idea Revision Id"
+          },
+          "supplier": {
+            "$ref": "#/components/schemas/SupplierPinV1"
+          },
+          "canvas": {
+            "$ref": "#/components/schemas/Canvas"
+          },
+          "print": {
+            "$ref": "#/components/schemas/PrintSpecV1"
+          },
+          "art_direction": {
+            "$ref": "#/components/schemas/app__artwork__contracts__ArtDirectionV1"
+          },
+          "layers": {
+            "items": {
+              "$ref": "#/components/schemas/LayerSpecV1"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Layers"
+          },
+          "reserved_regions": {
+            "items": {
+              "$ref": "#/components/schemas/ReservedRegionV1"
+            },
+            "type": "array",
+            "title": "Reserved Regions"
+          },
+          "mockup": {
+            "$ref": "#/components/schemas/MockupSpecV1"
+          },
+          "package_grade": {
+            "type": "string",
+            "enum": [
+              "production",
+              "draft"
+            ],
+            "title": "Package Grade"
+          },
+          "blockers": {
+            "items": {
+              "$ref": "#/components/schemas/BlockerCode"
+            },
+            "type": "array",
+            "title": "Blockers"
+          },
+          "prompt_version": {
+            "type": "string",
+            "title": "Prompt Version"
+          },
+          "planner_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planner Model"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "idea_revision_id",
+          "supplier",
+          "canvas",
+          "print",
+          "art_direction",
+          "layers",
+          "mockup",
+          "package_grade",
+          "prompt_version"
+        ],
+        "title": "ArtworkPlanV1"
+      },
+      "ArtworkPlanViewV1": {
+        "properties": {
+          "plan": {
+            "$ref": "#/components/schemas/ArtworkPlanV1"
+          },
+          "plan_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Plan Id"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "executable",
+              "blocked",
+              "superseded"
+            ],
+            "title": "Status"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/ArtworkTaskViewV1"
+            },
+            "type": "array",
+            "title": "Tasks"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "plan",
+          "plan_id",
+          "revision",
+          "status",
+          "tasks"
+        ],
+        "title": "ArtworkPlanViewV1"
+      },
+      "ArtworkPreviewV1": {
+        "properties": {
+          "choices": {
+            "patternProperties": {
+              "^[a-z0-9]+(-[a-z0-9]+)*$": {
+                "type": "string",
+                "maxLength": 48,
+                "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+              }
+            },
+            "propertyNames": {
+              "maxLength": 48
+            },
+            "type": "object",
+            "title": "Choices"
+          },
+          "texts": {
+            "patternProperties": {
+              "^[a-z0-9]+(-[a-z0-9]+)*$": {
+                "type": "string"
+              }
+            },
+            "propertyNames": {
+              "maxLength": 48
+            },
+            "type": "object",
+            "title": "Texts"
+          },
+          "photo": {
+            "type": "string",
+            "enum": [
+              "portrait",
+              "landscape",
+              "none"
+            ],
+            "title": "Photo",
+            "default": "none"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ArtworkPreviewV1"
+      },
+      "ArtworkRetryV1": {
+        "properties": {
+          "confirm_ambiguous": {
+            "type": "boolean",
+            "title": "Confirm Ambiguous",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ArtworkRetryV1"
+      },
+      "ArtworkTaskViewV1": {
+        "properties": {
+          "task_key": {
+            "type": "string",
+            "maxLength": 48,
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "title": "Task Key"
+          },
+          "operation": {
+            "$ref": "#/components/schemas/TaskOperation"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/TaskProvider"
+          },
+          "layer_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 48,
+                "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Layer Id"
+          },
+          "option_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 48,
+                "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Option Key"
+          },
+          "state": {
+            "$ref": "#/components/schemas/TaskState"
+          },
+          "depends_on": {
+            "items": {
+              "type": "string",
+              "maxLength": 48,
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+            },
+            "type": "array",
+            "title": "Depends On"
+          },
+          "attempt": {
+            "type": "integer",
+            "title": "Attempt"
+          },
+          "blocked_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocked Reason"
+          },
+          "prompt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GenerationPromptV1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "asset_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Asset Ids"
+          },
+          "image_generation_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Generation Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "task_key",
+          "operation",
+          "provider",
+          "state",
+          "depends_on",
+          "attempt"
+        ],
+        "title": "ArtworkTaskViewV1"
       },
       "AssetPlanV1": {
         "properties": {
@@ -6647,6 +8261,52 @@
           "layer_order"
         ],
         "title": "AssetPlanV1"
+      },
+      "AutomationScheduleV1": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/RunProfile"
+          },
+          "cron": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Cron"
+          },
+          "timezone": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Timezone"
+          },
+          "daily_idea_target": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Daily Idea Target"
+          },
+          "production_quota": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Production Quota"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "enabled",
+          "profile",
+          "cron",
+          "timezone",
+          "daily_idea_target",
+          "production_quota"
+        ],
+        "title": "AutomationScheduleV1"
       },
       "Availability": {
         "type": "string",
@@ -7133,6 +8793,21 @@
         ],
         "title": "BlankRevisionV1"
       },
+      "BlockerCode": {
+        "type": "string",
+        "enum": [
+          "BLOCKED_NO_CREDENTIALS",
+          "BLOCKED_SOURCE_PERMISSION",
+          "BLOCKED_MUSE_AUTH",
+          "BLOCKED_MUSE_CAPABILITY",
+          "BLOCKED_BUDGET",
+          "BLOCKED_NO_MATCH",
+          "BLOCKED_GEOMETRY",
+          "BLOCKED_RIGHTS",
+          "WAITING_LAYRA_IMPORT"
+        ],
+        "title": "BlockerCode"
+      },
       "Body_create_generation_api_v1_image_generations_post": {
         "properties": {
           "prompt": {
@@ -7183,6 +8858,147 @@
         ],
         "title": "Body_post_suppliers_id_imports_preview_api_v1_suppliers__id__imports_preview_post"
       },
+      "Box": {
+        "properties": {
+          "x": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "X"
+          },
+          "y": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Y"
+          },
+          "w": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "W"
+          },
+          "h": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "H"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "x",
+          "y",
+          "w",
+          "h"
+        ],
+        "title": "Box"
+      },
+      "BudgetSettingsV1-Input": {
+        "properties": {
+          "gemini_run_usd": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Gemini Run Usd"
+          },
+          "gemini_daily_usd": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Gemini Daily Usd"
+          },
+          "gemini_max_call_usd": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Gemini Max Call Usd"
+          },
+          "muse_max_per_run": {
+            "type": "integer",
+            "maximum": 400.0,
+            "minimum": 0.0,
+            "title": "Muse Max Per Run"
+          },
+          "muse_max_per_day": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Muse Max Per Day"
+          },
+          "live_approved": {
+            "type": "boolean",
+            "title": "Live Approved"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "gemini_run_usd",
+          "gemini_daily_usd",
+          "gemini_max_call_usd",
+          "muse_max_per_run",
+          "muse_max_per_day",
+          "live_approved"
+        ],
+        "title": "BudgetSettingsV1"
+      },
+      "BudgetSettingsV1-Output": {
+        "properties": {
+          "gemini_run_usd": {
+            "type": "string",
+            "title": "Gemini Run Usd"
+          },
+          "gemini_daily_usd": {
+            "type": "string",
+            "title": "Gemini Daily Usd"
+          },
+          "gemini_max_call_usd": {
+            "type": "string",
+            "title": "Gemini Max Call Usd"
+          },
+          "muse_max_per_run": {
+            "type": "integer",
+            "maximum": 400.0,
+            "minimum": 0.0,
+            "title": "Muse Max Per Run"
+          },
+          "muse_max_per_day": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Muse Max Per Day"
+          },
+          "live_approved": {
+            "type": "boolean",
+            "title": "Live Approved"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "gemini_run_usd",
+          "gemini_daily_usd",
+          "gemini_max_call_usd",
+          "muse_max_per_run",
+          "muse_max_per_day",
+          "live_approved"
+        ],
+        "title": "BudgetSettingsV1"
+      },
       "CancelRunRequest": {
         "properties": {
           "reason": {
@@ -7200,6 +9016,74 @@
         "additionalProperties": false,
         "type": "object",
         "title": "CancelRunRequest"
+      },
+      "Canvas": {
+        "properties": {
+          "width": {
+            "type": "integer",
+            "maximum": 9000.0,
+            "minimum": 1.0,
+            "title": "Width"
+          },
+          "height": {
+            "type": "integer",
+            "maximum": 9000.0,
+            "minimum": 1.0,
+            "title": "Height"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "width",
+          "height"
+        ],
+        "title": "Canvas"
+      },
+      "ChoiceOptionV1": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "maxLength": 48,
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Label"
+          },
+          "color_hex": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color Hex"
+          },
+          "derivation": {
+            "type": "string",
+            "enum": [
+              "master",
+              "recolor",
+              "generate"
+            ],
+            "title": "Derivation"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "derivation"
+        ],
+        "title": "ChoiceOptionV1"
       },
       "CollectionItem": {
         "properties": {
@@ -7259,6 +9143,103 @@
           "last_seen_at"
         ],
         "title": "CollectionItem"
+      },
+      "ConnectionStatusV1": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "gemini",
+              "printify",
+              "muse"
+            ],
+            "title": "Provider"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "not_configured",
+              "connected",
+              "needs_login",
+              "error",
+              "unverified"
+            ],
+            "title": "State"
+          },
+          "configured": {
+            "type": "boolean",
+            "title": "Configured"
+          },
+          "last_checked_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Checked At"
+          },
+          "last_ok_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Ok At"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          },
+          "action": {
+            "type": "string",
+            "title": "Action"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "provider",
+          "state",
+          "configured",
+          "detail",
+          "action"
+        ],
+        "title": "ConnectionStatusV1"
+      },
+      "ConnectionUpdateV1": {
+        "properties": {
+          "secret": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "password",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Secret"
+          },
+          "settings": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Settings"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ConnectionUpdateV1"
       },
       "CostStatus": {
         "type": "string",
@@ -7783,7 +9764,7 @@
             "title": "Revision"
           },
           "spec": {
-            "$ref": "#/components/schemas/ProductIdeaSpecV1"
+            "$ref": "#/components/schemas/ProductIdeaSpecV1-Output"
           },
           "validation": {
             "$ref": "#/components/schemas/ValidationReportV1"
@@ -7827,6 +9808,32 @@
       },
       "DevelopmentRunCreate-Input": {
         "properties": {
+          "profile": {
+            "$ref": "#/components/schemas/RunProfile",
+            "default": "legacy"
+          },
+          "pipeline": {
+            "$ref": "#/components/schemas/PipelineKind",
+            "default": "legacy"
+          },
+          "market_mode": {
+            "$ref": "#/components/schemas/MarketMode",
+            "default": "existing"
+          },
+          "max_muse_submissions": {
+            "type": "integer",
+            "maximum": 400.0,
+            "minimum": 0.0,
+            "title": "Max Muse Submissions",
+            "default": 0
+          },
+          "max_artwork_ideas": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Max Artwork Ideas",
+            "default": 0
+          },
           "mode": {
             "$ref": "#/components/schemas/WorkflowMode"
           },
@@ -7920,6 +9927,32 @@
       },
       "DevelopmentRunCreate-Output": {
         "properties": {
+          "profile": {
+            "$ref": "#/components/schemas/RunProfile",
+            "default": "legacy"
+          },
+          "pipeline": {
+            "$ref": "#/components/schemas/PipelineKind",
+            "default": "legacy"
+          },
+          "market_mode": {
+            "$ref": "#/components/schemas/MarketMode",
+            "default": "existing"
+          },
+          "max_muse_submissions": {
+            "type": "integer",
+            "maximum": 400.0,
+            "minimum": 0.0,
+            "title": "Max Muse Submissions",
+            "default": 0
+          },
+          "max_artwork_ideas": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Max Artwork Ideas",
+            "default": 0
+          },
           "mode": {
             "$ref": "#/components/schemas/WorkflowMode"
           },
@@ -8678,6 +10711,14 @@
         ],
         "title": "FieldEvidence"
       },
+      "Framing": {
+        "type": "string",
+        "enum": [
+          "canvas",
+          "box"
+        ],
+        "title": "Framing"
+      },
       "GeneratedOutput": {
         "properties": {
           "mime": {
@@ -8798,6 +10839,41 @@
           "finished_at"
         ],
         "title": "GenerationItem"
+      },
+      "GenerationPromptV1": {
+        "properties": {
+          "prompt": {
+            "type": "string",
+            "maxLength": 1800,
+            "minLength": 1,
+            "title": "Prompt"
+          },
+          "negative_constraints": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 12,
+            "title": "Negative Constraints"
+          },
+          "prompt_version": {
+            "type": "string",
+            "title": "Prompt Version"
+          },
+          "art_direction_hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Art Direction Hash"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "prompt",
+          "prompt_version",
+          "art_direction_hash"
+        ],
+        "title": "GenerationPromptV1"
       },
       "GeometryShapeV1": {
         "properties": {
@@ -9915,7 +11991,7 @@
             "title": "Parent Revision Id"
           },
           "spec": {
-            "$ref": "#/components/schemas/ProductIdeaSpecV1"
+            "$ref": "#/components/schemas/ProductIdeaSpecV1-Input"
           }
         },
         "additionalProperties": false,
@@ -9955,7 +12031,7 @@
             "title": "Parent Revision Id"
           },
           "spec": {
-            "$ref": "#/components/schemas/ProductIdeaSpecV1"
+            "$ref": "#/components/schemas/ProductIdeaSpecV1-Output"
           },
           "validation": {
             "$ref": "#/components/schemas/ValidationReportV1"
@@ -10682,6 +12758,212 @@
         "title": "JobType"
       },
       "JsonValue": {},
+      "LayerSpecV1": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 48,
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "title": "Id"
+          },
+          "order": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Order"
+          },
+          "type": {
+            "$ref": "#/components/schemas/LayerType"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Label"
+          },
+          "framing": {
+            "$ref": "#/components/schemas/Framing"
+          },
+          "box": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Box"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/ChoiceOptionV1"
+            },
+            "type": "array",
+            "title": "Options"
+          },
+          "default": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 48,
+                "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default"
+          },
+          "fit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "cover",
+                  "contain"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fit"
+          },
+          "mask_shape": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MaskShape"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "corner_radius": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corner Radius"
+          },
+          "max_length": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 64.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Length"
+          },
+          "font_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Font Id"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "strokes": {
+            "items": {
+              "$ref": "#/components/schemas/TextStrokeV1"
+            },
+            "type": "array",
+            "title": "Strokes"
+          },
+          "align": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "left",
+                  "center",
+                  "right"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Align"
+          },
+          "text_transform": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "upper",
+                  "lower"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text Transform"
+          },
+          "curve_radius": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Curve Radius"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "order",
+          "type",
+          "label",
+          "framing",
+          "role"
+        ],
+        "title": "LayerSpecV1"
+      },
+      "LayerType": {
+        "type": "string",
+        "enum": [
+          "image",
+          "choice",
+          "photo",
+          "text"
+        ],
+        "title": "LayerType"
+      },
       "LayoutVariantV1": {
         "properties": {
           "count_range": {
@@ -10752,6 +13034,377 @@
           "rect"
         ],
         "title": "LayoutZoneV1"
+      },
+      "LayraGenerationV0": {
+        "properties": {
+          "tool": {
+            "type": "string",
+            "title": "Tool"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "upscaler": {
+            "type": "string",
+            "title": "Upscaler"
+          },
+          "notes": {
+            "type": "string",
+            "title": "Notes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "tool",
+          "model",
+          "upscaler",
+          "notes"
+        ],
+        "title": "LayraGenerationV0"
+      },
+      "LayraLayerV0": {
+        "properties": {
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 48,
+                "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder"
+          },
+          "type": {
+            "$ref": "#/components/schemas/LayerType"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "framing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Framing"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "default": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 48,
+                "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default"
+          },
+          "box": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Box"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "cover",
+                  "contain"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fit"
+          },
+          "maxLength": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 64.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxlength"
+          },
+          "font": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Font"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "strokes": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TextStrokeV1"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strokes"
+          },
+          "align": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "left",
+                  "center",
+                  "right"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Align"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type",
+          "label"
+        ],
+        "title": "LayraLayerV0"
+      },
+      "LayraManifestV0": {
+        "properties": {
+          "schemaVersion": {
+            "type": "string",
+            "const": "layra-artwork-package.v0",
+            "title": "Schemaversion",
+            "default": "layra-artwork-package.v0"
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 48,
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "canvas": {
+            "$ref": "#/components/schemas/Canvas"
+          },
+          "print": {
+            "$ref": "#/components/schemas/LayraPrintV0"
+          },
+          "layers": {
+            "items": {
+              "$ref": "#/components/schemas/LayraLayerV0"
+            },
+            "type": "array",
+            "title": "Layers"
+          },
+          "mockups": {
+            "items": {
+              "$ref": "#/components/schemas/LayraMockupV0"
+            },
+            "type": "array",
+            "title": "Mockups"
+          },
+          "generation": {
+            "$ref": "#/components/schemas/LayraGenerationV0"
+          },
+          "rights": {
+            "$ref": "#/components/schemas/LayraRightsV0"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "canvas",
+          "print",
+          "layers",
+          "mockups",
+          "generation",
+          "rights"
+        ],
+        "title": "LayraManifestV0"
+      },
+      "LayraMockupV0": {
+        "properties": {
+          "folder": {
+            "type": "string",
+            "maxLength": 48,
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "title": "Folder"
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Width"
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Height"
+          },
+          "printBox": {
+            "$ref": "#/components/schemas/Box"
+          },
+          "rotation": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rotation"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "folder",
+          "width",
+          "height",
+          "printBox"
+        ],
+        "title": "LayraMockupV0"
+      },
+      "LayraPrintV0": {
+        "properties": {
+          "widthMm": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Widthmm"
+          },
+          "heightMm": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heightmm"
+          },
+          "dpi": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dpi"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "LayraPrintV0"
+      },
+      "LayraReadinessV1": {
+        "properties": {
+          "exporter_ready": {
+            "type": "boolean",
+            "title": "Exporter Ready"
+          },
+          "importer": {
+            "type": "string",
+            "const": "pending",
+            "title": "Importer",
+            "default": "pending"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "exporter_ready"
+        ],
+        "title": "LayraReadinessV1"
+      },
+      "LayraRightsV0": {
+        "properties": {
+          "fonts": {
+            "type": "string",
+            "title": "Fonts"
+          },
+          "referenceImages": {
+            "type": "string",
+            "title": "Referenceimages"
+          },
+          "humanEdited": {
+            "type": "boolean",
+            "title": "Humanedited"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "fonts",
+          "referenceImages",
+          "humanEdited"
+        ],
+        "title": "LayraRightsV0"
+      },
+      "LayraStatus": {
+        "type": "string",
+        "enum": [
+          "waiting_layra_import",
+          "layra_imported"
+        ],
+        "title": "LayraStatus"
       },
       "ManifestImageV1": {
         "properties": {
@@ -10860,6 +13513,14 @@
         "additionalProperties": false,
         "type": "object",
         "title": "MarketContext"
+      },
+      "MarketMode": {
+        "type": "string",
+        "enum": [
+          "existing",
+          "refresh_authorized"
+        ],
+        "title": "MarketMode"
       },
       "MarketSignals": {
         "properties": {
@@ -10997,6 +13658,15 @@
         "additionalProperties": false,
         "type": "object",
         "title": "MarketSignals"
+      },
+      "MaskShape": {
+        "type": "string",
+        "enum": [
+          "rect",
+          "rounded_rect",
+          "ellipse"
+        ],
+        "title": "MaskShape"
       },
       "MatchComparisonV1": {
         "properties": {
@@ -11239,6 +13909,80 @@
           "unknown"
         ],
         "title": "Material"
+      },
+      "MockupSpecV1": {
+        "properties": {
+          "strategy": {
+            "type": "string",
+            "enum": [
+              "licensed_blank",
+              "flat_artwork_only"
+            ],
+            "title": "Strategy"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "print_box": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Box"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rotation_deg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rotation Deg"
+          },
+          "blocker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocker"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "strategy"
+        ],
+        "title": "MockupSpecV1"
       },
       "MuseStatus": {
         "properties": {
@@ -11855,6 +14599,15 @@
           "last_updated_at"
         ],
         "title": "OriginSummary"
+      },
+      "PackageStatus": {
+        "type": "string",
+        "enum": [
+          "draft",
+          "package_validated",
+          "invalid"
+        ],
+        "title": "PackageStatus"
       },
       "Page_AIUsageItem_": {
         "properties": {
@@ -13290,6 +16043,14 @@
         "type": "object",
         "title": "PhysicalSpec"
       },
+      "PipelineKind": {
+        "type": "string",
+        "enum": [
+          "legacy",
+          "layer_first"
+        ],
+        "title": "PipelineKind"
+      },
       "PrintRegionGeometryV1": {
         "properties": {
           "coordinate_system": {
@@ -13436,6 +16197,56 @@
           "allowed_formats"
         ],
         "title": "PrintRegionV1"
+      },
+      "PrintSpecV1": {
+        "properties": {
+          "width_mm": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width Mm"
+          },
+          "height_mm": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height Mm"
+          },
+          "dpi": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dpi"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "source"
+        ],
+        "title": "PrintSpecV1"
       },
       "PrintTemplateV1": {
         "properties": {
@@ -13858,7 +16669,7 @@
         ],
         "title": "ProductDetail"
       },
-      "ProductIdeaSpecV1": {
+      "ProductIdeaSpecV1-Input": {
         "properties": {
           "schema_version": {
             "type": "string",
@@ -13902,7 +16713,96 @@
             "$ref": "#/components/schemas/IdeaConceptV1"
           },
           "art_direction": {
-            "$ref": "#/components/schemas/ArtDirectionV1"
+            "$ref": "#/components/schemas/ArtDirectionV1-Input"
+          },
+          "layout": {
+            "$ref": "#/components/schemas/IdeaLayoutV1"
+          },
+          "personalization": {
+            "$ref": "#/components/schemas/IdeaPersonalizationV1"
+          },
+          "asset_plan": {
+            "items": {
+              "$ref": "#/components/schemas/AssetPlanV1"
+            },
+            "type": "array",
+            "title": "Asset Plan"
+          },
+          "visual_requests": {
+            "items": {
+              "$ref": "#/components/schemas/VisualRequestV1"
+            },
+            "type": "array",
+            "title": "Visual Requests"
+          },
+          "production": {
+            "$ref": "#/components/schemas/ProductionV1"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "title_en",
+          "summary_vi",
+          "market_reference_ids",
+          "evidence_refs",
+          "blank_revision_id",
+          "target",
+          "concept",
+          "art_direction",
+          "layout",
+          "personalization",
+          "asset_plan",
+          "visual_requests",
+          "production"
+        ],
+        "title": "ProductIdeaSpecV1"
+      },
+      "ProductIdeaSpecV1-Output": {
+        "properties": {
+          "schema_version": {
+            "type": "string",
+            "const": "1.0",
+            "title": "Schema Version",
+            "default": "1.0"
+          },
+          "title_en": {
+            "type": "string",
+            "title": "Title En"
+          },
+          "summary_vi": {
+            "type": "string",
+            "title": "Summary Vi"
+          },
+          "market_reference_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Market Reference Ids"
+          },
+          "evidence_refs": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Evidence Refs"
+          },
+          "blank_revision_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Blank Revision Id"
+          },
+          "target": {
+            "$ref": "#/components/schemas/IdeaTargetV1"
+          },
+          "concept": {
+            "$ref": "#/components/schemas/IdeaConceptV1"
+          },
+          "art_direction": {
+            "$ref": "#/components/schemas/app__schemas__creative__ArtDirectionV1"
           },
           "layout": {
             "$ref": "#/components/schemas/IdeaLayoutV1"
@@ -14186,6 +17086,211 @@
         "type": "object",
         "title": "ProviderUsage"
       },
+      "QACheckResultV1": {
+        "properties": {
+          "check_id": {
+            "type": "string",
+            "title": "Check Id"
+          },
+          "check_version": {
+            "type": "string",
+            "title": "Check Version"
+          },
+          "status": {
+            "$ref": "#/components/schemas/QAStatus"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/QASeverity"
+          },
+          "affected_layer_ids": {
+            "items": {
+              "type": "string",
+              "maxLength": 48,
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+            },
+            "type": "array",
+            "title": "Affected Layer Ids"
+          },
+          "affected_task_keys": {
+            "items": {
+              "type": "string",
+              "maxLength": 48,
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+            },
+            "type": "array",
+            "title": "Affected Task Keys"
+          },
+          "evidence": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Evidence"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "check_id",
+          "check_version",
+          "status",
+          "severity",
+          "message"
+        ],
+        "title": "QACheckResultV1"
+      },
+      "QAPreviewV1": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "maxLength": 48,
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "storage_key": {
+            "type": "string",
+            "title": "Storage Key"
+          },
+          "kind": {
+            "type": "string",
+            "const": "qa_preview",
+            "title": "Kind",
+            "default": "qa_preview"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "storage_key"
+        ],
+        "title": "QAPreviewV1"
+      },
+      "QAReportV1": {
+        "properties": {
+          "schema_version": {
+            "type": "string",
+            "const": "artwork-qa.v1",
+            "title": "Schema Version",
+            "default": "artwork-qa.v1"
+          },
+          "plan_hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Plan Hash"
+          },
+          "asset_hashes": {
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "type": "object",
+            "title": "Asset Hashes"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/QACheckResultV1"
+            },
+            "type": "array",
+            "title": "Checks"
+          },
+          "visual_qa": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visual Qa"
+          },
+          "overall": {
+            "$ref": "#/components/schemas/QAStatus",
+            "default": "unknown"
+          },
+          "previews": {
+            "items": {
+              "$ref": "#/components/schemas/QAPreviewV1"
+            },
+            "type": "array",
+            "title": "Previews"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "plan_hash",
+          "checks"
+        ],
+        "title": "QAReportV1"
+      },
+      "QAReportViewV1": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "plan_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Plan Id"
+          },
+          "input_hash": {
+            "type": "string",
+            "title": "Input Hash"
+          },
+          "rules_version": {
+            "type": "string",
+            "title": "Rules Version"
+          },
+          "report": {
+            "$ref": "#/components/schemas/QAReportV1"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "plan_id",
+          "input_hash",
+          "rules_version",
+          "report"
+        ],
+        "title": "QAReportViewV1"
+      },
+      "QASeverity": {
+        "type": "string",
+        "enum": [
+          "critical",
+          "major",
+          "minor"
+        ],
+        "title": "QASeverity"
+      },
+      "QAStatus": {
+        "type": "string",
+        "enum": [
+          "pass",
+          "warn",
+          "fail",
+          "unknown"
+        ],
+        "title": "QAStatus"
+      },
       "RateLimit": {
         "properties": {
           "requests_per_second": {
@@ -14215,6 +17320,52 @@
           "unknown"
         ],
         "title": "RatingScope"
+      },
+      "ReadinessItemV1": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "ok": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ok"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BlockerCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "action": {
+            "type": "string",
+            "title": "Action"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "ok",
+          "message",
+          "action"
+        ],
+        "title": "ReadinessItemV1"
       },
       "ResearchExport": {
         "properties": {
@@ -14338,6 +17489,36 @@
           "evidence_refs"
         ],
         "title": "ResearchExport"
+      },
+      "ReservedRegionV1": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 48,
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "photo",
+              "text",
+              "safe"
+            ],
+            "title": "Kind"
+          },
+          "box": {
+            "$ref": "#/components/schemas/Box"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "box"
+        ],
+        "title": "ReservedRegionV1"
       },
       "RetentionPolicy": {
         "properties": {
@@ -14559,6 +17740,54 @@
             "minimum": 0.0,
             "title": "Review Ready",
             "default": 0
+          },
+          "plans_created": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Plans Created",
+            "default": 0
+          },
+          "tasks_succeeded": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Tasks Succeeded",
+            "default": 0
+          },
+          "tasks_failed": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Tasks Failed",
+            "default": 0
+          },
+          "tasks_blocked": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Tasks Blocked",
+            "default": 0
+          },
+          "muse_submissions": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Muse Submissions",
+            "default": 0
+          },
+          "assets_created": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Assets Created",
+            "default": 0
+          },
+          "qa_passed": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Qa Passed",
+            "default": 0
+          },
+          "packages_validated": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Packages Validated",
+            "default": 0
           }
         },
         "additionalProperties": false,
@@ -14675,6 +17904,16 @@
           "policy_version"
         ],
         "title": "RunListItem"
+      },
+      "RunProfile": {
+        "type": "string",
+        "enum": [
+          "legacy",
+          "offline",
+          "pilot",
+          "daily"
+        ],
+        "title": "RunProfile"
       },
       "RunState": {
         "type": "string",
@@ -14822,6 +18061,60 @@
           "missing_reason"
         ],
         "title": "ScoreComponentV1"
+      },
+      "SetupStatusV1": {
+        "properties": {
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectionStatusV1"
+            },
+            "type": "array",
+            "title": "Connections"
+          },
+          "readiness": {
+            "items": {
+              "$ref": "#/components/schemas/ReadinessItemV1"
+            },
+            "type": "array",
+            "title": "Readiness"
+          },
+          "budgets": {
+            "$ref": "#/components/schemas/BudgetSettingsV1-Output"
+          },
+          "live_approved": {
+            "type": "boolean",
+            "title": "Live Approved"
+          },
+          "can_run_pilot": {
+            "type": "boolean",
+            "title": "Can Run Pilot"
+          },
+          "run_disabled_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Disabled Reason"
+          },
+          "layra": {
+            "$ref": "#/components/schemas/LayraReadinessV1"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "connections",
+          "readiness",
+          "budgets",
+          "live_approved",
+          "can_run_pilot",
+          "layra"
+        ],
+        "title": "SetupStatusV1"
       },
       "Shape": {
         "type": "string",
@@ -15575,6 +18868,10 @@
           "match_blank",
           "propose",
           "validate",
+          "plan_artwork",
+          "execute_artwork",
+          "compose_qa",
+          "export_package",
           "generate_visual",
           "visual_qa",
           "publish_to_review_feed"
@@ -15809,6 +19106,220 @@
         ],
         "title": "SupplierItem"
       },
+      "SupplierPinV1": {
+        "properties": {
+          "blank_revision_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Blank Revision Id"
+          },
+          "print_template_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Print Template Id"
+          },
+          "supplier_match_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplier Match Id"
+          },
+          "external_ids": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "External Ids"
+          },
+          "product_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Url"
+          },
+          "url_kind": {
+            "type": "string",
+            "enum": [
+              "product_detail",
+              "catalog_fallback",
+              "unknown"
+            ],
+            "title": "Url Kind",
+            "default": "unknown"
+          },
+          "geometry_status": {
+            "type": "string",
+            "enum": [
+              "verified",
+              "partial",
+              "unknown"
+            ],
+            "title": "Geometry Status",
+            "default": "unknown"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "blank_revision_id"
+        ],
+        "title": "SupplierPinV1"
+      },
+      "SupplierSyncRunV1": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "supplier_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Supplier Id"
+          },
+          "connector": {
+            "type": "string",
+            "title": "Connector"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "partial",
+              "failed",
+              "blocked"
+            ],
+            "title": "Status"
+          },
+          "trigger": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "schedule",
+              "run"
+            ],
+            "title": "Trigger"
+          },
+          "workflow_run_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Run Id"
+          },
+          "checkpoint": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Checkpoint"
+          },
+          "counters": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Counters"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "attempt": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Attempt"
+          },
+          "available_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Available At"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "supplier_id",
+          "connector",
+          "status",
+          "trigger",
+          "attempt",
+          "available_at",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "SupplierSyncRunV1"
+      },
       "SupplierTolerancesV1": {
         "properties": {
           "size_mm": {
@@ -15838,6 +19349,50 @@
         "type": "object",
         "title": "SupplierTolerancesV1"
       },
+      "TaskOperation": {
+        "type": "string",
+        "enum": [
+          "generate",
+          "normalize",
+          "recolor",
+          "mask",
+          "remove_bg",
+          "align",
+          "layout_only",
+          "resolve_mockup",
+          "compose",
+          "inspect",
+          "package"
+        ],
+        "title": "TaskOperation"
+      },
+      "TaskProvider": {
+        "type": "string",
+        "enum": [
+          "muse",
+          "cpu",
+          "gemini",
+          "storage"
+        ],
+        "title": "TaskProvider"
+      },
+      "TaskState": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "waiting_dependencies",
+          "running",
+          "submitted",
+          "retry_wait",
+          "succeeded",
+          "failed",
+          "blocked",
+          "ambiguous",
+          "canceled",
+          "skipped"
+        ],
+        "title": "TaskState"
+      },
       "TemplateReadinessV1": {
         "properties": {
           "region_key": {
@@ -15864,6 +19419,28 @@
           "template_unknown"
         ],
         "title": "TemplateStatus"
+      },
+      "TextStrokeV1": {
+        "properties": {
+          "color": {
+            "type": "string",
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "title": "Color"
+          },
+          "width": {
+            "type": "integer",
+            "maximum": 64.0,
+            "minimum": 0.0,
+            "title": "Width"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "color",
+          "width"
+        ],
+        "title": "TextStrokeV1"
       },
       "ValidationCheckV1": {
         "properties": {
@@ -16257,6 +19834,82 @@
           "canceled"
         ],
         "title": "WorkflowStatus"
+      },
+      "app__artwork__contracts__ArtDirectionV1": {
+        "properties": {
+          "style": {
+            "type": "string",
+            "title": "Style"
+          },
+          "palette": {
+            "items": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            "type": "array",
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Palette"
+          },
+          "lighting": {
+            "type": "string",
+            "title": "Lighting"
+          },
+          "motifs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Motifs"
+          },
+          "forbid_baked_personalization": {
+            "type": "boolean",
+            "const": true,
+            "title": "Forbid Baked Personalization",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "style",
+          "palette",
+          "lighting",
+          "motifs"
+        ],
+        "title": "ArtDirectionV1"
+      },
+      "app__schemas__creative__ArtDirectionV1": {
+        "properties": {
+          "style": {
+            "type": "string",
+            "title": "Style"
+          },
+          "pattern": {
+            "type": "string",
+            "title": "Pattern"
+          },
+          "palette": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Palette"
+          },
+          "typography": {
+            "type": "string",
+            "title": "Typography"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "style",
+          "pattern",
+          "palette",
+          "typography"
+        ],
+        "title": "ArtDirectionV1"
       }
     }
   }

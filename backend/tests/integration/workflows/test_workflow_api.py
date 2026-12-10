@@ -27,7 +27,13 @@ from .conftest import (
 )
 
 
-def _make_client(session, settings: Settings, monkeypatch, *, api_keys: str = "read-k:researcher:r1,admin-k:admin:a1"):
+def _make_client(
+    session,
+    settings: Settings,
+    monkeypatch,
+    *,
+    api_keys: str = "read-k:researcher:r1,admin-k:admin:a1",
+):
     monkeypatch.setenv("APP_ENV", "production")
     monkeypatch.setenv("API_KEYS", api_keys)
     app = create_app()
@@ -210,7 +216,9 @@ async def test_development_run_detail_stages_and_spend_real_rows(
 
         run = create_run(
             session,
-            DevelopmentRunCreate.model_validate(_run_payload(world["source_id"], world["supplier_id"])),
+            DevelopmentRunCreate.model_validate(
+                _run_payload(world["source_id"], world["supplier_id"])
+            ),
             actor="tester",
             settings=settings,
         )
@@ -219,7 +227,9 @@ async def test_development_run_detail_stages_and_spend_real_rows(
     registry = FakeRegistry(
         intelligence=FakeIntelligenceService(manifest_ids=[m1]),
         suppliers=FakeSupplierMatchingService(match_map={m1: uuid4()}),
-        creative=FakeCreativeService(blank_revision_id=world["blank_revision_id"], ideas_per_match=1),
+        creative=FakeCreativeService(
+            blank_revision_id=world["blank_revision_id"], ideas_per_match=1
+        ),
         visuals=VisualServiceImpl(settings=settings, store=store),
     )
     await drain_workflow(pg_sessions, settings, store, registry=registry, run_id=run_id)
@@ -247,7 +257,17 @@ async def test_development_run_detail_stages_and_spend_real_rows(
             body = resp.json()
             assert [s["stage"] for s in body["stages"]] == [s.value for s in StageName]
             by_stage = {s["stage"]: s for s in body["stages"]}
-            for stage in StageName:
+            layer_stages = {
+                StageName.PLAN_ARTWORK,
+                StageName.EXECUTE_ARTWORK,
+                StageName.COMPOSE_QA,
+                StageName.EXPORT_PACKAGE,
+            }
+            for stage in layer_stages:
+                assert all(count == 0 for count in by_stage[stage.value]["counts"].values())
+                assert by_stage[stage.value]["first_started_at"] is None
+                assert by_stage[stage.value]["last_finished_at"] is None
+            for stage in set(StageName) - layer_stages:
                 entry = by_stage[stage.value]
                 assert entry["counts"]["succeeded"] == 1
                 assert entry["first_started_at"] is not None

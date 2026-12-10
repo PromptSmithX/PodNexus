@@ -339,3 +339,7 @@ run them with `uv run pytest tests/unit -q`.
 The initial Alembic revision is self-contained DDL (does not import current ORM
 metadata). Run Alembic from backend. Future structural changes require coordinator
 approval and a new migration; never mutate the initial revision after wave 1 starts.
+
+## Master spec v4 foundation (M4A)
+
+The layer-first contracts, additive persistence, setup secret source and authenticated API stubs are frozen in [artwork-plan-v1.md](contracts/artwork-plan-v1.md). This extends the Phase 2 workflow and preserves ResearchExport v1; Muse image quotas use provider_quota_reservations separately from existing USD reservations. JSON schemas and clearly SYNTHETIC fixtures live under docs/contracts; generated OpenAPI and TypeScript remain the API source of truth.

@@ -1,0 +1,173 @@
+{
+  "schema_version": "artwork-plan.v1",
+  "idea_revision_id": "00000000-0000-4000-8000-000000000001",
+  "supplier": {
+    "blank_revision_id": "00000000-0000-4000-8000-000000000002",
+    "geometry_status": "unknown",
+    "url_kind": "unknown",
+    "external_ids": {}
+  },
+  "canvas": {
+    "width": 1000,
+    "height": 1000
+  },
+  "print": {
+    "width_mm": null,
+    "height_mm": null,
+    "dpi": null,
+    "source": "SYNTHETIC fixture; symbolic pixel geometry, no real supplier dimensions"
+  },
+  "art_direction": {
+    "style": "Original soft botanical watercolor",
+    "palette": [
+      "#8DAA91",
+      "#EAA7AD",
+      "#A99FCC",
+      "#91B6D3"
+    ],
+    "lighting": "soft diffuse",
+    "motifs": [
+      "original leaves"
+    ],
+    "forbid_baked_personalization": true
+  },
+  "layers": [
+    {
+      "id": "background",
+      "order": 1,
+      "type": "choice",
+      "label": "Choose Background Color",
+      "framing": "canvas",
+      "options": [
+        {
+          "key": "sage",
+          "label": "Sage",
+          "color_hex": "#8DAA91",
+          "derivation": "master"
+        },
+        {
+          "key": "blush",
+          "label": "Blush",
+          "color_hex": "#EAA7AD",
+          "derivation": "recolor"
+        },
+        {
+          "key": "lavender",
+          "label": "Lavender",
+          "color_hex": "#A99FCC",
+          "derivation": "recolor"
+        },
+        {
+          "key": "blue",
+          "label": "Blue",
+          "color_hex": "#91B6D3",
+          "derivation": "recolor"
+        }
+      ],
+      "default": "sage",
+      "role": "background"
+    },
+    {
+      "id": "photo",
+      "order": 2,
+      "type": "photo",
+      "label": "Upload Photo",
+      "framing": "box",
+      "box": {
+        "x": 200,
+        "y": 200,
+        "w": 600,
+        "h": 450
+      },
+      "fit": "cover",
+      "mask_shape": "rounded_rect",
+      "role": "photo"
+    },
+    {
+      "id": "frame",
+      "order": 3,
+      "type": "image",
+      "label": "Frame Overlay",
+      "framing": "canvas",
+      "role": "frame_overlay"
+    },
+    {
+      "id": "name",
+      "order": 4,
+      "type": "text",
+      "label": "Enter Name",
+      "framing": "box",
+      "box": {
+        "x": 250,
+        "y": 700,
+        "w": 500,
+        "h": 80
+      },
+      "max_length": 12,
+      "font_id": "synthetic-font-placeholder",
+      "color": "#000000",
+      "align": "center",
+      "role": "name"
+    },
+    {
+      "id": "year",
+      "order": 5,
+      "type": "text",
+      "label": "Enter Year",
+      "framing": "box",
+      "box": {
+        "x": 350,
+        "y": 800,
+        "w": 300,
+        "h": 60
+      },
+      "max_length": 4,
+      "font_id": "synthetic-font-placeholder",
+      "color": "#000000",
+      "align": "center",
+      "role": "year"
+    }
+  ],
+  "reserved_regions": [
+    {
+      "id": "photo-zone",
+      "kind": "photo",
+      "box": {
+        "x": 200,
+        "y": 200,
+        "w": 600,
+        "h": 450
+      }
+    },
+    {
+      "id": "name-zone",
+      "kind": "text",
+      "box": {
+        "x": 250,
+        "y": 700,
+        "w": 500,
+        "h": 80
+      }
+    },
+    {
+      "id": "year-zone",
+      "kind": "text",
+      "box": {
+        "x": 350,
+        "y": 800,
+        "w": 300,
+        "h": 60
+      }
+    }
+  ],
+  "mockup": {
+    "strategy": "flat_artwork_only"
+  },
+  "package_grade": "draft",
+  "blockers": [
+    "BLOCKED_GEOMETRY",
+    "BLOCKED_RIGHTS"
+  ],
+  "prompt_version": "artwork.v1-synthetic",
+  "planner_model": null
+}

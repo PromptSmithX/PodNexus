@@ -1,0 +1,152 @@
+# Master spec v4 implementation progress
+
+## M4A — frozen foundation (2026-12-10)
+
+Implemented on the child worktree containing local main `cccf587`. M4A provides
+the typed foundation for the next six workers; it does not implement their
+Printify, setup/CLI, planning, execution, processing/QA/export or frontend flows.
+No live Gemini, Muse, Printify or competitor calls, no push, no main merge, and
+no application database reset were performed. Every pytest invocation below
+explicitly selected `pod_test_m4a` and ran serially with live HTTP forbidden.
+
+### What works
+
+- Six versioned schemas, strict layer/geometry/choice/text validators, normalized
+  planner drafts, prompt contracts, cycle-aware DAG validation/topological order,
+  deterministic QA aggregation, exact proposed Layra camelCase serialization,
+  shared blocker/error types, JSON schema exporter and SYNTHETIC fixtures.
+- Additive migration `b4a0f0000001` after `a2f0b17d0001`: ten new tables, supplier
+  connector and blank identity/geometry/link metadata, widened stage checks,
+  partial active-sync uniqueness, immutable task-attempt snapshots and the
+  specified plan/task/QA/package/quota keys. Populated Phase 2 rows survive two
+  upgrade cycles with a downgrade between them; base roundtrip also passes.
+- Restricted setup dotenv source takes priority over env and `.env`; settings
+  reload on path/mtime/size change. Atomic updates preserve/delete keys and
+  roundtrip quotes, slashes, newlines and literal dollar interpolation syntax.
+  Unknown settings log names only; new responses contain no secret fields.
+- Added all 18 operations on 16 paths with typed success contracts, authentication,
+  admin mutations, and the requested top-level Vietnamese 501 error payload.
+  PUT is permitted by CORS. The API retains all 49 previous paths exactly.
+- Added workflow fields with legacy defaults and eight zero-default counters.
+  Regenerated OpenAPI/TypeScript. Existing frontend request creation remains
+  compatible, the read-model alias survives OpenAPI input/output splitting, and
+  the eight counters have Vietnamese labels.
+- Compose passes AI/Gemini/Printify/workflow/quota settings with safe defaults;
+  API mounts the secrets directory writable and worker mounts it read-only.
+  Added numpy without upgrading the existing locked packages.
+
+### Files changed
+
+Backend production: `app/artwork/{__init__,contracts}.py`,
+`app/models/__init__.py`, `migrations/versions/b4a0f0000001_artwork_foundation.py`,
+`app/schemas/{enums,workflow,setup,errors,artwork_api}.py`,
+`app/core/{settings,secrets_file}.py`,
+`app/api/{setup,artwork,automation,main,suppliers,development_runs}.py`,
+`app/scripts/export_contract_schemas.py`, `openapi.json`, `pyproject.toml`, `uv.lock`.
+
+Backend tests: `tests/unit/artwork/test_contracts.py`,
+`tests/unit/schemas/test_m4_workflow.py`, `tests/unit/test_settings_secrets.py`,
+`tests/integration/migrations/test_m4_artwork.py`, `tests/api/test_m4_stubs.py`,
+`tests/api/test_foundation.py`, `tests/integration/test_database.py`,
+`tests/integration/workflows/test_workflow_api.py`.
+
+Frontend: `lib/api/generated.ts`, `lib/api/{phase2,queries}.ts`,
+`components/development-run-parts.tsx`. Root config: `.env.example`,
+`docker-compose.yml`. Documentation: `docs/CONTRACTS.md`,
+`docs/contracts/artwork-plan-v1.md`, `docs/contracts/fixtures/{README.md,
+ornament-plan.example.json,layra-brief.example.json}`,
+`docs/contracts/schemas/{ArtworkPlanV1,TaskGraphV1,QAReportV1,LayraManifestV0,
+LayerPlanDraftV1,PromptSetDraftV1}.json`, and this progress file.
+
+### Exact verification commands and results
+
+From `backend`:
+
+```powershell
+uv add 'numpy>=2,<3'
+uv sync --extra dev
+uv run python -m app.scripts.export_contract_schemas
+uv run python -m app.scripts.export_openapi
+$env:TEST_DATABASE_URL='postgresql+psycopg://pod:pod@localhost:5432/pod_test_m4a'; uv run pytest -q
+$env:TEST_DATABASE_URL='postgresql+psycopg://pod:pod@localhost:5432/pod_test_m4a'; uv run pytest -q tests/api/test_foundation.py tests/integration/test_database.py tests/integration/workflows/test_workflow_api.py
+$env:TEST_DATABASE_URL='postgresql+psycopg://pod:pod@localhost:5432/pod_test_m4a'; uv run pytest -q tests/unit/artwork tests/unit/test_settings_secrets.py tests/unit/schemas/test_m4_workflow.py tests/api/test_m4_stubs.py tests/integration/migrations/test_m4_artwork.py
+uv run ruff check .
+uv run mypy app
+uv run alembic heads
+uv run ruff format --check app/api/artwork.py app/api/automation.py app/api/setup.py app/api/development_runs.py app/api/main.py app/api/suppliers.py app/artwork/__init__.py app/artwork/contracts.py app/core/settings.py app/core/secrets_file.py app/models/__init__.py app/schemas/enums.py app/schemas/workflow.py app/schemas/setup.py app/schemas/errors.py app/schemas/artwork_api.py app/scripts/export_contract_schemas.py migrations/versions/b4a0f0000001_artwork_foundation.py tests/api/test_foundation.py tests/api/test_m4_stubs.py tests/integration/migrations/test_m4_artwork.py tests/integration/test_database.py tests/integration/workflows/test_workflow_api.py tests/unit/artwork/test_contracts.py tests/unit/schemas/test_m4_workflow.py tests/unit/test_settings_secrets.py
+```
+
+Dependency install and schema exports: exit 0. Whole suite: **660 passed,
+2 skipped in 177.85s**. Approved compatibility checks: **23 passed**.
+Final focused foundation rerun after the source typing cleanup: **81 passed in 7.39s**.
+Ruff: all checks passed. Mypy: no issues in 140 source files. Alembic:
+`b4a0f0000001 (head)` only. Format: 26 touched Python files already formatted.
+
+From `frontend`:
+
+```powershell
+npm ci --no-audit --no-fund
+npm run gen:api
+npx prettier --write lib/api/phase2.ts lib/api/queries.ts components/development-run-parts.tsx
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
+All exit 0 on final execution. Vitest: **10 files, 67 tests passed**. Next 16.5.1
+production build compiled, typechecked and generated all 14 static pages.
+From root: `git diff --check` passed after removing a trailing blank line.
+Staged review also found trailing spaces inside the new migration's literal SQL;
+these were removed without changing SQL semantics. Final `git diff HEAD^ --check`
+passed, and `uv run ruff format --check migrations/versions/b4a0f0000001_artwork_foundation.py`
+reported one file already formatted.
+
+Earlier failed checks were fixed, not waived: the first focused invocation
+reported 73 passed, 1 failed, 5 errors (missing local `.pytest_cache` parent and
+an output-schema name assumption); a later invocation reported 78 passed,
+1 logging-capture failure. Creating the ignored cache directory and fixing the
+schema/log assertions yielded 81 focused passes. The first whole suite reported
+657 passed, 2 skipped, 3 failed obsolete route/table/stage assertions. Initial
+frontend typecheck/build failed on new default fields, schema splitting and
+exhaustive labels; lint and 67 tests already passed. Strict typing also caught
+the initial callable-source override annotation; the final source implements
+`PydanticBaseSettingsSource` directly. Final commands above are clean.
+
+### Decisions and approvals
+
+- Detailed M4A overrides the architecture overview on Muse quota persistence:
+  counts use `provider_quota_reservations`; existing USD reservations are unchanged.
+- A standalone graph cannot know layer types because its frozen shape has no
+  layer-type field. Compiler/executor must bind the plan using validation context
+  or `validate_graph(plan)`; this rejects text generation and unknown layer IDs.
+  Plan hashing, option binding, capabilities and rights are compiler obligations.
+- Attempts are immutable completed snapshots; mutable running/submitted state
+  stays on the task and existing image generation. Do not update attempt rows.
+- Normalized boxes must have positive area and remain within the unit canvas.
+  Customer labels/prompt language is a compiler/planner semantic requirement;
+  the schema does not guess English from character sets.
+- Direct manifest dumps omit None. Nested manifest responses should opt into
+  `response_model_exclude_none=True` when implemented. No imported/rendered status
+  is claimed without an actual Layra receipt.
+- Settings priority: explicit constructor args, setup file, env, `.env`, file
+  secrets. Explicit constructor args preserve deterministic tests. Mode 0600 is
+  applied where supported; Windows directory ACL provisioning belongs to setup.
+- Coordinator approval `msg_ca037542db64`: minimal compatibility edits to
+  `frontend/lib/api/{phase2,queries}.ts` and counter labels. `phase2.createRun`
+  derives its type from the input schema and fills the five server-default fields
+  because openapi-typescript marks default properties required. The established
+  ProductIdeaSpecV1 read alias points to its generated output schema.
+- Coordinator approval `msg_e7d323b84418`: update three legacy test assumptions.
+  They now assert exactly all 49 original paths plus 16 new paths (74 operations),
+  exactly 47 tables including the ten explicitly named new ones, and exactly one
+  success for each legacy stage with zero jobs in all four new stages.
+
+### Remaining work and blockers
+
+M4A intentionally freezes authenticated 501 stubs. Downstream workers implement
+connector syncing, secret/config APIs and CLI, plan/prompt compilation, execution,
+CPU processing/QA/export, scheduling and product UI on these contracts. No live
+provider, exporter package, font rights, supplier geometry or Layra integration
+has been validated by this foundation task. Those are downstream milestones,
+not M4A success claims. No unresolved foundation test/lint/type blocker remains.

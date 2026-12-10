@@ -605,6 +605,41 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/suppliers/{id}/sync-runs": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Supplier Syncs */
+    get: operations["get_supplier_syncs_api_v1_suppliers__id__sync_runs_get"];
+    put?: never;
+    /** Post Supplier Sync */
+    post: operations["post_supplier_sync_api_v1_suppliers__id__sync_runs_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/suppliers/{id}/sync-runs/{run_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Supplier Sync */
+    get: operations["get_supplier_sync_api_v1_suppliers__id__sync_runs__run_id__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/ideas": {
     parameters: {
       query?: never;
@@ -810,6 +845,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/development-runs/{id}/resume": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Resume Development Run */
+    post: operations["resume_development_run_api_v1_development_runs__id__resume_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/ai/providers/status": {
     parameters: {
       query?: never;
@@ -837,6 +889,228 @@ export interface paths {
     /** Get Ai Usage */
     get: operations["get_ai_usage_api_v1_ai_usage_get"];
     put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/setup/status": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Setup Status */
+    get: operations["get_setup_status_api_v1_setup_status_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/settings/connections/{provider}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Put Connection */
+    put: operations["put_connection_api_v1_settings_connections__provider__put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/settings/connections/{provider}/check": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Check Connection */
+    post: operations["check_connection_api_v1_settings_connections__provider__check_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/settings/budgets": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Put Budgets */
+    put: operations["put_budgets_api_v1_settings_budgets_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/ideas/{id}/artwork-plan": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Artwork Plan */
+    get: operations["get_artwork_plan_api_v1_ideas__id__artwork_plan_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/ideas/{id}/artwork-assets": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Artwork Assets */
+    get: operations["get_artwork_assets_api_v1_ideas__id__artwork_assets_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/artwork-assets/{asset_id}/content": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Artwork Content */
+    get: operations["get_artwork_content_api_v1_artwork_assets__asset_id__content_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/ideas/{id}/artwork-tasks/{task_key}/retry": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Retry Artwork Task */
+    post: operations["retry_artwork_task_api_v1_ideas__id__artwork_tasks__task_key__retry_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/ideas/{id}/artwork-qa": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Artwork Qa */
+    get: operations["get_artwork_qa_api_v1_ideas__id__artwork_qa_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/ideas/{id}/artwork-preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Post Artwork Preview */
+    post: operations["post_artwork_preview_api_v1_ideas__id__artwork_preview_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/ideas/{id}/packages": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Artwork Packages */
+    get: operations["get_artwork_packages_api_v1_ideas__id__packages_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/ideas/{id}/packages/{package_id}/download": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Download Artwork Package */
+    get: operations["download_artwork_package_api_v1_ideas__id__packages__package_id__download_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/automation/schedule": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Schedule */
+    get: operations["get_schedule_api_v1_automation_schedule_get"];
+    /** Put Schedule */
+    put: operations["put_schedule_api_v1_automation_schedule_put"];
     post?: never;
     delete?: never;
     options?: never;
@@ -980,7 +1254,7 @@ export interface components {
      */
     AnalysisStatus: "queued" | "running" | "succeeded" | "failed" | "invalid";
     /** ArtDirectionV1 */
-    ArtDirectionV1: {
+    "ArtDirectionV1-Input": {
       /** Style */
       style: string;
       /** Pattern */
@@ -989,6 +1263,193 @@ export interface components {
       palette: string[];
       /** Typography */
       typography: string;
+    };
+    /** ArtworkAssetViewV1 */
+    ArtworkAssetViewV1: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Layer Id */
+      layer_id?: string | null;
+      /** Option Key */
+      option_key?: string | null;
+      /** Role */
+      role: string;
+      /** Mime */
+      mime: string;
+      /** Width */
+      width?: number | null;
+      /** Height */
+      height?: number | null;
+      /** Has Alpha */
+      has_alpha: boolean;
+      /** Sha256 */
+      sha256: string;
+      /** Stale */
+      stale: boolean;
+      /** Provenance */
+      provenance: {
+        [key: string]: components["schemas"]["JsonValue"];
+      };
+      /** Download Url */
+      download_url: string;
+    };
+    /** ArtworkErrorV1 */
+    ArtworkErrorV1: {
+      /** Code */
+      code: string;
+      /** Message */
+      message: string;
+      /** Action */
+      action: string;
+      /** Run Id */
+      run_id?: string | null;
+      /** Task Id */
+      task_id?: string | null;
+      /**
+       * Retryable
+       * @default false
+       */
+      retryable: boolean;
+    };
+    /** ArtworkPackageViewV1 */
+    ArtworkPackageViewV1: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Plan Id
+       * Format: uuid
+       */
+      plan_id: string;
+      /**
+       * Idea Id
+       * Format: uuid
+       */
+      idea_id: string;
+      /** Version */
+      version: number;
+      status: components["schemas"]["PackageStatus"];
+      layra_status: components["schemas"]["LayraStatus"];
+      manifest: components["schemas"]["LayraManifestV0"];
+      /** Manifest Sha256 */
+      manifest_sha256?: string | null;
+      /** Zip Sha256 */
+      zip_sha256?: string | null;
+      /** Size Bytes */
+      size_bytes?: number | null;
+      /** Validation */
+      validation: {
+        [key: string]: components["schemas"]["JsonValue"];
+      };
+      /** Stale */
+      stale: boolean;
+      /** Download Url */
+      download_url?: string | null;
+    };
+    /** ArtworkPlanV1 */
+    ArtworkPlanV1: {
+      /**
+       * Schema Version
+       * @default artwork-plan.v1
+       * @constant
+       */
+      schema_version: "artwork-plan.v1";
+      /**
+       * Idea Revision Id
+       * Format: uuid
+       */
+      idea_revision_id: string;
+      supplier: components["schemas"]["SupplierPinV1"];
+      canvas: components["schemas"]["Canvas"];
+      print: components["schemas"]["PrintSpecV1"];
+      art_direction: components["schemas"]["app__artwork__contracts__ArtDirectionV1"];
+      /** Layers */
+      layers: components["schemas"]["LayerSpecV1"][];
+      /** Reserved Regions */
+      reserved_regions?: components["schemas"]["ReservedRegionV1"][];
+      mockup: components["schemas"]["MockupSpecV1"];
+      /**
+       * Package Grade
+       * @enum {string}
+       */
+      package_grade: "production" | "draft";
+      /** Blockers */
+      blockers?: components["schemas"]["BlockerCode"][];
+      /** Prompt Version */
+      prompt_version: string;
+      /** Planner Model */
+      planner_model?: string | null;
+    };
+    /** ArtworkPlanViewV1 */
+    ArtworkPlanViewV1: {
+      plan: components["schemas"]["ArtworkPlanV1"];
+      /**
+       * Plan Id
+       * Format: uuid
+       */
+      plan_id: string;
+      /** Revision */
+      revision: number;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "draft" | "executable" | "blocked" | "superseded";
+      /** Tasks */
+      tasks: components["schemas"]["ArtworkTaskViewV1"][];
+    };
+    /** ArtworkPreviewV1 */
+    ArtworkPreviewV1: {
+      /** Choices */
+      choices?: {
+        [key: string]: string;
+      };
+      /** Texts */
+      texts?: {
+        [key: string]: string;
+      };
+      /**
+       * Photo
+       * @default none
+       * @enum {string}
+       */
+      photo: "portrait" | "landscape" | "none";
+    };
+    /** ArtworkRetryV1 */
+    ArtworkRetryV1: {
+      /**
+       * Confirm Ambiguous
+       * @default false
+       */
+      confirm_ambiguous: boolean;
+    };
+    /** ArtworkTaskViewV1 */
+    ArtworkTaskViewV1: {
+      /** Task Key */
+      task_key: string;
+      operation: components["schemas"]["TaskOperation"];
+      provider: components["schemas"]["TaskProvider"];
+      /** Layer Id */
+      layer_id?: string | null;
+      /** Option Key */
+      option_key?: string | null;
+      state: components["schemas"]["TaskState"];
+      /** Depends On */
+      depends_on: string[];
+      /** Attempt */
+      attempt: number;
+      /** Blocked Reason */
+      blocked_reason?: string | null;
+      prompt?: components["schemas"]["GenerationPromptV1"] | null;
+      /** Asset Ids */
+      asset_ids?: string[];
+      /** Image Generation Id */
+      image_generation_id?: string | null;
     };
     /** AssetPlanV1 */
     AssetPlanV1: {
@@ -1002,6 +1463,20 @@ export interface components {
       anchor?: string | null;
       /** Layer Order */
       layer_order: number;
+    };
+    /** AutomationScheduleV1 */
+    AutomationScheduleV1: {
+      /** Enabled */
+      enabled: boolean;
+      profile: components["schemas"]["RunProfile"];
+      /** Cron */
+      cron: string;
+      /** Timezone */
+      timezone: string;
+      /** Daily Idea Target */
+      daily_idea_target: number;
+      /** Production Quota */
+      production_quota: number;
     };
     /**
      * Availability
@@ -1160,6 +1635,20 @@ export interface components {
       source_evidence_refs: string[];
       tolerances?: components["schemas"]["SupplierTolerancesV1"] | null;
     };
+    /**
+     * BlockerCode
+     * @enum {string}
+     */
+    BlockerCode:
+      | "BLOCKED_NO_CREDENTIALS"
+      | "BLOCKED_SOURCE_PERMISSION"
+      | "BLOCKED_MUSE_AUTH"
+      | "BLOCKED_MUSE_CAPABILITY"
+      | "BLOCKED_BUDGET"
+      | "BLOCKED_NO_MATCH"
+      | "BLOCKED_GEOMETRY"
+      | "BLOCKED_RIGHTS"
+      | "WAITING_LAYRA_IMPORT";
     /** Body_create_generation_api_v1_image_generations_post */
     Body_create_generation_api_v1_image_generations_post: {
       /** Prompt */
@@ -1180,10 +1669,72 @@ export interface components {
        */
       file: string;
     };
+    /** Box */
+    Box: {
+      /** X */
+      x: number;
+      /** Y */
+      y: number;
+      /** W */
+      w: number;
+      /** H */
+      h: number;
+    };
+    /** BudgetSettingsV1 */
+    "BudgetSettingsV1-Input": {
+      /** Gemini Run Usd */
+      gemini_run_usd: number | string;
+      /** Gemini Daily Usd */
+      gemini_daily_usd: number | string;
+      /** Gemini Max Call Usd */
+      gemini_max_call_usd: number | string;
+      /** Muse Max Per Run */
+      muse_max_per_run: number;
+      /** Muse Max Per Day */
+      muse_max_per_day: number;
+      /** Live Approved */
+      live_approved: boolean;
+    };
+    /** BudgetSettingsV1 */
+    "BudgetSettingsV1-Output": {
+      /** Gemini Run Usd */
+      gemini_run_usd: string;
+      /** Gemini Daily Usd */
+      gemini_daily_usd: string;
+      /** Gemini Max Call Usd */
+      gemini_max_call_usd: string;
+      /** Muse Max Per Run */
+      muse_max_per_run: number;
+      /** Muse Max Per Day */
+      muse_max_per_day: number;
+      /** Live Approved */
+      live_approved: boolean;
+    };
     /** CancelRunRequest */
     CancelRunRequest: {
       /** Reason */
       reason?: string | null;
+    };
+    /** Canvas */
+    Canvas: {
+      /** Width */
+      width: number;
+      /** Height */
+      height: number;
+    };
+    /** ChoiceOptionV1 */
+    ChoiceOptionV1: {
+      /** Key */
+      key: string;
+      /** Label */
+      label: string;
+      /** Color Hex */
+      color_hex?: string | null;
+      /**
+       * Derivation
+       * @enum {string}
+       */
+      derivation: "master" | "recolor" | "generate";
     };
     /** CollectionItem */
     CollectionItem: {
@@ -1214,6 +1765,43 @@ export interface components {
        * Format: date-time
        */
       last_seen_at: string;
+    };
+    /** ConnectionStatusV1 */
+    ConnectionStatusV1: {
+      /**
+       * Provider
+       * @enum {string}
+       */
+      provider: "gemini" | "printify" | "muse";
+      /**
+       * State
+       * @enum {string}
+       */
+      state:
+        | "not_configured"
+        | "connected"
+        | "needs_login"
+        | "error"
+        | "unverified";
+      /** Configured */
+      configured: boolean;
+      /** Last Checked At */
+      last_checked_at?: string | null;
+      /** Last Ok At */
+      last_ok_at?: string | null;
+      /** Detail */
+      detail: string;
+      /** Action */
+      action: string;
+    };
+    /** ConnectionUpdateV1 */
+    ConnectionUpdateV1: {
+      /** Secret */
+      secret?: string | null;
+      /** Settings */
+      settings?: {
+        [key: string]: string;
+      };
     };
     /**
      * CostStatus
@@ -1415,7 +2003,7 @@ export interface components {
       idea_revision_id: string;
       /** Revision */
       revision: number;
-      spec: components["schemas"]["ProductIdeaSpecV1"];
+      spec: components["schemas"]["ProductIdeaSpecV1-Output"];
       validation: components["schemas"]["ValidationReportV1"];
       /** Constraints */
       constraints: string[];
@@ -1426,6 +2014,22 @@ export interface components {
     };
     /** DevelopmentRunCreate */
     "DevelopmentRunCreate-Input": {
+      /** @default legacy */
+      profile: components["schemas"]["RunProfile"];
+      /** @default legacy */
+      pipeline: components["schemas"]["PipelineKind"];
+      /** @default existing */
+      market_mode: components["schemas"]["MarketMode"];
+      /**
+       * Max Muse Submissions
+       * @default 0
+       */
+      max_muse_submissions: number;
+      /**
+       * Max Artwork Ideas
+       * @default 0
+       */
+      max_artwork_ideas: number;
       mode: components["schemas"]["WorkflowMode"];
       /** @default mock */
       provider_profile: components["schemas"]["ProviderProfile"];
@@ -1453,6 +2057,22 @@ export interface components {
     };
     /** DevelopmentRunCreate */
     "DevelopmentRunCreate-Output": {
+      /** @default legacy */
+      profile: components["schemas"]["RunProfile"];
+      /** @default legacy */
+      pipeline: components["schemas"]["PipelineKind"];
+      /** @default existing */
+      market_mode: components["schemas"]["MarketMode"];
+      /**
+       * Max Muse Submissions
+       * @default 0
+       */
+      max_muse_submissions: number;
+      /**
+       * Max Artwork Ideas
+       * @default 0
+       */
+      max_artwork_ideas: number;
       mode: components["schemas"]["WorkflowMode"];
       /** @default mock */
       provider_profile: components["schemas"]["ProviderProfile"];
@@ -1699,6 +2319,11 @@ export interface components {
       confidence?: number | null;
       raw_value?: components["schemas"]["JsonValue"];
     };
+    /**
+     * Framing
+     * @enum {string}
+     */
+    Framing: "canvas" | "box";
     /** GeneratedOutput */
     GeneratedOutput: {
       /** Mime */
@@ -1751,6 +2376,17 @@ export interface components {
       created_at: string;
       /** Finished At */
       finished_at: string | null;
+    };
+    /** GenerationPromptV1 */
+    GenerationPromptV1: {
+      /** Prompt */
+      prompt: string;
+      /** Negative Constraints */
+      negative_constraints?: string[];
+      /** Prompt Version */
+      prompt_version: string;
+      /** Art Direction Hash */
+      art_direction_hash: string;
     };
     /** GeometryShapeV1 */
     GeometryShapeV1: {
@@ -2099,7 +2735,7 @@ export interface components {
        * Format: uuid
        */
       parent_revision_id: string;
-      spec: components["schemas"]["ProductIdeaSpecV1"];
+      spec: components["schemas"]["ProductIdeaSpecV1-Input"];
     };
     /** IdeaRevisionItem */
     IdeaRevisionItem: {
@@ -2117,7 +2753,7 @@ export interface components {
       revision: number;
       /** Parent Revision Id */
       parent_revision_id: string | null;
-      spec: components["schemas"]["ProductIdeaSpecV1"];
+      spec: components["schemas"]["ProductIdeaSpecV1-Output"];
       validation: components["schemas"]["ValidationReportV1"];
       /**
        * Created At
@@ -2372,6 +3008,48 @@ export interface components {
       | "extract_product"
       | "extract_personalization";
     JsonValue: unknown;
+    /** LayerSpecV1 */
+    LayerSpecV1: {
+      /** Id */
+      id: string;
+      /** Order */
+      order: number;
+      type: components["schemas"]["LayerType"];
+      /** Label */
+      label: string;
+      framing: components["schemas"]["Framing"];
+      box?: components["schemas"]["Box"] | null;
+      /** Options */
+      options?: components["schemas"]["ChoiceOptionV1"][];
+      /** Default */
+      default?: string | null;
+      /** Fit */
+      fit?: ("cover" | "contain") | null;
+      mask_shape?: components["schemas"]["MaskShape"] | null;
+      /** Corner Radius */
+      corner_radius?: number | null;
+      /** Max Length */
+      max_length?: number | null;
+      /** Font Id */
+      font_id?: string | null;
+      /** Color */
+      color?: string | null;
+      /** Strokes */
+      strokes?: components["schemas"]["TextStrokeV1"][];
+      /** Align */
+      align?: ("left" | "center" | "right") | null;
+      /** Text Transform */
+      text_transform?: ("none" | "upper" | "lower") | null;
+      /** Curve Radius */
+      curve_radius?: number | null;
+      /** Role */
+      role: string;
+    };
+    /**
+     * LayerType
+     * @enum {string}
+     */
+    LayerType: "image" | "choice" | "photo" | "text";
     /** LayoutVariantV1 */
     LayoutVariantV1: {
       /** Count Range */
@@ -2388,6 +3066,108 @@ export interface components {
       /** Asset Keys */
       asset_keys?: string[];
     };
+    /** LayraGenerationV0 */
+    LayraGenerationV0: {
+      /** Tool */
+      tool: string;
+      /** Model */
+      model: string;
+      /** Upscaler */
+      upscaler: string;
+      /** Notes */
+      notes: string;
+    };
+    /** LayraLayerV0 */
+    LayraLayerV0: {
+      /** Folder */
+      folder?: string | null;
+      type: components["schemas"]["LayerType"];
+      /** Label */
+      label: string;
+      framing?: components["schemas"]["Framing"] | null;
+      /** Default */
+      default?: string | null;
+      box?: components["schemas"]["Box"] | null;
+      /** Fit */
+      fit?: ("cover" | "contain") | null;
+      /** Maxlength */
+      maxLength?: number | null;
+      /** Font */
+      font?: string | null;
+      /** Color */
+      color?: string | null;
+      /** Strokes */
+      strokes?: components["schemas"]["TextStrokeV1"][] | null;
+      /** Align */
+      align?: ("left" | "center" | "right") | null;
+    };
+    /** LayraManifestV0 */
+    LayraManifestV0: {
+      /**
+       * Schemaversion
+       * @default layra-artwork-package.v0
+       * @constant
+       */
+      schemaVersion: "layra-artwork-package.v0";
+      /** Id */
+      id: string;
+      /** Title */
+      title: string;
+      canvas: components["schemas"]["Canvas"];
+      print: components["schemas"]["LayraPrintV0"];
+      /** Layers */
+      layers: components["schemas"]["LayraLayerV0"][];
+      /** Mockups */
+      mockups: components["schemas"]["LayraMockupV0"][];
+      generation: components["schemas"]["LayraGenerationV0"];
+      rights: components["schemas"]["LayraRightsV0"];
+    };
+    /** LayraMockupV0 */
+    LayraMockupV0: {
+      /** Folder */
+      folder: string;
+      /** Width */
+      width: number;
+      /** Height */
+      height: number;
+      printBox: components["schemas"]["Box"];
+      /** Rotation */
+      rotation?: number | null;
+    };
+    /** LayraPrintV0 */
+    LayraPrintV0: {
+      /** Widthmm */
+      widthMm?: number | null;
+      /** Heightmm */
+      heightMm?: number | null;
+      /** Dpi */
+      dpi?: number | null;
+    };
+    /** LayraReadinessV1 */
+    LayraReadinessV1: {
+      /** Exporter Ready */
+      exporter_ready: boolean;
+      /**
+       * Importer
+       * @default pending
+       * @constant
+       */
+      importer: "pending";
+    };
+    /** LayraRightsV0 */
+    LayraRightsV0: {
+      /** Fonts */
+      fonts: string;
+      /** Referenceimages */
+      referenceImages: string;
+      /** Humanedited */
+      humanEdited: boolean;
+    };
+    /**
+     * LayraStatus
+     * @enum {string}
+     */
+    LayraStatus: "waiting_layra_import" | "layra_imported";
     /** ManifestImageV1 */
     ManifestImageV1: {
       /**
@@ -2414,6 +3194,11 @@ export interface components {
       /** Variant */
       variant?: string | null;
     };
+    /**
+     * MarketMode
+     * @enum {string}
+     */
+    MarketMode: "existing" | "refresh_authorized";
     /** MarketSignals */
     MarketSignals: {
       /** Price */
@@ -2444,6 +3229,11 @@ export interface components {
       /** Evidence Ids */
       evidence_ids?: string[];
     };
+    /**
+     * MaskShape
+     * @enum {string}
+     */
+    MaskShape: "rect" | "rounded_rect" | "ellipse";
     /** MatchComparisonV1 */
     MatchComparisonV1: {
       /** Field */
@@ -2531,6 +3321,23 @@ export interface components {
      * @enum {string}
      */
     Material: "ceramic" | "acrylic" | "wood" | "fabric" | "unknown";
+    /** MockupSpecV1 */
+    MockupSpecV1: {
+      /**
+       * Strategy
+       * @enum {string}
+       */
+      strategy: "licensed_blank" | "flat_artwork_only";
+      /** Width */
+      width?: number | null;
+      /** Height */
+      height?: number | null;
+      print_box?: components["schemas"]["Box"] | null;
+      /** Rotation Deg */
+      rotation_deg?: number | null;
+      /** Blocker */
+      blocker?: string | null;
+    };
     /** MuseStatus */
     MuseStatus: {
       /**
@@ -2712,6 +3519,11 @@ export interface components {
       /** Last Updated At */
       last_updated_at: string | null;
     };
+    /**
+     * PackageStatus
+     * @enum {string}
+     */
+    PackageStatus: "draft" | "package_validated" | "invalid";
     /** Page[AIUsageItem] */
     Page_AIUsageItem_: {
       /** Items */
@@ -3160,6 +3972,11 @@ export interface components {
       /** Warnings */
       warnings?: string[];
     };
+    /**
+     * PipelineKind
+     * @enum {string}
+     */
+    PipelineKind: "legacy" | "layer_first";
     /** PrintRegionGeometryV1 */
     PrintRegionGeometryV1: {
       /**
@@ -3199,6 +4016,17 @@ export interface components {
       exclusion_mask_ref: string | null;
       /** Allowed Formats */
       allowed_formats: string[];
+    };
+    /** PrintSpecV1 */
+    PrintSpecV1: {
+      /** Width Mm */
+      width_mm?: number | null;
+      /** Height Mm */
+      height_mm?: number | null;
+      /** Dpi */
+      dpi?: number | null;
+      /** Source */
+      source: string;
     };
     /** PrintTemplateV1 */
     PrintTemplateV1: {
@@ -3314,7 +4142,7 @@ export interface components {
       selector_version: string | null;
     };
     /** ProductIdeaSpecV1 */
-    ProductIdeaSpecV1: {
+    "ProductIdeaSpecV1-Input": {
       /**
        * Schema Version
        * @default 1.0
@@ -3336,7 +4164,39 @@ export interface components {
       blank_revision_id: string;
       target: components["schemas"]["IdeaTargetV1"];
       concept: components["schemas"]["IdeaConceptV1"];
-      art_direction: components["schemas"]["ArtDirectionV1"];
+      art_direction: components["schemas"]["ArtDirectionV1-Input"];
+      layout: components["schemas"]["IdeaLayoutV1"];
+      personalization: components["schemas"]["IdeaPersonalizationV1"];
+      /** Asset Plan */
+      asset_plan: components["schemas"]["AssetPlanV1"][];
+      /** Visual Requests */
+      visual_requests: components["schemas"]["VisualRequestV1"][];
+      production: components["schemas"]["ProductionV1"];
+    };
+    /** ProductIdeaSpecV1 */
+    "ProductIdeaSpecV1-Output": {
+      /**
+       * Schema Version
+       * @default 1.0
+       * @constant
+       */
+      schema_version: "1.0";
+      /** Title En */
+      title_en: string;
+      /** Summary Vi */
+      summary_vi: string;
+      /** Market Reference Ids */
+      market_reference_ids: string[];
+      /** Evidence Refs */
+      evidence_refs: string[];
+      /**
+       * Blank Revision Id
+       * Format: uuid
+       */
+      blank_revision_id: string;
+      target: components["schemas"]["IdeaTargetV1"];
+      concept: components["schemas"]["IdeaConceptV1"];
+      art_direction: components["schemas"]["app__schemas__creative__ArtDirectionV1"];
       layout: components["schemas"]["IdeaLayoutV1"];
       personalization: components["schemas"]["IdeaPersonalizationV1"];
       /** Asset Plan */
@@ -3431,6 +4291,93 @@ export interface components {
       /** Output Tokens */
       output_tokens?: number | null;
     };
+    /** QACheckResultV1 */
+    QACheckResultV1: {
+      /** Check Id */
+      check_id: string;
+      /** Check Version */
+      check_version: string;
+      status: components["schemas"]["QAStatus"];
+      severity: components["schemas"]["QASeverity"];
+      /** Affected Layer Ids */
+      affected_layer_ids?: string[];
+      /** Affected Task Keys */
+      affected_task_keys?: string[];
+      /** Evidence */
+      evidence?: {
+        [key: string]: components["schemas"]["JsonValue"];
+      };
+      /** Message */
+      message: string;
+    };
+    /** QAPreviewV1 */
+    QAPreviewV1: {
+      /** Key */
+      key: string;
+      /** Label */
+      label: string;
+      /** Storage Key */
+      storage_key: string;
+      /**
+       * Kind
+       * @default qa_preview
+       * @constant
+       */
+      kind: "qa_preview";
+    };
+    /** QAReportV1 */
+    QAReportV1: {
+      /**
+       * Schema Version
+       * @default artwork-qa.v1
+       * @constant
+       */
+      schema_version: "artwork-qa.v1";
+      /** Plan Hash */
+      plan_hash: string;
+      /** Asset Hashes */
+      asset_hashes?: {
+        [key: string]: string;
+      };
+      /** Checks */
+      checks: components["schemas"]["QACheckResultV1"][];
+      /** Visual Qa */
+      visual_qa?: {
+        [key: string]: components["schemas"]["JsonValue"];
+      } | null;
+      /** @default unknown */
+      overall: components["schemas"]["QAStatus"];
+      /** Previews */
+      previews?: components["schemas"]["QAPreviewV1"][];
+    };
+    /** QAReportViewV1 */
+    QAReportViewV1: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Plan Id
+       * Format: uuid
+       */
+      plan_id: string;
+      /** Input Hash */
+      input_hash: string;
+      /** Rules Version */
+      rules_version: string;
+      report: components["schemas"]["QAReportV1"];
+    };
+    /**
+     * QASeverity
+     * @enum {string}
+     */
+    QASeverity: "critical" | "major" | "minor";
+    /**
+     * QAStatus
+     * @enum {string}
+     */
+    QAStatus: "pass" | "warn" | "fail" | "unknown";
     /** RateLimit */
     RateLimit: {
       /** Requests Per Second */
@@ -3443,6 +4390,18 @@ export interface components {
      * @enum {string}
      */
     RatingScope: "product" | "store" | "unknown";
+    /** ReadinessItemV1 */
+    ReadinessItemV1: {
+      /** Key */
+      key: string;
+      /** Ok */
+      ok: boolean | null;
+      code?: components["schemas"]["BlockerCode"] | null;
+      /** Message */
+      message: string;
+      /** Action */
+      action: string;
+    };
     /** ResearchExport */
     ResearchExport: {
       /**
@@ -3475,6 +4434,17 @@ export interface components {
       quality: components["schemas"]["ExportQuality"];
       /** Evidence Refs */
       evidence_refs: string[];
+    };
+    /** ReservedRegionV1 */
+    ReservedRegionV1: {
+      /** Id */
+      id: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "photo" | "text" | "safe";
+      box: components["schemas"]["Box"];
     };
     /** RetentionPolicy */
     RetentionPolicy: {
@@ -3619,6 +4589,46 @@ export interface components {
        * @default 0
        */
       review_ready: number;
+      /**
+       * Plans Created
+       * @default 0
+       */
+      plans_created: number;
+      /**
+       * Tasks Succeeded
+       * @default 0
+       */
+      tasks_succeeded: number;
+      /**
+       * Tasks Failed
+       * @default 0
+       */
+      tasks_failed: number;
+      /**
+       * Tasks Blocked
+       * @default 0
+       */
+      tasks_blocked: number;
+      /**
+       * Muse Submissions
+       * @default 0
+       */
+      muse_submissions: number;
+      /**
+       * Assets Created
+       * @default 0
+       */
+      assets_created: number;
+      /**
+       * Qa Passed
+       * @default 0
+       */
+      qa_passed: number;
+      /**
+       * Packages Validated
+       * @default 0
+       */
+      packages_validated: number;
     };
     /** RunListItem */
     RunListItem: {
@@ -3658,6 +4668,11 @@ export interface components {
       /** Policy Version */
       policy_version: string | null;
     };
+    /**
+     * RunProfile
+     * @enum {string}
+     */
+    RunProfile: "legacy" | "offline" | "pilot" | "daily";
     /**
      * RunState
      * @enum {string}
@@ -3711,6 +4726,21 @@ export interface components {
       evidence_ids: string[];
       /** Missing Reason */
       missing_reason: string | null;
+    };
+    /** SetupStatusV1 */
+    SetupStatusV1: {
+      /** Connections */
+      connections: components["schemas"]["ConnectionStatusV1"][];
+      /** Readiness */
+      readiness: components["schemas"]["ReadinessItemV1"][];
+      budgets: components["schemas"]["BudgetSettingsV1-Output"];
+      /** Live Approved */
+      live_approved: boolean;
+      /** Can Run Pilot */
+      can_run_pilot: boolean;
+      /** Run Disabled Reason */
+      run_disabled_reason?: string | null;
+      layra: components["schemas"]["LayraReadinessV1"];
     };
     /**
      * Shape
@@ -3918,6 +4948,10 @@ export interface components {
       | "match_blank"
       | "propose"
       | "validate"
+      | "plan_artwork"
+      | "execute_artwork"
+      | "compose_qa"
+      | "export_package"
       | "generate_visual"
       | "visual_qa"
       | "publish_to_review_feed";
@@ -4040,6 +5074,102 @@ export interface components {
        */
       updated_at: string;
     };
+    /** SupplierPinV1 */
+    SupplierPinV1: {
+      /**
+       * Blank Revision Id
+       * Format: uuid
+       */
+      blank_revision_id: string;
+      /** Print Template Id */
+      print_template_id?: string | null;
+      /** Supplier Match Id */
+      supplier_match_id?: string | null;
+      /** External Ids */
+      external_ids?: {
+        [key: string]: string;
+      };
+      /** Product Url */
+      product_url?: string | null;
+      /**
+       * Url Kind
+       * @default unknown
+       * @enum {string}
+       */
+      url_kind: "product_detail" | "catalog_fallback" | "unknown";
+      /**
+       * Geometry Status
+       * @default unknown
+       * @enum {string}
+       */
+      geometry_status: "verified" | "partial" | "unknown";
+    };
+    /** SupplierSyncRunV1 */
+    SupplierSyncRunV1: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Supplier Id
+       * Format: uuid
+       */
+      supplier_id: string;
+      /** Connector */
+      connector: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status:
+        | "queued"
+        | "running"
+        | "succeeded"
+        | "partial"
+        | "failed"
+        | "blocked";
+      /**
+       * Trigger
+       * @enum {string}
+       */
+      trigger: "manual" | "schedule" | "run";
+      /** Workflow Run Id */
+      workflow_run_id?: string | null;
+      /** Checkpoint */
+      checkpoint?: {
+        [key: string]: components["schemas"]["JsonValue"];
+      };
+      /** Counters */
+      counters?: {
+        [key: string]: components["schemas"]["JsonValue"];
+      };
+      /** Error */
+      error?: {
+        [key: string]: components["schemas"]["JsonValue"];
+      } | null;
+      /** Attempt */
+      attempt: number;
+      /**
+       * Available At
+       * Format: date-time
+       */
+      available_at: string;
+      /** Started At */
+      started_at?: string | null;
+      /** Finished At */
+      finished_at?: string | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+    };
     /** SupplierTolerancesV1 */
     SupplierTolerancesV1: {
       /** Size Mm */
@@ -4047,6 +5177,43 @@ export interface components {
       /** Notes */
       notes?: string | null;
     };
+    /**
+     * TaskOperation
+     * @enum {string}
+     */
+    TaskOperation:
+      | "generate"
+      | "normalize"
+      | "recolor"
+      | "mask"
+      | "remove_bg"
+      | "align"
+      | "layout_only"
+      | "resolve_mockup"
+      | "compose"
+      | "inspect"
+      | "package";
+    /**
+     * TaskProvider
+     * @enum {string}
+     */
+    TaskProvider: "muse" | "cpu" | "gemini" | "storage";
+    /**
+     * TaskState
+     * @enum {string}
+     */
+    TaskState:
+      | "queued"
+      | "waiting_dependencies"
+      | "running"
+      | "submitted"
+      | "retry_wait"
+      | "succeeded"
+      | "failed"
+      | "blocked"
+      | "ambiguous"
+      | "canceled"
+      | "skipped";
     /** TemplateReadinessV1 */
     TemplateReadinessV1: {
       /** Region Key */
@@ -4058,6 +5225,13 @@ export interface components {
      * @enum {string}
      */
     TemplateStatus: "verified" | "unverified" | "template_unknown";
+    /** TextStrokeV1 */
+    TextStrokeV1: {
+      /** Color */
+      color: string;
+      /** Width */
+      width: number;
+    };
     /** ValidationCheckV1 */
     ValidationCheckV1: {
       /** Code */
@@ -4220,6 +5394,34 @@ export interface components {
       | "failed"
       | "blocked"
       | "canceled";
+    /** ArtDirectionV1 */
+    app__artwork__contracts__ArtDirectionV1: {
+      /** Style */
+      style: string;
+      /** Palette */
+      palette: string[];
+      /** Lighting */
+      lighting: string;
+      /** Motifs */
+      motifs: string[];
+      /**
+       * Forbid Baked Personalization
+       * @default true
+       * @constant
+       */
+      forbid_baked_personalization: true;
+    };
+    /** ArtDirectionV1 */
+    app__schemas__creative__ArtDirectionV1: {
+      /** Style */
+      style: string;
+      /** Pattern */
+      pattern: string;
+      /** Palette */
+      palette: string[];
+      /** Typography */
+      typography: string;
+    };
   };
   responses: never;
   parameters: never;
@@ -7267,6 +8469,181 @@ export interface operations {
       };
     };
   };
+  get_supplier_syncs_api_v1_suppliers__id__sync_runs_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SupplierSyncRunV1"][];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorEnvelope"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorEnvelope"];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorEnvelope"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ArtworkErrorV1"];
+        };
+      };
+    };
+  };
+  post_supplier_sync_api_v1_suppliers__id__sync_runs_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SupplierSyncRunV1"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorEnvelope"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorEnvelope"];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorEnvelope"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ArtworkErrorV1"];
+        };
+      };
+    };
+  };
+  get_supplier_sync_api_v1_suppliers__id__sync_runs__run_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+        run_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SupplierSyncRunV1"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorEnvelope"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorEnvelope"];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorEnvelope"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ArtworkErrorV1"];
+        };
+      };
+    };
+  };
   get_ideas_api_v1_ideas_get: {
     parameters: {
       query?: {
@@ -8075,6 +9452,64 @@ export interface operations {
       };
     };
   };
+  resume_development_run_api_v1_development_runs__id__resume_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DevelopmentRunItem"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorEnvelope"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorEnvelope"];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorEnvelope"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ArtworkErrorV1"];
+        };
+      };
+    };
+  };
   get_ai_providers_status_api_v1_ai_providers_status_get: {
     parameters: {
       query?: never;
@@ -8186,6 +9621,564 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ErrorEnvelope"];
+        };
+      };
+    };
+  };
+  get_setup_status_api_v1_setup_status_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SetupStatusV1"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ArtworkErrorV1"];
+        };
+      };
+    };
+  };
+  put_connection_api_v1_settings_connections__provider__put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        provider: "gemini" | "printify" | "muse";
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ConnectionUpdateV1"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ConnectionStatusV1"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ArtworkErrorV1"];
+        };
+      };
+    };
+  };
+  check_connection_api_v1_settings_connections__provider__check_post: {
+    parameters: {
+      query?: {
+        live?: boolean;
+      };
+      header?: never;
+      path: {
+        provider: "gemini" | "printify" | "muse";
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ConnectionStatusV1"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ArtworkErrorV1"];
+        };
+      };
+    };
+  };
+  put_budgets_api_v1_settings_budgets_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["BudgetSettingsV1-Input"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BudgetSettingsV1-Output"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ArtworkErrorV1"];
+        };
+      };
+    };
+  };
+  get_artwork_plan_api_v1_ideas__id__artwork_plan_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ArtworkPlanViewV1"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ArtworkErrorV1"];
+        };
+      };
+    };
+  };
+  get_artwork_assets_api_v1_ideas__id__artwork_assets_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ArtworkAssetViewV1"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ArtworkErrorV1"];
+        };
+      };
+    };
+  };
+  get_artwork_content_api_v1_artwork_assets__asset_id__content_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        asset_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "image/png": string;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ArtworkErrorV1"];
+        };
+      };
+    };
+  };
+  retry_artwork_task_api_v1_ideas__id__artwork_tasks__task_key__retry_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+        task_key: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ArtworkRetryV1"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ArtworkTaskViewV1"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ArtworkErrorV1"];
+        };
+      };
+    };
+  };
+  get_artwork_qa_api_v1_ideas__id__artwork_qa_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["QAReportViewV1"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ArtworkErrorV1"];
+        };
+      };
+    };
+  };
+  post_artwork_preview_api_v1_ideas__id__artwork_preview_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ArtworkPreviewV1"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "image/png": string;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ArtworkErrorV1"];
+        };
+      };
+    };
+  };
+  get_artwork_packages_api_v1_ideas__id__packages_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ArtworkPackageViewV1"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ArtworkErrorV1"];
+        };
+      };
+    };
+  };
+  download_artwork_package_api_v1_ideas__id__packages__package_id__download_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+        package_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/zip": string;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ArtworkErrorV1"];
+        };
+      };
+    };
+  };
+  get_schedule_api_v1_automation_schedule_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AutomationScheduleV1"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ArtworkErrorV1"];
+        };
+      };
+    };
+  };
+  put_schedule_api_v1_automation_schedule_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AutomationScheduleV1"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AutomationScheduleV1"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ArtworkErrorV1"];
         };
       };
     };
