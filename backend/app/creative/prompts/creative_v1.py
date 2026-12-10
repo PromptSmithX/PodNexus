@@ -25,10 +25,12 @@ customer motivation in selling_angle, effort in production.complexity, constrain
 production.risks, human verification in designer_checks. Production is concept_only.
 Use normalized zones inside supplier safe geometry and outside exclusions. Fields need
 bounded counts, text max_length, asset slots and full min/max count layout cases.
-Strategy guidance: 30% concept expansion, 25% seasonal, 20% cross-product,
-15% style/mechanism, 10% exploration. Labels are exploration hypotheses only;
-no company sales data exists, so redistribute the sales-winner category into concept
-exploration and do not claim winners, conversion, demand, or revenue.
+Stay on the SAME product type as the supplier blank (blank.product_type) and keep the
+source listing's theme, recipient, occasion and personalization mechanism from the
+features block; make the artwork concept itself new and original. Do not switch to a
+different product category or an unrelated generic theme. Ideas in prior_summaries are
+already taken: do not repeat or lightly reword them. Labels are exploration hypotheses
+only; do not claim winners, conversion, demand, or revenue.
 Return at most the requested candidate count. No identifiers are model-assigned.
 """
 

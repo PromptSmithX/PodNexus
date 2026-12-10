@@ -325,6 +325,47 @@ def run_demo_phase2(
         }
 
 
+def reclassify_types(session: Session) -> dict[str, int]:
+    """Re-derive Printify blank product types from blueprint titles (latest catalog index).
+
+    Idempotent. Blanks whose title has no supported family become "unknown" and are never
+    matched; nothing else changes.
+    """
+    from collections import Counter
+
+    from sqlalchemy import select
+
+    from app.intelligence.manifests import store_factory
+    from app.models import BlankRevision, SupplierSyncRun
+    from app.suppliers.connectors.mapping import classify_title
+
+    key = next(
+        (
+            r.checkpoint.get("index_key")
+            for r in session.scalars(
+                select(SupplierSyncRun).order_by(SupplierSyncRun.created_at.desc())
+            )
+            if isinstance(r.checkpoint, dict) and r.checkpoint.get("index_key")
+        ),
+        None,
+    )
+    if key is None:
+        raise SystemExit("no_catalog_index: run a Printify sync first")
+    titles = {str(b["id"]): b.get("title") or "" for b in json.loads(store_factory().get(key))}
+    counts: Counter[str] = Counter()
+    for row in session.scalars(
+        select(BlankRevision).where(BlankRevision.external_ids["connector"].astext == "printify")
+    ):
+        family = classify_title(titles.get(str(row.external_ids.get("blueprint_id")))) or "unknown"
+        counts[family] += 1
+        if row.product_type != family:
+            row.product_type = family
+            row.spec = {**(row.spec if isinstance(row.spec, dict) else {}), "product_type": family}
+            counts["changed"] += 1
+    session.commit()
+    return dict(counts)
+
+
 def reverify_geometry(session: Session) -> dict[str, int]:
     """Trust official Printify pixel geometry on existing rows.
 
@@ -401,6 +442,7 @@ def main(argv: list[str] | None = None) -> None:
     commands.add_parser("seed")
     commands.add_parser("seed-offline")
     commands.add_parser("reverify-geometry")
+    commands.add_parser("reclassify-types")
     fixture = commands.add_parser("run-fixture")
     fixture.add_argument("--fixture-set", required=True)
     fixture.add_argument("--levels", default="discovery,detail")
@@ -435,6 +477,9 @@ def main(argv: list[str] | None = None) -> None:
         with sessions() as session, session.begin():
             if args.command == "seed":
                 seed(session)
+                return
+            if args.command == "reclassify-types":
+                print(json.dumps(reclassify_types(session)))
                 return
             if args.command == "reverify-geometry":
                 print(json.dumps(reverify_geometry(session)))

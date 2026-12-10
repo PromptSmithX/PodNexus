@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.core.settings import Settings
 from app.models import (
-    ProductAnalysis,
+    MarketProduct,
     Supplier,
     SupplierImport,
     SupplierSyncRun,
@@ -24,7 +24,7 @@ from app.models import (
 from app.schemas.enums import DataOrigin, ImportStatus, SupplierApproval, WorkflowMode
 from app.storage import ObjectStore, content_key
 from app.suppliers.connectors.base import ConnectorError, PrintifyBlueprint
-from app.suppliers.connectors.mapping import KEYWORDS, map_variant, word
+from app.suppliers.connectors.mapping import classify_title, map_variant
 from app.suppliers.connectors.printify import PrintifyConnector
 from app.suppliers.connectors.printify_fixture import fixture_printify_transport
 from app.suppliers.link_resolver import FALLBACK, resolve_link
@@ -41,6 +41,8 @@ COUNTERS = (
     "skipped",
 )
 MAX_BLUEPRINTS = 50
+# Blueprints per family the market actually sells (e.g. every Printify swim-trunks blueprint).
+MAX_PER_SOURCE_FAMILY = 8
 
 
 class LeaseLost(Exception):
@@ -304,37 +306,34 @@ async def process_next_sync(
                 if checkpoint.get("phase", "index") == "index":
                     blueprints = await connector.list_blueprints()
                     counters["blueprints_indexed"] = len(blueprints)
-                    # Recent market types supplement the supported deterministic table.
+                    # Families needed by the collected market products go first, so the
+                    # same-type blank always exists; other supported families fill the cap.
                     with sessions() as session:
-                        recent: list[Any] = list(
+                        titles = list(
                             session.scalars(
-                                select(ProductAnalysis.result)
-                                .where(
-                                    ProductAnalysis.status == "succeeded",
-                                    ProductAnalysis.data_origin
+                                select(MarketProduct.title).where(
+                                    MarketProduct.data_origin
                                     == (
                                         DataOrigin.FIXTURE
                                         if fixture
                                         else DataOrigin.AUTHORIZED_LIVE
-                                    ),
+                                    )
                                 )
-                                .order_by(ProductAnalysis.created_at.desc())
-                                .limit(100)
                             )
                         )
-                    terms = {term for words in KEYWORDS.values() for term in words}
-                    for result in recent:
-                        if isinstance(result, dict):
-                            for hypothesis in result.get("physical_hypotheses", []):
-                                if hypothesis.get("field") == "product_type" and isinstance(
-                                    hypothesis.get("value"), str
-                                ):
-                                    terms.add(hypothesis["value"])
-                    selected = [
-                        b.model_dump(mode="json")
-                        for b in blueprints
-                        if any(word(f"{b.title} {b.description or ''}", term) for term in terms)
-                    ][:MAX_BLUEPRINTS]
+                    wanted = {f for f in (classify_title(t) for t in titles) if f}
+                    typed = [(classify_title(b.title), b) for b in blueprints]
+                    priority = [b for f, b in typed if f in wanted]
+                    rest = [b for f, b in typed if f and f not in wanted]
+                    per_family: dict[str, int] = {}
+                    picked = []
+                    for b in priority:
+                        family = classify_title(b.title) or ""
+                        if per_family.get(family, 0) < MAX_PER_SOURCE_FAMILY:
+                            per_family[family] = per_family.get(family, 0) + 1
+                            picked.append(b)
+                    picked += rest[: max(0, MAX_BLUEPRINTS - len(picked))]
+                    selected = [b.model_dump(mode="json") for b in picked]
                     raw = json.dumps(
                         [b.model_dump(mode="json") for b in blueprints], sort_keys=True
                     ).encode()

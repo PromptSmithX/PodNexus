@@ -57,7 +57,7 @@ def count(session, model):
     return session.scalar(select(func.count()).select_from(model))
 
 
-def manifest(session, **overrides):
+def manifest(session, title=None, **overrides):
     source = Source(domain=uuid4().hex + ".invalid")
     session.add(source)
     session.flush()
@@ -66,6 +66,7 @@ def manifest(session, **overrides):
         canonical_url="https://fixture.invalid/" + uuid4().hex,
         source_url="https://fixture.invalid/p",
         data_origin=DataOrigin.FIXTURE,
+        title=title,
     )
     session.add(product)
     session.flush()
@@ -302,3 +303,12 @@ def test_template_change_creates_revision_and_atomic_rollback(db_session, monkey
     with pytest.raises(RuntimeError):
         commit_import(db_session, supplier.id, item.id, ADMIN)
     assert count(db_session, SupplierBlank) == 1 and item.status == "previewed"
+
+
+def test_source_title_type_wins_and_no_cross_type_fallback(db_session):
+    """Owner rule: same product type as the source; swim trunks never fall back to a tee/ornament."""
+    seed_demo_catalog(db_session, ADMIN)
+    pinned = manifest(db_session, title="Custom Funny Patriotic Men Swim Trunks - Personalized")
+    result = SupplierMatchingServiceImpl().match(db_session, pinned.id, None)
+    assert result.match_ids == []  # no swim-trunks blank in the demo catalog: nothing else tried
+    assert result.best_match_id is None and result.sourcing_request_id

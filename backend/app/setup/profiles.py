@@ -176,7 +176,8 @@ def build_profile(
         market=settings.printify_target_market,
         target_ideas=target,
         max_artwork_ideas=quota,
-        max_candidates=min(200, max(5, target * 2)),
+        # Owner: a pilot looks at 2 products so results come back quickly.
+        max_candidates=2 if profile == RunProfile.PILOT else min(200, max(5, target * 2)),
         max_images=maximum,
         max_muse_submissions=maximum,
         max_cost_usd=Decimal(0)

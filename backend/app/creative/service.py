@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 from collections.abc import Callable
 from decimal import Decimal
 from typing import Any
@@ -113,11 +114,7 @@ class CreativeServiceImpl:
         resolved_status = (
             cost_status
             if cost_status is not None
-            else (
-                CostStatus.ACTUAL
-                if result and result.provider == "mock"
-                else CostStatus.UNKNOWN
-            )
+            else (CostStatus.ACTUAL if result and result.provider == "mock" else CostStatus.UNKNOWN)
         )
         session.add(
             AIUsageEvent(
@@ -227,7 +224,8 @@ class CreativeServiceImpl:
                         settings=settings,
                         profile=profile,
                         amount_usd=est,
-                        workflow_run_id=run_id or (stage_ctx.workflow_run_id if stage_ctx else None),
+                        workflow_run_id=run_id
+                        or (stage_ctx.workflow_run_id if stage_ctx else None),
                     )
                     reservation_id = reservation.id
             try:
@@ -315,6 +313,10 @@ class CreativeServiceImpl:
                     self._outcome(s, context, run_id, "candidate_dropped.validation_failed")
                 continue
             spec = fill(candidate, context=context)
+            if run_id and self._duplicate_in_run(sessions, run_id, spec):
+                with sessions() as s, s.begin():
+                    self._outcome(s, context, run_id, "candidate_dropped.duplicate_in_run")
+                continue
             with sessions() as s, s.begin():
                 # Recheck eligibility/provenance after external work; never trust stale approval.
                 fresh = assemble(s, manifest_id, match_id)
@@ -327,6 +329,34 @@ class CreativeServiceImpl:
                 revision_id = self._persist(s, context, spec, report, result, run_id)
                 ids.append(revision_id)
         return list(dict.fromkeys(ids))
+
+    @staticmethod
+    def _duplicate_in_run(
+        sessions: Callable[[], Session], run_id: UUID, spec: ProductIdeaSpecV1
+    ) -> bool:
+        """Near-identical ideas in one run waste Muse work: token Jaccard >= 0.6 is a repeat."""
+
+        def tokens(value: ProductIdeaSpecV1 | dict[str, Any]) -> set[str]:
+            data = value.model_dump() if isinstance(value, ProductIdeaSpecV1) else value
+            text = f"{data.get('title_en', '')} {(data.get('concept') or {}).get('story', '')}"
+            return {t for t in re.findall(r"[a-z0-9]+", text.lower()) if len(t) > 2}
+
+        mine = tokens(spec)
+        if not mine:
+            return False
+        with sessions() as s:
+            specs: list[Any] = list(
+                s.scalars(
+                    select(IdeaRevision.spec)
+                    .join(ProductIdea, ProductIdea.current_revision_id == IdeaRevision.id)
+                    .where(ProductIdea.workflow_run_id == run_id)
+                )
+            )
+            for other in specs:
+                theirs = tokens(other) if isinstance(other, dict) else set()
+                if theirs and len(mine & theirs) / len(mine | theirs) >= 0.6:
+                    return True
+        return False
 
     def _persist(
         self,

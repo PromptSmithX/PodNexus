@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 from app.models import (
     AnalysisInputManifest,
     BlankRevision,
+    MarketProduct,
     PrintTemplate,
     ProductAnalysis,
     SourcingRequest,
@@ -32,6 +33,7 @@ from app.schemas.enums import (
 )
 from app.schemas.intelligence import ProductAnalysisV1, ScoreComponentV1
 from app.schemas.suppliers import MatchComparisonV1, MatchResultV1
+from app.suppliers.connectors.mapping import classify_title
 from app.suppliers.importer import revision_spec
 from app.suppliers.registry import CatalogError, admin
 from app.workflows.contracts import MatchOutcome
@@ -376,17 +378,15 @@ class SupplierMatchingServiceImpl:
                         "observation": "inferred",
                         "evidence_ids": [str(i) for i in hypothesis.evidence_refs],
                     }
+        # Owner rule: the blank is the SAME product type as the source listing. The listing
+        # title is the most reliable signal (e.g. "... Men Swim Trunks"); never fall back.
+        product = session.get(MarketProduct, manifest.product_id)
+        source_family = classify_title(product.title if product else None)
+        if source_family:
+            observed["product_type"] = source_family
         market_data = data.get("market_context") or {}
-        market = market_data.get("country") or data.get("market")
-        if (
-            not market
-            and isinstance(market_data.get("locale"), str)
-            and "-" in market_data["locale"]
-        ):
-            region = market_data["locale"].rsplit("-", 1)[1].upper()
-            currency = market_data.get("currency")
-            if len(region) == 2 and not (region == "US" and currency and currency != "USD"):
-                market = region
+        # Sources are US storefronts (owner decision); only an explicit country narrows.
+        market = market_data.get("country") or data.get("market") or "US"
         family = next(
             (key for key, values in SYNONYMS.items() if observed.get("product_type") in values),
             observed.get("product_type"),

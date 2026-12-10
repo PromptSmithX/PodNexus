@@ -288,3 +288,33 @@ async def test_public_link_rejects_private_address():
         sleep=no_sleep,
     )
     assert result["url_kind"] == "catalog_fallback"
+
+
+@pytest.mark.parametrize(
+    "title,expected",
+    [
+        ("Unisex Heavy Cotton Tee", "t_shirt"),
+        ("Canvas Tote Bag", "tote_bag"),
+        ("Men's Swim Trunks (AOP)", "swim_trunks"),
+        ("Unisex Heavy Blend Hooded Sweatshirt", "hoodie"),
+        ("Accessory Pouch", "toiletry_bag"),
+        ("Velveteen Plush Blanket", "blanket"),
+        ("Spun Polyester Square Pillow", "pillow"),
+        ("Custom Funny Patriotic Men Swim Trunks - Personalized Gifts", "swim_trunks"),
+        ("Personalized Toy Poseable Plush Doll", "plush"),
+        ("Something Unrelated", None),
+    ],
+)
+def test_classify_title_specific_family_first(title, expected):
+    from app.suppliers.connectors.mapping import classify_title
+
+    assert classify_title(title) == expected
+
+
+def test_blueprint_description_never_decides_the_type():
+    from app.suppliers.connectors.mapping import product_type
+
+    from types import SimpleNamespace
+
+    hoodie = SimpleNamespace(title="Zip Hoodie", description="Softer than your favourite tee.")
+    assert product_type(hoodie) == "hoodie"  # type: ignore[arg-type]

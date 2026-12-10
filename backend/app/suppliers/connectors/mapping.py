@@ -13,16 +13,70 @@ from app.suppliers.connectors.base import (
     SizeGuide,
 )
 
-KEYWORDS = {
-    "ornament": ("ornament",),
-    "mug": ("mug",),
-    "plaque": ("plaque",),
-    "blanket": ("blanket",),
+# Ordered: specific families first (a "Canvas Tote Bag" is a tote bag, "Swim Trunks" are not
+# shorts, a "Hoodie" is not a tee). Matched on titles only; descriptions mention everything.
+KEYWORDS: dict[str, tuple[str, ...]] = {
+    "swim_trunks": ("swim trunk", "swim short", "board short", "swimwear", "swim brief"),
+    "tote_bag": ("tote bag", "tote", "shopping bag", "canvas bag"),
+    "toiletry_bag": (
+        "toiletry bag",
+        "cosmetic bag",
+        "makeup bag",
+        "travel pouch",
+        "dopp kit",
+        "accessory pouch",
+        "pouch",
+    ),
+    "backpack": ("backpack", "drawstring bag"),
+    "pet_accessory": (
+        "pet bandana",
+        "pet bed",
+        "dog bandana",
+        "pet collar",
+        "pet tag",
+        "pet bowl",
+        "dog bowl",
+        "pet hoodie",
+        "pet tank",
+    ),
+    "pillow": ("pillow", "cushion"),
+    "blanket": ("blanket", "throw"),
+    "plush": ("plush", "stuffed animal", "stuffed toy", "plushie", "doll"),
+    "hoodie": ("hoodie", "hooded sweatshirt", "zip hoodie"),
+    "sweatshirt": ("sweatshirt", "crewneck", "pullover"),
+    "tank_top": ("tank top", "tank"),
+    "long_sleeve": ("long sleeve",),
     "t_shirt": ("t-shirt", "t shirt", "tee"),
+    "shorts": ("shorts",),
+    "socks": ("socks", "sock"),
+    "hat": ("hat", "cap", "beanie", "bucket hat", "trucker"),
+    "apron": ("apron",),
+    "towel": ("towel",),
+    "doormat": ("doormat", "door mat", "floor mat"),
+    "mouse_pad": ("mouse pad", "mousepad", "desk mat"),
+    "phone_case": ("phone case", "iphone case", "samsung case", "case for"),
+    "tumbler": ("tumbler",),
+    "water_bottle": ("water bottle", "bottle"),
+    "mug": ("mug",),
+    "ornament": ("ornament",),
+    "plaque": ("plaque",),
+    "puzzle": ("puzzle",),
+    "notebook": ("notebook", "journal"),
+    "sticker": ("sticker", "decal"),
+    "keychain": ("keychain", "key chain", "keyring"),
+    "jewelry": ("necklace", "bracelet", "earring", "pendant", "ring"),
+    "poster": ("poster", "print"),
     "canvas": ("canvas",),
-    "poster": ("poster",),
-    "keychain": ("keychain",),
 }
+
+
+def classify_title(text: str | None) -> str | None:
+    """Family of a product title (Printify blueprint or competitor listing)."""
+    if not text:
+        return None
+    return next(
+        (key for key, terms in KEYWORDS.items() if any(word(text, term) for term in terms)), None
+    )
 
 
 def word(text: str, value: str) -> bool:
@@ -30,10 +84,7 @@ def word(text: str, value: str) -> bool:
 
 
 def product_type(blueprint: PrintifyBlueprint) -> str | None:
-    text = f"{blueprint.title} {blueprint.description or ''}"
-    return next(
-        (key for key, terms in KEYWORDS.items() if any(word(text, term) for term in terms)), None
-    )
+    return classify_title(blueprint.title)
 
 
 def physical_size(variant: PrintifyVariant, guide: SizeGuide) -> tuple[dict[str, str], str | None]:
