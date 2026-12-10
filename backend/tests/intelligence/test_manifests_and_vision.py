@@ -533,7 +533,13 @@ def test_vision_invalid_enum_and_foreign_evidence_rejected(
     with sessions() as s:
         row = s.get(ProductAnalysis, aid)
         assert row is not None
-        assert row.status == AnalysisStatus.INVALID
+        if bad_kind == "invalid_enum":
+            assert row.status == AnalysisStatus.INVALID
+        else:
+            # Unknown evidence ids are dropped, the analysis itself is kept.
+            assert row.status == AnalysisStatus.SUCCEEDED
+            refs = [r for h in row.result["physical_hypotheses"] for r in h["evidence_refs"]]
+            assert refs == []
 
 
 def test_vision_missing_image_and_mock_runner(

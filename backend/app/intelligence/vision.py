@@ -119,14 +119,16 @@ def check_result(
         raise AIProviderError("invalid_output", diagnostics=["foreign_entity_reference"])
     if result.prompt_version != prompt.PROMPT_VERSION:
         raise AIProviderError("invalid_output", diagnostics=["prompt_version_mismatch"])
+    # Owner decision 2026-12-10: drop unknown references (e.g. an image id cited as evidence)
+    # instead of discarding the whole analysis; only manifest evidence ids are ever kept.
     allowed = set(manifest.evidence_ids)
-    refs = result.evidence_refs + [
-        ref for h in result.physical_hypotheses for ref in h.evidence_refs
-    ]
-    if any(ref not in allowed for ref in refs):
-        raise AIProviderError("invalid_output", diagnostics=["foreign_evidence_reference"])
+    kept = [ref for ref in result.evidence_refs if ref in allowed]
+    result = result.model_copy(update={"evidence_refs": kept or list(manifest.evidence_ids)[:5]})
     hypotheses = []
     for hypothesis in result.physical_hypotheses:
+        hypothesis = hypothesis.model_copy(
+            update={"evidence_refs": [r for r in hypothesis.evidence_refs if r in allowed]}
+        )
         observed = bundle["observed"].get(hypothesis.field)
         if observed is not None and bundle["observed_basis"].get(hypothesis.field) in {
             None,
