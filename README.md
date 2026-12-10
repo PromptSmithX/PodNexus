@@ -214,6 +214,7 @@ See [.env.example](.env.example) for defaults:
 - `CRAWL_LIVE_ENABLED`: `true` enables live crawling (the only gate).
 - `CRAWL_DEFAULT_CONCURRENCY`, `CRAWL_SCHEDULER_ENABLED`, `CRAWL_MAX_ATTEMPTS`, `APP_TIMEZONE`.
 - `CRAWL_MAX_RESPONSE_BYTES`, `CRAWL_MAX_IMAGE_BYTES`, `CRAWL_TIMEOUT_SECONDS`, `CRAWL_MAX_REDIRECTS`, `EVIDENCE_MAX_EXCERPT_CHARS`.
+- `CRAWL_MIN_DELAY_SECONDS` / `CRAWL_MAX_DELAY_SECONDS` (default 3 / 8): each live request to a competitor site waits a random delay in this range (never less than the source's `1/requests_per_second`). After an HTTP 429 every job for that site pauses for `max(Retry-After, random CRAWL_RATE_LIMIT_COOLDOWN_MIN_SECONDS..MAX_SECONDS)` (default 60–180 s).
 - `NEXT_PUBLIC_API_BASE_URL`: Backend API URL for the Next.js frontend.
 
 ---

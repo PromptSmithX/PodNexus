@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import json
+import random
 import signal
 import time
 from collections.abc import Callable
@@ -86,7 +87,9 @@ class Worker:
         fetcher_factory: FetcherFactory | None = None,
         clock: Callable[[], datetime] = utcnow,
         lease_seconds: float = 120,
+        rng: random.Random | None = None,
     ) -> None:
+        self.rng = rng or random.Random()
         self.sessions = sessions or session_factory()
         register_default_adapters()
         self.settings = settings or get_settings()
@@ -128,6 +131,44 @@ class Worker:
                     session, job_id, self.owner, now=self.clock(), lease_seconds=self.lease_seconds
                 ):
                     return
+
+    def _pace_interval(self, run: CrawlRun, policy: SourcePolicy) -> float:
+        """Seconds until the next request to this source may start."""
+        assert policy.rate_limit is not None
+        minimum = 1 / policy.rate_limit.requests_per_second
+        if run.mode != "live":
+            return minimum
+        low = self.settings.crawl_min_delay_seconds
+        high = max(low, self.settings.crawl_max_delay_seconds)
+        return max(minimum, self.rng.uniform(low, high))
+
+    def _rate_limit_cooldown(self, source_id: UUID, retry_after: str | None) -> None:
+        """A 429 throttles the whole client: push the source's next request time out."""
+        low = self.settings.crawl_rate_limit_cooldown_min_seconds
+        high = max(low, self.settings.crawl_rate_limit_cooldown_max_seconds)
+        wait = self.rng.uniform(low, high)
+        if retry_after:
+            try:
+                wait = max(wait, float(retry_after))
+            except ValueError:
+                pass
+        pace_key = f"jobs/pacing/{source_id}.json"
+        with self.sessions() as session, session.begin():
+            # Same row lock as request reservations, so the write cannot interleave with one.
+            session.execute(select(Source).where(Source.id == source_id).with_for_update())
+            try:
+                current = (
+                    float(json.loads(self.store.get(pace_key))["next_at"])
+                    if self.store.exists(pace_key)
+                    else 0.0
+                )
+            except (ValueError, KeyError, TypeError):
+                current = 0.0
+            next_at = max(current, time.time() + wait)
+            self.store.put(pace_key, json.dumps({"next_at": next_at}).encode())
+        structlog.get_logger().warning(
+            "crawl_source_cooldown", source_id=str(source_id), wait_seconds=round(wait, 1)
+        )
 
     async def execute(self, job_id: UUID) -> None:
         start = time.monotonic()
@@ -179,7 +220,7 @@ class Worker:
                 self.store.put(
                     pace_key,
                     json.dumps(
-                        {"next_at": scheduled_at + 1 / policy.rate_limit.requests_per_second}
+                        {"next_at": scheduled_at + self._pace_interval(run, policy)}
                     ).encode(),
                 )
             while time.time() < scheduled_at:
@@ -285,6 +326,12 @@ class Worker:
                 refresh_run(session, current_run, now=self.clock())
         except Exception as exc:
             error = exc
+            if (
+                run.mode == "live"
+                and isinstance(exc, FetchError)
+                and exc.code == "rate_limited"
+            ):
+                self._rate_limit_cooldown(source.id, exc.retry_after)
             with self.sessions() as session, session.begin():
                 session.execute(select(Source).where(Source.id == source.id).with_for_update())
                 failed_run = session.scalars(
