@@ -109,9 +109,12 @@ def seed_offline(
     store: ObjectStore | None = None,
 ) -> None:
     """Idempotently seed base sources and offline fixture market data for offline runs."""
+    from app.setup.profiles import ensure_offline_isolated
+
     cfg = settings or get_settings()
     obj_store = store or LocalObjectStore(cfg.object_storage_path)
     with sessions() as session, session.begin():
+        ensure_offline_isolated(session)
         seed(session)
         source = session.scalars(select(Source).where(Source.domain == "pawfecthouse.com")).one()
         source_id = source.id

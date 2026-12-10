@@ -1,19 +1,41 @@
 """Deterministic setup integration tests; external probes use local fakes only."""
 
+import json
 from datetime import timedelta
 from decimal import Decimal
+from pathlib import Path
 from types import SimpleNamespace
+from uuid import uuid4
 
 import httpx
 import pytest
 from sqlalchemy import func, select
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
+from app import cli as app_cli
 from app.ai.base import AIProviderError
 from app.core.settings import Settings
-from app.models import AIBudgetReservation, AppSetting, WorkflowRun, WorkflowStageJob, utcnow
+from app.models import (
+    AIBudgetReservation,
+    AppSetting,
+    ArtworkPlan,
+    ArtworkTask,
+    ArtworkTaskAttempt,
+    BlankRevision,
+    ConceptFamily,
+    CrawlRun,
+    IdeaRevision,
+    MarketProduct,
+    ProductIdea,
+    Source,
+    Supplier,
+    SupplierBlank,
+    WorkflowRun,
+    WorkflowStageJob,
+    utcnow,
+)
 from app.schemas.ai import ProviderUsage, StructuredResult
-from app.schemas.enums import ReservationStatus, RunProfile, StageState, WorkflowStatus
+from app.schemas.enums import DataOrigin, ReservationStatus, RunProfile, StageState, WorkflowStatus
 from app.schemas.setup import AutomationScheduleV1, BudgetSettingsV1, ConnectionUpdateV1
 from app.setup import doctor, runs
 from app.setup.connections import connection_status, update_budgets, update_connection
@@ -380,3 +402,237 @@ def test_worker_hooks_throttle_and_readiness_staleness(sessions, settings, monke
             next(r for r in setup_status(session, settings).readiness if r.key == "worker").ok
             is False
         )
+
+
+def _live_product(session):
+    source = session.scalars(select(Source).where(Source.domain == "pawfecthouse.com")).one()
+    session.add(
+        MarketProduct(
+            source_id=source.id,
+            external_product_id="live-1",
+            canonical_url="https://pawfecthouse.com/products/live-1",
+            source_url="https://pawfecthouse.com/products/live-1",
+            title="Live product",
+            data_origin=DataOrigin.AUTHORIZED_LIVE,
+        )
+    )
+    session.flush()
+
+
+def _live_crawl(session):
+    source = session.scalars(select(Source).where(Source.domain == "pawfecthouse.com")).one()
+    session.add(
+        CrawlRun(
+            source_id=source.id,
+            levels=["discovery"],
+            data_origin=DataOrigin.AUTHORIZED_LIVE,
+            mode="live",
+        )
+    )
+    session.flush()
+
+
+def _counts(session):
+    return tuple(
+        session.scalar(select(func.count()).select_from(m))
+        for m in (WorkflowRun, MarketProduct, CrawlRun, Source)
+    )
+
+
+@pytest.mark.parametrize("live", [_live_product, _live_crawl])
+def test_offline_refuses_live_data_and_writes_nothing(db_session, settings, live):
+    seed_fixture_world(db_session, num_manifests=1)
+    live(db_session)
+    before = _counts(db_session)
+    with pytest.raises(SetupError) as caught:
+        runs.start_run(db_session, settings, profile="offline", actor="test", idempotency_key=None)
+    assert caught.value.error.code == "BLOCKED_SOURCE_PERMISSION"
+    with pytest.raises(SetupError) as caught:
+        app_cli.seed_offline(
+            lambda: Session(bind=db_session.get_bind(), join_transaction_mode="create_savepoint"),
+            settings=settings,
+        )
+    assert caught.value.error.code == "BLOCKED_SOURCE_PERMISSION"
+    assert _counts(db_session) == before
+    item = next(
+        r for r in setup_status(db_session, settings).readiness if r.key == "offline_isolation"
+    )
+    assert item.ok is False and "live" in item.message
+
+
+def test_readiness_offline_isolation_ok_on_fixture_only(db_session, settings):
+    seed_fixture_world(db_session, num_manifests=1)
+    items = {r.key: r for r in setup_status(db_session, settings).readiness}
+    assert items["offline_isolation"].ok is True
+
+
+def test_pilot_refuses_fixture_origin_market_data(db_session, settings):
+    seed_fixture_world(db_session, num_manifests=1)
+    save_setting(db_session, "live_approved", True)
+    with pytest.raises(SetupError) as caught:
+        runs.start_run(db_session, settings, profile="pilot", actor="test", idempotency_key=None)
+    assert caught.value.error.code == "BLOCKED_SOURCE_PERMISSION"
+    assert "FIXTURE" in caught.value.error.message
+    assert db_session.scalar(select(func.count()).select_from(WorkflowRun)) == 0
+
+
+def test_offline_seeds_fixtures_only_when_missing(db_session, settings, monkeypatch):
+    calls = []
+    monkeypatch.setattr(app_cli, "seed_offline", lambda factory, **kw: calls.append(kw))
+    with pytest.raises(SetupError):  # nothing was really seeded by the stub
+        runs.start_run(db_session, settings, profile="offline", actor="test", idempotency_key=None)
+    assert len(calls) == 1
+    seed_fixture_world(db_session, num_manifests=1)
+    runs.start_run(db_session, settings, profile="offline", actor="test", idempotency_key=None)
+    assert len(calls) == 1
+
+
+def _failed_artwork_task(session, run, *, attempt, max_attempts, retryable, state="failed"):
+    payload = json.loads(
+        (
+            Path(__file__).resolve().parents[4]
+            / "docs/contracts/fixtures/ornament-plan.example.json"
+        ).read_text(encoding="utf-8")
+    )
+    family = ConceptFamily(
+        product_type="ornament",
+        fingerprint=uuid4().hex * 2,
+        label="SYNTHETIC",
+        data_origin="fixture",
+    )
+    session.add(family)
+    session.flush()
+    idea = ProductIdea(
+        concept_family_id=family.id,
+        fingerprint=uuid4().hex * 2,
+        pipeline_status="draft",
+        data_origin="fixture",
+        workflow_run_id=run.id,
+    )
+    session.add(idea)
+    session.flush()
+    supplier = Supplier(
+        code=uuid4().hex[:10], name="RESUME", approval_status="candidate", data_origin="fixture"
+    )
+    session.add(supplier)
+    session.flush()
+    blank = SupplierBlank(supplier_id=supplier.id, sku="RESUME", variant_key="fixture")
+    session.add(blank)
+    session.flush()
+    revision = BlankRevision(
+        blank_id=blank.id,
+        revision=1,
+        spec={},
+        market="US",
+        approval_status="candidate",
+        availability="unknown",
+        content_hash="c" * 64,
+        data_origin="fixture",
+        effective_at=utcnow(),
+    )
+    session.add(revision)
+    session.flush()
+    ir = IdeaRevision(
+        idea_id=idea.id,
+        revision=1,
+        spec={},
+        spec_hash="d" * 64,
+        blank_revision_id=revision.id,
+        validation_status="needs_review",
+        validation={},
+        provider="mock",
+        prompt_version="fixture",
+        created_by="SYNTHETIC",
+    )
+    session.add(ir)
+    session.flush()
+    plan = ArtworkPlan(
+        idea_revision_id=ir.id,
+        blank_revision_id=revision.id,
+        revision=1,
+        plan=payload,
+        plan_hash="e" * 64,
+        status="executable",
+        workflow_run_id=run.id,
+    )
+    session.add(plan)
+    session.flush()
+    task = ArtworkTask(
+        plan_id=plan.id,
+        task_key="t1",
+        operation="cpu",
+        provider="cpu",
+        depends_on=[],
+        spec={},
+        request_hash="f" * 64,
+        state=state,
+        attempt=attempt,
+        max_attempts=max_attempts,
+        root_task_key="t1",
+    )
+    session.add(task)
+    session.flush()
+    session.add(
+        ArtworkTaskAttempt(
+            task_id=task.id,
+            attempt=attempt,
+            state=state,
+            request_hash="f" * 64,
+            error={"code": "x", "retryable": retryable},
+        )
+    )
+    session.flush()
+    return task
+
+
+def _resume_env(db_session, settings, monkeypatch):
+    seed_fixture_world(db_session, num_manifests=1)
+    run = runs.start_run(
+        db_session, settings, profile="offline", actor="test", idempotency_key=None
+    )
+    run.status = WorkflowStatus.FAILED
+    for job in db_session.scalars(
+        select(WorkflowStageJob).where(WorkflowStageJob.run_id == run.id)
+    ):
+        job.state = StageState.SUCCEEDED
+    retried = []
+
+    def fake_retry(session, plan_id, key, **kwargs):
+        task = session.scalar(select(ArtworkTask).where(ArtworkTask.task_key == key))
+        task.state, task.attempt = "failed", task.attempt + 1  # models the next failed attempt
+        session.add(
+            ArtworkTaskAttempt(
+                task_id=task.id,
+                attempt=task.attempt,
+                state="failed",
+                request_hash="f" * 64,
+                error={"code": "x", "retryable": True},
+            )
+        )
+        retried.append(key)
+
+    monkeypatch.setattr("app.artwork.executor.retry_task", fake_retry)
+    return run, retried
+
+
+def test_resume_grants_exactly_one_extra_attempt(db_session, settings, monkeypatch):
+    run, retried = _resume_env(db_session, settings, monkeypatch)
+    _failed_artwork_task(db_session, run, attempt=2, max_attempts=2, retryable=True)
+    runs.resume_run(db_session, run.id, actor="test")
+    assert retried == ["t1"]
+    with pytest.raises(SetupError) as caught:
+        runs.resume_run(db_session, run.id, actor="test")
+    assert caught.value.error.code == "nothing_to_resume" and retried == ["t1"]
+
+
+def test_resume_skips_non_retryable_and_ambiguous(db_session, settings, monkeypatch):
+    run, retried = _resume_env(db_session, settings, monkeypatch)
+    _failed_artwork_task(db_session, run, attempt=1, max_attempts=2, retryable=False)
+    with pytest.raises(SetupError):
+        runs.resume_run(db_session, run.id, actor="test")
+    ambiguous = _failed_artwork_task(
+        db_session, run, attempt=1, max_attempts=2, retryable=True, state="ambiguous"
+    )
+    with pytest.raises(SetupError):
+        runs.resume_run(db_session, run.id, actor="test")
+    assert retried == [] and ambiguous.state == "ambiguous"

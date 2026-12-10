@@ -52,7 +52,7 @@ case "$command" in
       done
       if [ "$ready" != true ]; then printf '%s\n' "Qua thoi gian cho $url. Kiem tra podnexus logs."; exit 4; fi
     done
-    "$docker_command" compose -p "$project_name" exec -T api python -m app.cli seed-offline || exit $?
+    "$docker_command" compose -p "$project_name" exec -T api python -m app.cli seed || exit $?
     printf '%s\n' "San sang: $ui_url/setup"
     ;;
   *) printf '%s\n' 'Lenh khong hop le. Dung podnexus --help.'; exit 4 ;;

@@ -68,7 +68,7 @@ try {
             $Ui = Read-EnvValue 'PUBLIC_UI_URL' "http://localhost:$UiPort"
             Wait-Url "http://localhost:$ApiPort/api/v1/health"
             Wait-Url $Ui
-            Invoke-Docker compose -p $Project exec -T api python -m app.cli seed-offline
+            Invoke-Docker compose -p $Project exec -T api python -m app.cli seed
             Write-Output "San sang: $Ui/setup"
         }
         'logs' { Invoke-Docker compose -p $Project logs --tail 200 api worker }

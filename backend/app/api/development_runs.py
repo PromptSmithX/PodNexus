@@ -39,9 +39,10 @@ from app.schemas.ai import (
     WorkflowStageSummary,
 )
 from app.schemas.api import ErrorEnvelope, Page
-from app.schemas.enums import ReservationStatus, StageName, StageState
+from app.schemas.enums import ReservationStatus, StageName, StageState, WorkflowMode
 from app.schemas.workflow import DevelopmentRunCreate, RunCountersV2
 from app.setup.errors import SetupError
+from app.setup.profiles import ensure_offline_isolated
 from app.setup.runs import resume_run
 from app.workflows.engine import cancel_run, create_run, retry_stage_job
 
@@ -230,7 +231,12 @@ def post_development_runs(
     settings: Config,
     admin: AdminPrincipal,
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
-) -> DevelopmentRunItem:
+) -> DevelopmentRunItem | JSONResponse:
+    if body.mode == WorkflowMode.FIXTURE:
+        try:
+            ensure_offline_isolated(session)
+        except SetupError as exc:
+            return setup_error(exc)
     run = invoke(
         session,
         lambda: create_run(

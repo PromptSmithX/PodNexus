@@ -185,6 +185,39 @@ describe("M4G operator screens (SYNTHETIC fixtures)", () => {
       screen.getByText("BLOCKED_BUDGET: Duyệt ngân sách"),
     ).toBeInTheDocument();
   });
+  it("disables offline run and shows the reason when the DB has live data", async () => {
+    mockApi({
+      "/api/v1/setup/status": () =>
+        respond({
+          ...status,
+          readiness: [
+            ...status.readiness,
+            {
+              key: "offline_isolation",
+              ok: false,
+              code: "BLOCKED_SOURCE_PERMISSION",
+              message:
+                "Cơ sở dữ liệu đang chứa dữ liệu live; chạy offline bị khóa.",
+              action: "Chạy offline trên stack riêng.",
+            },
+          ],
+        }),
+      "/api/v1/sources": () =>
+        respond({
+          ...page([]),
+          items: [source],
+        }),
+      "/api/v1/suppliers": () => respond(page([])),
+    });
+    mount(<RunCenter />);
+    const button = await screen.findByRole("button", {
+      name: "Chạy offline (dữ liệu mẫu)",
+    });
+    expect(button).toBeDisabled();
+    expect(screen.getAllByText(/chạy offline bị khóa/).length).toBeGreaterThan(
+      0,
+    );
+  });
   it("posts pilot once with an idempotency key and navigates to the real run", async () => {
     let calls = 0;
     mockApi({
