@@ -117,3 +117,49 @@ def test_canvas_does_not_invent_dpi_and_blocks_oversize():
     blank.external_ids = {"canvas_width_px": "12000", "canvas_height_px": "12000"}
     with pytest.raises(PlanningError, match="BLOCKED_GEOMETRY"):
         canvas_from_geometry(context, blank, template, Settings())
+
+
+def test_printify_px_only_blank_yields_production_plan():
+    context = SimpleNamespace(
+        blank=SimpleNamespace(
+            print=SimpleNamespace(regions=[SimpleNamespace(key="front", required_dpi=None)]),
+            dimensions_mm=SimpleNamespace(width=None, height=None, diameter=None),
+        )
+    )
+    blank = BlankRevision(
+        id=UUID(int=2),
+        product_type="ornament",
+        shape="circle",
+        external_ids={"connector": "printify"},
+        geometry_status="verified",
+        url_kind="unknown",
+    )
+    template = PrintTemplate(
+        id=UUID(int=3),
+        region_key="front",
+        status="verified",
+        geometry=PrintRegionGeometryV1(
+            coordinate_system="normalized_0_1",
+            canvas_w=1200,
+            canvas_h=1200,
+            safe=[{"rect": [0, 0, 1, 1]}],
+            bleed=[],
+            exclusion=[],
+            side="front",
+        ).model_dump(mode="json"),
+    )
+    canvas, spec, geo = canvas_from_geometry(context, blank, template, Settings())
+    assert (canvas.width, canvas.height) == (1200, 1200)
+    assert spec.width_mm is None and spec.dpi is None
+    plan = build_plan(
+        LayerPlanDraftV1.model_validate(layer_fixture("0" * 64, {})),
+        idea_revision_id=UUID(int=1),
+        blank=blank,
+        template=template,
+        match_id=UUID(int=4),
+        canvas=canvas,
+        print_spec=spec,
+        geometry=geo,
+        model=None,
+    )
+    assert plan.package_grade == "production" and not plan.blockers

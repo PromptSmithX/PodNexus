@@ -216,13 +216,17 @@ def test_mapping_geometry_and_unknown_physical():
     )
     assert row["dimensions_mm"]["width"] == "76.2"
     assert row["templates"][0]["geometry"]["canvas_w"] == 900
-    assert row["templates"][0]["geometry"]["safe"] == []
+    assert row["templates"][0]["status"] == "verified"
+    assert row["templates"][0]["geometry"]["safe"][0]["rect"] == [0.0, 0.0, 1.0, 1.0]
+    assert evidence["safe_region_source"] == "full_print_area"
     row, evidence = map_variant(uuid4(), bp, provider, variants[1], SizeGuide(), "US")
-    assert evidence["geometry_status"] == "partial"
+    # Official API pixel placeholders are the production spec; mm is optional evidence.
+    assert evidence["geometry_status"] == "verified"
+    assert evidence["physical_size"] == "not_provided" and evidence["dpi"] == {}
     assert row["dimensions_mm"]["width"] is None and row["unit_cost"] is None
     odd = variants[0].model_copy(deep=True)
     odd.placeholders[0].height = 800
-    assert map_variant(uuid4(), bp, provider, odd, guide, "US")[1]["geometry_status"] == "partial"
+    assert map_variant(uuid4(), bp, provider, odd, guide, "US")[1]["geometry_status"] == "verified"
     unknown = variants[0].model_copy(update={"options": {}, "placeholders": []})
     assert (
         map_variant(uuid4(), bp, provider, unknown, SizeGuide(), "US")[1]["geometry_status"]

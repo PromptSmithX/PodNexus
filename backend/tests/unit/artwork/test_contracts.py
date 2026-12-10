@@ -101,7 +101,6 @@ def test_production_geometry(plan_data):
     )
     ArtworkPlanV1.model_validate(plan_data)
     for field, value in [
-        ("dpi", None),
         ("width_mm", 100),
         ("height_mm", 0),
         ("width_mm", float("nan")),
@@ -110,6 +109,16 @@ def test_production_geometry(plan_data):
         invalid["print"][field] = value
         with pytest.raises(ValidationError):
             ArtworkPlanV1.model_validate(invalid)
+
+
+def test_production_px_only_geometry(plan_data):
+    plan_data.update(package_grade="production", blockers=[])
+    plan_data["supplier"]["geometry_status"] = "verified"
+    plan_data["print"] = dict(width_mm=None, height_mm=None, dpi=None, source="printify_api_px")
+    ArtworkPlanV1.model_validate(plan_data)
+    plan_data["supplier"]["geometry_status"] = "partial"
+    with pytest.raises(ValidationError):
+        ArtworkPlanV1.model_validate(plan_data)
 
 
 def task(key="master", **updates):

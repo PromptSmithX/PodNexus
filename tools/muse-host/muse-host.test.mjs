@@ -94,10 +94,18 @@ test('status exposes only proven capability booleans without upstream details', 
     multi_reference: true, async_handles: true, download: true, size_control: false,
     aspect_control: false, transparent_output: false, usage_reporting: false, idempotency: false });
   assert.equal(JSON.stringify(result).includes('private'), false);
-  upstream = { accounts: { ready: 1 }, capabilities: { image_from_text: 'true' } };
-  const unknown = await supervisor.status();
-  assert.equal(unknown.capabilities.image_from_text, false);
-  assert.equal(unknown.capabilities.multi_reference, false);
+  // Muse4AI reports no capabilities; the host implements references 1..4 itself.
+  upstream = { accounts: { ready: 1 } };
+  const unreported = await supervisor.status();
+  assert.equal(unreported.capabilities.image_from_text, true);
+  assert.equal(unreported.capabilities.multi_reference, true);
+  assert.equal(unreported.capabilities.size_control, false);
+  const down = new Supervisor({ request: async () => ({ status: 500, body: Buffer.from('{}') }) });
+  down.state.muse4ai = 'running';
+  const failed = await down.status();
+  assert.equal(failed.connection, 'error');
+  assert.equal(failed.capabilities.image_from_text, false);
+  assert.equal(failed.capabilities.multi_reference, false);
 });
 
 test('real Windows DPAPI round trip contains only ciphertext on disk', { skip: process.platform !== 'win32' }, t => {

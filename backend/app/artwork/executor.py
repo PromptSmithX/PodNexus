@@ -353,9 +353,7 @@ async def tick_plan(
                 MockProvider() if image_provider_kind == "mock" else HostProvider(settings)
             )
         except ProviderError as exc:
-            probe_error = (
-                "BLOCKED_MUSE_AUTH" if exc.code == "needs_login" else "BLOCKED_MUSE_CAPABILITY"
-            )
+            probe_error = "BLOCKED_MUSE_AUTH" if exc.code == "needs_login" else "muse_unavailable"
     with sessions() as session, session.begin():
         row = session.scalar(
             select(ArtworkPlan).where(ArtworkPlan.id == plan_id).with_for_update(skip_locked=True)
@@ -457,26 +455,11 @@ async def tick_plan(
                     task.blocked_reason = "BLOCKED_RIGHTS"
                     task.root_task_key = task.task_key
                     continue
-                unsupported = (
-                    caps is None
-                    or not caps.text_to_image
-                    or not caps.async_handles
-                    or not caps.download
-                    or (bool(refs) and not caps.reference_image)
-                    or (len(refs) > 1 and not caps.multi_reference)
-                    or len(refs) > 4
-                )
-                required = spec.params.get("requires_capabilities", [])
-                if not isinstance(required, list) or any(
-                    not isinstance(name, str)
-                    or caps is None
-                    or caps.model_dump().get(name) is not True
-                    for name in required
-                ):
-                    unsupported = True
-                if probe_error or unsupported:
+                # No capability gating: Muse decides. Only the host's 4-reference
+                # limit and real provider/auth errors stop a task here.
+                if probe_error or len(refs) > 4:
                     task.state = "blocked"
-                    task.blocked_reason = probe_error or "BLOCKED_MUSE_CAPABILITY"
+                    task.blocked_reason = probe_error or "too_many_references"
                     task.root_task_key = task.task_key
                     continue
                 if any(not _own_generated(session, a, plan_id) for a in refs):

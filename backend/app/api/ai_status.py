@@ -46,14 +46,10 @@ def _to_usage_item(row: AIUsageEvent) -> AIUsageItem:
 async def get_ai_providers_status(settings: Config) -> list[AIProviderStatus]:
     live_ok, live_reasons = ai_live_ready(settings)
 
-    vision_ready = (
-        True if settings.ai_vision_provider == "mock" else live_ok
-    )
+    vision_ready = True if settings.ai_vision_provider == "mock" else live_ok
     vision_reasons = [] if settings.ai_vision_provider == "mock" else list(live_reasons)
 
-    reasoning_ready = (
-        True if settings.ai_reasoning_provider == "mock" else live_ok
-    )
+    reasoning_ready = True if settings.ai_reasoning_provider == "mock" else live_ok
     reasoning_reasons = [] if settings.ai_reasoning_provider == "mock" else list(live_reasons)
 
     if settings.ai_image_provider == "mock" or settings.muse_provider == "mock":
@@ -65,7 +61,7 @@ async def get_ai_providers_status(settings: Config) -> list[AIProviderStatus]:
                 status = await get_provider(settings).action("status")
             conn = str(status.get("connection") or "")
             muse_state = str(status.get("muse4ai") or "")
-            image_ready = conn == "connected" or muse_state == "ready"
+            image_ready = conn in {"connected", "ready"} or muse_state == "ready"
             image_reasons = [] if image_ready else [f"muse_{muse_state or 'not_ready'}"]
         except (TimeoutError, ProviderError, ValueError):
             image_ready = False

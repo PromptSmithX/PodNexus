@@ -219,10 +219,6 @@ def build_plan(
         blank.geometry_status == "verified"
         and template.status == TemplateStatus.VERIFIED
         and bool(geometry.safe)
-        and all(
-            value is not None
-            for value in (print_spec.width_mm, print_spec.height_mm, print_spec.dpi)
-        )
     )
     return ArtworkPlanV1(
         idea_revision_id=idea_revision_id,

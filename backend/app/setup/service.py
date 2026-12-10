@@ -210,7 +210,7 @@ def setup_status(session: Session, settings: Settings) -> SetupStatusV1:
         "geometry",
         geometry > 0,
         f"Có {geometry} phôi live có hình học đã xác minh.",
-        "Đồng bộ phôi và xác minh kích thước vật lý.",
+        "Đồng bộ phôi từ Printify (kích thước pixel chính thức).",
         BlockerCode.BLOCKED_GEOMETRY,
     )
     exporter = find_spec("app.artwork.layra_export") is not None
@@ -227,7 +227,9 @@ def setup_status(session: Session, settings: Settings) -> SetupStatusV1:
         "Nhập gói và ghi nhận biên nhận thật.",
         BlockerCode.WAITING_LAYRA_IMPORT,
     )
-    blocking = [r for r in readiness if r.key != "layra_importer" and r.ok is not True]
+    # offline_isolation only concerns the offline button; layra_importer is advisory.
+    pilot_exempt = {"layra_importer", "offline_isolation"}
+    blocking = [r for r in readiness if r.key not in pilot_exempt and r.ok is not True]
     return SetupStatusV1(
         connections=connections,
         readiness=readiness,

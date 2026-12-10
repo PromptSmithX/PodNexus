@@ -16,6 +16,7 @@ from app.core.settings import Settings
 from app.db import get_session
 from app.models import (
     BlankRevision,
+    PrintTemplate,
     Supplier,
     SupplierBlank,
     SupplierImport,
@@ -173,10 +174,9 @@ async def test_partial_error_keeps_previous_catalog_and_missing_guide(harness):
         )
         assert session.scalar(select(func.count()).select_from(SupplierBlank)) == 4
         assert session.scalar(select(func.count()).select_from(BlankRevision)) == 6
-        missing = session.scalar(
-            select(BlankRevision).where(BlankRevision.geometry_status == "partial")
-        )
-        assert missing.spec["dimensions_mm"]["width"] is None
+        revisions = list(session.scalars(select(BlankRevision)))
+        assert all(r.geometry_status == "verified" for r in revisions)
+        assert any(r.spec["dimensions_mm"]["width"] is None for r in revisions)
 
 
 async def test_no_credentials_block_without_http(harness, caplog):
@@ -293,9 +293,13 @@ async def test_candidate_match_records_geometry_blocker_and_ids(harness):
     enqueue(harness)
     await drain(harness, Catalog())
     with sessions() as session:
-        revision = session.scalar(
-            select(BlankRevision).where(BlankRevision.geometry_status == "partial")
+        revision = next(
+            r
+            for r in session.scalars(select(BlankRevision))
+            if r.spec["dimensions_mm"]["width"] is None
         )
+        revision.geometry_status = "partial"  # in-memory only; never flushed
+        session.expunge(revision)
         result = evaluate(
             {"product_type": "ornament"},
             "US",
@@ -344,3 +348,25 @@ def test_sync_api_active_id_auth_paging_and_scoped_lookup(harness, monkeypatch):
             assert client.get(url).status_code == 401
     finally:
         app.dependency_overrides.clear()
+
+
+async def test_reverify_geometry_is_idempotent(harness):
+    from app.cli import reverify_geometry
+
+    sessions, _, _, _ = harness
+    enqueue(harness)
+    await drain(harness, Catalog())
+    with sessions() as session, session.begin():
+        for revision in session.scalars(select(BlankRevision)):
+            revision.geometry_status = "partial"
+        for template in session.scalars(select(PrintTemplate)):
+            template.status = "unverified"
+            template.geometry = {**template.geometry, "safe": []}
+        first = reverify_geometry(session)
+        second = reverify_geometry(session)
+        templates = list(session.scalars(select(PrintTemplate)))
+        assert all(t.status == "verified" and t.geometry["safe"] for t in templates)
+    assert first["updated"] == first["checked"] > 0
+    assert first["templates_updated"] == len(templates)
+    assert second["updated"] == 0 and second["already_verified"] == first["checked"]
+    assert second["templates_updated"] == 0

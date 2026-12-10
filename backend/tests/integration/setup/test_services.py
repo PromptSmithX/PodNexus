@@ -768,6 +768,7 @@ async def test_gemini_probe_retries_transient_503_then_connects(sessions, settin
 async def test_gemini_probe_reports_overload_not_missing_model(sessions, settings, monkeypatch):
     with sessions() as session, session.begin():
         save_setting(session, "live_approved", True)
+
     async def no_wait(seconds):
         return None
 
@@ -798,3 +799,15 @@ async def test_gemini_probe_does_not_retry_unknown_model(sessions, settings, mon
     )
     result = await doctor.probe_connection(sessions, settings, "gemini", live=True)
     assert "không tồn tại" in result.detail and len(reasoning.calls) == 1
+
+
+def test_offline_isolation_does_not_block_the_pilot(db_session, settings):
+    seed_fixture_world(db_session, num_manifests=1)
+    _live_product(db_session)
+    status = setup_status(db_session, settings)
+    items = {r.key: r for r in status.readiness}
+    assert items["offline_isolation"].ok is False
+    blockers = [r.key for r in status.readiness if r.ok is not True]
+    assert "offline_isolation" in blockers
+    assert not (status.run_disabled_reason or "").startswith("offline_isolation")
+    assert "offline_isolation" not in (status.run_disabled_reason or "")

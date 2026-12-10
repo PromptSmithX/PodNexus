@@ -79,9 +79,13 @@ export class Supervisor {
         const r = await this.request('/v1/status');
         const status = r.status === 200 ? JSON.parse(r.body) : null;
         this.state.connection = status ? connectionState(status) : 'error';
-        capabilities.image_from_text = status?.capabilities?.image_from_text === true;
-        capabilities.image_from_reference = status?.capabilities?.image_from_reference === true;
-        capabilities.multi_reference = capabilities.image_from_reference;
+        if (status && this.state.connection !== 'error') {
+          // Muse4AI does not report capabilities; this host implements references 1..4
+          // through the bridge's /v1/references and reference_ids on /v1/jobs.
+          capabilities.image_from_text = true;
+          capabilities.image_from_reference = true;
+          capabilities.multi_reference = true;
+        }
       } catch { this.state.connection = 'error'; }
     } else this.state.connection = 'error';
     return { ...this.state, capabilities };

@@ -201,14 +201,12 @@ class ArtworkPlanV1(Contract):
                     raise ValueError("photo/text requires matching reserved region")
         if self.package_grade == "production":
             p = self.print
-            if self.supplier.geometry_status != "verified" or any(
-                v is None for v in (p.width_mm, p.height_mm, p.dpi)
-            ):
-                raise ValueError("production requires verified physical geometry")
-            assert p.width_mm is not None and p.height_mm is not None and p.dpi is not None
-            for mm, px in ((p.width_mm, self.canvas.width), (p.height_mm, self.canvas.height)):
-                if abs(round(mm / 25.4 * p.dpi) - px) / px > 0.01:
-                    raise ValueError("px/mm/dpi disagree by more than 1%")
+            if self.supplier.geometry_status != "verified":
+                raise ValueError("production requires verified geometry")
+            if p.width_mm is not None and p.height_mm is not None and p.dpi is not None:
+                for mm, px in ((p.width_mm, self.canvas.width), (p.height_mm, self.canvas.height)):
+                    if abs(round(mm / 25.4 * p.dpi) - px) / px > 0.01:
+                        raise ValueError("px/mm/dpi disagree by more than 1%")
         return self
 
 

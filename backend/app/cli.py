@@ -325,6 +325,64 @@ def run_demo_phase2(
         }
 
 
+def reverify_geometry(session: Session) -> dict[str, int]:
+    """Trust official Printify pixel geometry on existing rows.
+
+    Idempotent. Sets blank geometry_status to verified and each template with positive
+    placeholder px to verified, using the full print area as safe region when none is
+    stored. Changes nothing else.
+    """
+    from app.models import BlankRevision, PrintTemplate
+    from app.schemas.enums import TemplateStatus
+
+    counts = {
+        "checked": 0,
+        "updated": 0,
+        "already_verified": 0,
+        "unchanged": 0,
+        "templates_updated": 0,
+    }
+
+    def px_ok(g: Any) -> bool:
+        return (
+            isinstance(g, dict)
+            and isinstance(g.get("canvas_w"), int | float)
+            and isinstance(g.get("canvas_h"), int | float)
+            and g["canvas_w"] > 0
+            and g["canvas_h"] > 0
+        )
+
+    for revision in session.scalars(select(BlankRevision)):
+        if (revision.external_ids or {}).get("connector") != "printify":
+            continue
+        counts["checked"] += 1
+        templates = list(
+            session.scalars(
+                select(PrintTemplate).where(PrintTemplate.blank_revision_id == revision.id)
+            )
+        )
+        for template in templates:
+            if not px_ok(template.geometry):
+                continue
+            geometry = dict(template.geometry or {})
+            changed = template.status != TemplateStatus.VERIFIED
+            if not geometry.get("safe"):
+                geometry["safe"] = [{"rect": [0.0, 0.0, 1.0, 1.0]}]
+                template.geometry = geometry
+                changed = True
+            if changed:
+                template.status = TemplateStatus.VERIFIED
+                counts["templates_updated"] += 1
+        if revision.geometry_status == "verified":
+            counts["already_verified"] += 1
+        elif templates and all(px_ok(t.geometry) for t in templates):
+            revision.geometry_status = "verified"
+            counts["updated"] += 1
+        else:
+            counts["unchanged"] += 1
+    return counts
+
+
 def main(argv: list[str] | None = None) -> None:
     from app.setup.cli import COMMANDS
     from app.setup.cli import main as operator_main
@@ -337,6 +395,7 @@ def main(argv: list[str] | None = None) -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("seed")
     commands.add_parser("seed-offline")
+    commands.add_parser("reverify-geometry")
     fixture = commands.add_parser("run-fixture")
     fixture.add_argument("--fixture-set", required=True)
     fixture.add_argument("--levels", default="discovery,detail")
@@ -371,6 +430,9 @@ def main(argv: list[str] | None = None) -> None:
         with sessions() as session, session.begin():
             if args.command == "seed":
                 seed(session)
+                return
+            if args.command == "reverify-geometry":
+                print(json.dumps(reverify_geometry(session)))
                 return
             if args.command == "retry-job":
                 job = retry_job(session, args.id, actor="cli")

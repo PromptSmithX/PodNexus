@@ -112,7 +112,15 @@ def map_variant(
     placeholders = {p.position: p for p in variant.placeholders}
     if len(placeholders) != len(variant.placeholders):
         raise ValueError("duplicate_placeholder_position")
-    geometry_status = "partial" if placeholders or dimensions else "unknown"
+    # The official Printify API gives exact print-area pixel sizes; print files are
+    # specified in pixels, so positive px for every placeholder is the production spec.
+    # Physical mm/DPI is optional extra evidence, never invented.
+    pixels_ok = bool(placeholders) and all(
+        p.width > 0 and p.height > 0 for p in placeholders.values()
+    )
+    geometry_status = (
+        "verified" if pixels_ok else ("partial" if placeholders or dimensions else "unknown")
+    )
     dpis: dict[str, dict[str, float]] = {}
     if placeholders and shape and dimensions.get("width") and dimensions.get("height"):
         for position, p in placeholders.items():
@@ -120,8 +128,6 @@ def map_variant(
             y = p.height / (float(dimensions["height"]) / 25.4)
             if abs(x - y) / max(x, y) <= 0.01:
                 dpis[position] = {"x": x, "y": y}
-        if len(dpis) == len(placeholders):
-            geometry_status = "verified"
     methods = {p.decoration_method for p in placeholders.values() if p.decoration_method}
     row = normalize(
         {
@@ -165,13 +171,15 @@ def map_variant(
             "templates": [
                 {
                     "region_key": p.position,
-                    "status": "unverified",
+                    # Official API pixel placeholders are the authoritative print area.
+                    "status": "verified" if pixels_ok else "unverified",
                     "source_ref": f"printify:placeholder:{p.position}",
                     "geometry": {
                         "coordinate_system": "normalized_0_1",
                         "canvas_w": p.width,
                         "canvas_h": p.height,
-                        "safe": [],
+                        # Printify gives no separate safe region: use the full print area.
+                        "safe": [{"rect": [0.0, 0.0, 1.0, 1.0]}] if pixels_ok else [],
                         "bleed": [],
                         "exclusion": [],
                         "side": "back" if p.position == "back" else "front",
@@ -192,6 +200,8 @@ def map_variant(
         "geometry_status": geometry_status,
         "physical_provenance": provenance,
         "dpi": dpis,
+        "safe_region_source": "full_print_area" if pixels_ok else "none",
+        "physical_size": "derived" if dimensions else "not_provided",
         "blueprint": blueprint.model_dump(mode="json"),
         "provider": provider.model_dump(mode="json"),
         "variant": variant.model_dump(mode="json"),
