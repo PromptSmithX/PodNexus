@@ -11,7 +11,7 @@ from app.artwork.contracts import DraftLayerV1, LayerPlanDraftV1
 from app.creative.context import IMAGE_FIELD_TYPES, SourceFieldV1
 
 # Bump when the review rules change, so cached plans are re-planned.
-VERSION = "plan-review.v4"
+VERSION = "plan-review.v5"
 MIN_SHAPES = 8
 MAX_SHAPES = 12
 # Generic colour words; an option named only after a colour is a colour, not a shape.
@@ -85,6 +85,15 @@ def review_draft(
 ) -> list[str]:
     issues: list[str] = []
     photos = [layer for layer in draft.layers if layer.type.value == "photo"]
+    if (
+        modules
+        and "design_choice" in modules
+        and not any(layer.role == "design_choice" for layer in draft.layers)
+    ):
+        issues.append(
+            "design_choice_missing: a source option switches the whole design; give that "
+            "choice layer role design_choice with clearly different complete designs"
+        )
     if not any(layer.type.value in {"image", "choice"} for layer in draft.layers):
         issues.append(
             "no_original_artwork: every design needs at least one generated original artwork "

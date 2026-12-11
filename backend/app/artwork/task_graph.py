@@ -58,6 +58,13 @@ def compile_task_graph(plan: ArtworkPlanV1, prompts: PromptSetDraftV1) -> TaskGr
         tasks, assets = character_graph.build(plan, drafts)
     canvas_box = Box(x=0, y=0, w=plan.canvas.width, h=plan.canvas.height)
     photos = [layer for layer in plan.layers if layer.type == LayerType.PHOTO]
+    # The bottom-most art layer being a choice (no fixed image under it): its options are
+    # whole alternative designs, drawn on their own rather than as edits of one master.
+    art = sorted(
+        (layer for layer in plan.layers if layer.type in (LayerType.IMAGE, LayerType.CHOICE)),
+        key=lambda layer: layer.order,
+    )
+    main_choice = art[0].id if art and art[0].type == LayerType.CHOICE and not character else None
     zones = [
         {
             "kind": region.kind,
@@ -174,7 +181,7 @@ def compile_task_graph(plan: ArtworkPlanV1, prompts: PromptSetDraftV1) -> TaskGr
                     own_master = key + "-master"
                     # A design switch draws each alternative on its own; other variants
                     # are edits of the master so they keep its look.
-                    alone = layer.role == "design_choice"
+                    alone = layer.role == "design_choice" or layer.id == main_choice
                     generated = add(
                         own_master,
                         "generate",
