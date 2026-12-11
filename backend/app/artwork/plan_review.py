@@ -11,7 +11,7 @@ from app.artwork.contracts import DraftLayerV1, LayerPlanDraftV1
 from app.creative.context import IMAGE_FIELD_TYPES, SourceFieldV1
 
 # Bump when the review rules change, so cached plans are re-planned.
-VERSION = "plan-review.v5"
+VERSION = "plan-review.v6"
 MIN_SHAPES = 8
 MAX_SHAPES = 12
 # Generic colour words; an option named only after a colour is a colour, not a shape.
@@ -98,6 +98,16 @@ def review_draft(
         issues.append(
             "no_original_artwork: every design needs at least one generated original artwork "
             "layer (e.g. a drawn body, frame, outfit or scene around the photo/text slots)"
+        )
+    boxes = [layer.box for layer in photos if layer.box is not None]
+    if any(
+        a.x < b.x + b.w and b.x < a.x + a.w and a.y < b.y + b.h and b.y < a.y + a.h
+        for i, a in enumerate(boxes)
+        for b in boxes[i + 1 :]
+    ):
+        issues.append(
+            "photo_slots_overlap: photo layer boxes must not overlap; give each photo its "
+            "own separate area with a small gap"
         )
     if modules and "customer_photo" in modules and "multi_subject" in modules:
         if len(photos) < max_subjects:

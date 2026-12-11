@@ -32,6 +32,7 @@ from app.artwork.contracts import (
     LayerSpecV1,
     LayerType,
     MockupSpecV1,
+    NormBox,
     PrintSpecV1,
     PromptSetDraftV1,
     ReservedRegionV1,
@@ -192,6 +193,17 @@ def _largest_template(session: Session, blank_revision_id: UUID) -> PrintTemplat
     return max(templates, key=area, default=None)
 
 
+def _darkest(palette: list[str]) -> str:
+    """Darkest palette colour (readable text), or near-black."""
+
+    def luma(hex_color: str) -> float:
+        r, g, b = (int(hex_color[i : i + 2], 16) for i in (1, 3, 5))
+        return 0.299 * r + 0.587 * g + 0.114 * b
+
+    dark = min(palette, key=luma, default="#222222")
+    return dark if luma(dark) < 110 else "#222222"
+
+
 def build_plan(
     draft: LayerPlanDraftV1,
     *,
@@ -208,6 +220,16 @@ def build_plan(
     layers: list[LayerSpecV1] = []
     regions: list[ReservedRegionV1] = []
     for order, item in enumerate(draft.layers, 1):
+        if item.type == LayerType.TEXT:
+            # Format fields the model sometimes omits: fill safe defaults, never block.
+            item = item.model_copy(
+                update={
+                    "framing": "box",
+                    "box": item.box or NormBox(x=0.1, y=0.84, w=0.8, h=0.1),
+                    "max_length": item.max_length or 24,
+                    "color": item.color or _darkest(draft.art_direction.palette),
+                }
+            )
         data = item.model_dump(exclude={"prompt_intent"})
         data.update(
             order=order,

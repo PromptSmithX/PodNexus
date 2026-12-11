@@ -415,6 +415,23 @@ def _grey_slots(
     return sorted(boxes, key=lambda b: (b[0] + b[2] / 2, b[1]))
 
 
+def _merge_overlapping(
+    boxes: list[tuple[int, int, int, int]],
+) -> list[tuple[int, int, int, int]]:
+    """Overlapping slots are drawn as one grey area, so they are matched as one."""
+    merged: list[list[int]] = []
+    for x, y, w, h in sorted(boxes):
+        for m in merged:
+            if x < m[0] + m[2] and m[0] < x + w and y < m[1] + m[3] and m[1] < y + h:
+                x1, y1 = max(m[0] + m[2], x + w), max(m[1] + m[3], y + h)
+                m[0], m[1] = min(m[0], x), min(m[1], y)
+                m[2], m[3] = x1 - m[0], y1 - m[1]
+                break
+        else:
+            merged.append([x, y, w, h])
+    return sorted(((m[0], m[1], m[2], m[3]) for m in merged), key=lambda b: (b[0] + b[2] / 2, b[1]))
+
+
 def fit_to_guide(
     art_png: bytes, guide_png: bytes, want: list[tuple[int, int, int, int]]
 ) -> tuple[bytes, dict[str, Any]]:
@@ -423,6 +440,7 @@ def fit_to_guide(
     gh, gw = guide.shape[:2]
     art = cv2.resize(art, (gw, round(art.shape[0] * gw / art.shape[1])))
     got = _grey_slots(art)
+    want = _merge_overlapping(want)
     if not want:
         return _png(Image.open(io.BytesIO(art_png))), {"slots": 0}
     if len(got) < len(want):
