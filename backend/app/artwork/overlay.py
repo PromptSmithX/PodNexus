@@ -47,8 +47,12 @@ def _bgr(data: bytes) -> Array:
 
 
 def _mask(data: bytes, shape: tuple[int, ...] | None = None) -> Array:
-    image = _load(data).convert("L")
+    loaded = _load(data)
+    image = loaded.convert("L")
     result = (np.asarray(image) > 127).astype(np.uint8)
+    if "A" in loaded.getbands():
+        # A transparent pixel is never part of a mask, whatever colour it carries.
+        result &= (np.asarray(loaded.getchannel("A")) > 127).astype(np.uint8)
     if shape is not None and result.shape != shape[:2]:
         raise ProcessorError("mask_dimensions")
     return result
@@ -378,7 +382,7 @@ def recolor_lab(png: bytes, target_hex: str, *, detail: float = 0.35) -> bytes:
 def empty_layer(base_png: bytes) -> bytes:
     """A fully transparent layer the size of the base (for "none" options)."""
     base = _bgr(base_png)
-    return _rgba(base, np.zeros(base.shape[:2], np.uint8), 0.5)
+    return _rgba(np.zeros_like(base), np.zeros(base.shape[:2], np.uint8), 0.5)
 
 
 def region_layer(base_png: bytes, mask: bytes) -> bytes:

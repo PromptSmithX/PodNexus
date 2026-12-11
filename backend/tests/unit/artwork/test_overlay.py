@@ -186,3 +186,13 @@ def test_hair_layer_never_takes_a_reshaded_face(character):
     )
     alpha = np.asarray(Image.open(BytesIO(data)))[:, :, 3] > 127
     assert alpha[230:300, 270:350].mean() < 0.05
+
+
+def test_empty_layer_is_an_empty_mask(character):
+    base, _hair, _skin = character
+    empty = overlay.empty_layer(png(base))
+    assert overlay._mask(empty).sum() == 0
+    # Even a transparent layer that keeps colours is not a mask.
+    rgba = base.convert("RGBA")
+    rgba.putalpha(0)
+    assert overlay._mask(png(rgba)).sum() == 0

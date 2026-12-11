@@ -14,7 +14,7 @@ from app.artwork.contracts import (
 from app.artwork.prompt_compiler import canonical_hash, compile
 
 # Bump when graph/layer logic changes so cached plans are not reused.
-VERSION = "character-graph.v7"
+VERSION = "character-graph.v8"
 BASE = "base-character-master"
 # The drawn character first; BASE is then the same character with the hair removed, so
 # every hairstyle sits on a clean head (no old fringe showing under the new hair).
