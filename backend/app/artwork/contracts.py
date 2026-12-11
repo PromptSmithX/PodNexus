@@ -339,6 +339,7 @@ class TaskOperation(StrEnum):
     RECOLOR = "recolor"
     MASK = "mask"
     PHOTO_GUIDE = "photo_guide"
+    FIT_GUIDE = "fit_guide"
     REMOVE_BG = "remove_bg"
     ALIGN = "align"
     LAYOUT_ONLY = "layout_only"

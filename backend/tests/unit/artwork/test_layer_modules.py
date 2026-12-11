@@ -71,3 +71,27 @@ def test_photo_guide_marks_slots_in_grey_on_white():
     image = Image.open(io.BytesIO(png)).convert("RGB")
     assert image.size == (1000, 500)
     assert image.getpixel((200, 200)) == GUIDE_GREY and image.getpixel((900, 50)) == (255,) * 3
+
+
+def test_fit_to_guide_moves_drawn_slots_onto_the_photo_boxes():
+    import io
+
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    from app.artwork import overlay, processors
+    from app.artwork.contracts import Box
+
+    frame = Box(x=0, y=0, w=1000, h=1000)
+    slot = Box(x=400, y=300, w=200, h=200)
+    guide = processors.photo_guide(frame, [(slot, "rect", 0)], 1000)
+    art = Image.new("RGB", (1000, 1000), "white")
+    ImageDraw.Draw(art).rectangle((250, 200, 442, 392), fill=processors.GUIDE_GREY)  # shifted
+    buffer = io.BytesIO()
+    art.save(buffer, "PNG")
+    want = processors.guide_slot_boxes(frame, [slot], 1000)
+    fitted, meta = overlay.fit_to_guide(buffer.getvalue(), guide, want)
+    image = np.array(Image.open(io.BytesIO(fitted)).convert("RGB"))
+    x, y, w, h = want[0]
+    assert meta["slots"] == 1
+    assert tuple(image[y + h // 2, x + w // 2]) == processors.GUIDE_GREY

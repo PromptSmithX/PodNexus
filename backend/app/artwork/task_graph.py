@@ -139,6 +139,20 @@ def compile_task_graph(plan: ArtworkPlanV1, prompts: PromptSetDraftV1) -> TaskGr
             )
             task.prompt = compile(task, drafts[master], plan.art_direction)
             parent = master
+            if guide:
+                # Snap the drawn grey slots onto the real photo boxes (redraw if missing).
+                parent = base + "-fit"
+                add(
+                    parent,
+                    "fit_guide",
+                    depends_on=[master, guide[0]],
+                    input_task_keys=[master, guide[0]],
+                    layer_id=layer.id,
+                    output_role="fitted",
+                    output_box=box.model_dump(),
+                    max_attempts=2,
+                    params={"regenerate_task_key": master},
+                )
             if layer.role == "frame_overlay":
                 parent = base + "-clean"
                 add(

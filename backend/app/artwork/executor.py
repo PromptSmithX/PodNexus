@@ -52,6 +52,7 @@ EXECUTION_OPS = {
     "recolor",
     "mask",
     "photo_guide",
+    "fit_guide",
     "remove_bg",
     "align",
     "layout_only",
@@ -119,6 +120,8 @@ def _fail(
 
 
 AMBIGUOUS_AUTO_RETRIES = 1
+# CPU failures that mean the drawn image is unusable: redraw it once.
+REGENERATE_CODES = {"align_failed", "overlay_empty", "overlay_too_large", "guide_slots_missing"}
 MUSE_PENDING = ("queued", "submitting", "running")
 
 
@@ -266,6 +269,17 @@ def _cpu(
                 if item.box is not None
             ],
         )
+    elif spec.operation == "fit_guide":
+        frame = spec.output_box or Box(x=0, y=0, w=plan.canvas.width, h=plan.canvas.height)
+        data, details = overlay.fit_to_guide(
+            store.get(parents[0].storage_key),
+            store.get(parents[1].storage_key),
+            processors.guide_slot_boxes(
+                frame,
+                [item.box for item in plan.layers if item.type == "photo" and item.box],
+            ),
+        )
+        meta.update(details)
     elif spec.operation == "remove_bg":
         boxes = spec.params.get("extra_seed_boxes", [])
         if not isinstance(boxes, list):
@@ -691,8 +705,8 @@ async def tick_plan(
                     _cpu(session, store, task, spec, plan, tasks)
                 except (OSError, ValueError) as exc:
                     if (
-                        spec.operation == "extract_overlay"
-                        and str(exc) in {"align_failed", "overlay_empty", "overlay_too_large"}
+                        spec.params.get("regenerate_task_key")
+                        and str(exc) in REGENERATE_CODES
                         and task.attempt < 2
                     ):
                         task.state = "failed"
@@ -705,6 +719,12 @@ async def tick_plan(
                             asset.stale = True
                         source.state = "queued"
                         source.image_generation_id = None
+                        # A new multi-image generation gets a new Gemini pick.
+                        source.usage = {
+                            k: v
+                            for k, v in (source.usage or {}).items()
+                            if k not in {"pick", "pick_reason"}
+                        }
                         source.finished_at = None
                         also = spec.params.get("regenerate_also")
                         for follower_key in also if isinstance(also, list) else []:

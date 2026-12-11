@@ -80,6 +80,7 @@
         "recolor",
         "mask",
         "photo_guide",
+        "fit_guide",
         "remove_bg",
         "align",
         "layout_only",

@@ -164,6 +164,29 @@ def photo_mask(box: Box, shape: str, corner_radius: int = 0) -> bytes:
 GUIDE_GREY = (150, 150, 150)
 
 
+GUIDE_INSET = 0.04  # slots are drawn slightly inset so touching slots stay separate
+
+
+def guide_slot_boxes(
+    box: Box, slots: list[Box], long_side: int = 1024
+) -> list[tuple[int, int, int, int]]:
+    """Drawn slot rectangles (x, y, w, h) in guide pixels, left to right."""
+    scale = long_side / max(box.w, box.h)
+    out = []
+    for slot in slots:
+        dx, dy = slot.w * GUIDE_INSET, slot.h * GUIDE_INSET
+        x0, y0 = (slot.x - box.x + dx) * scale, (slot.y - box.y + dy) * scale
+        out.append(
+            (
+                round(x0),
+                round(y0),
+                round((slot.w - 2 * dx) * scale),
+                round((slot.h - 2 * dy) * scale),
+            )
+        )
+    return sorted(out, key=lambda b: (b[0] + b[2] / 2, b[1]))
+
+
 def photo_guide(box: Box, slots: list[tuple[Box, str, int]], long_side: int = 1024) -> bytes:
     """Layout guide for Muse: white canvas of the layer box with flat grey photo slots."""
     scale = long_side / max(box.w, box.h)
@@ -171,8 +194,8 @@ def photo_guide(box: Box, slots: list[tuple[Box, str, int]], long_side: int = 10
     image = Image.new("RGB", (w, h), "white")
     draw = ImageDraw.Draw(image)
     for slot, shape, radius in slots:
-        x0, y0 = (slot.x - box.x) * scale, (slot.y - box.y) * scale
-        bounds = (x0, y0, x0 + slot.w * scale, y0 + slot.h * scale)
+        (x0, y0, sw, sh) = guide_slot_boxes(box, [slot], long_side)[0]
+        bounds = (x0, y0, x0 + sw, y0 + sh)
         if shape == "ellipse":
             draw.ellipse(bounds, fill=GUIDE_GREY)
         elif shape == "rounded_rect":

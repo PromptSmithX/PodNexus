@@ -1,5 +1,6 @@
 """Register owned character edits and extract overlays using the approved M7 prototype."""
 
+import io
 from typing import Any
 
 import cv2
@@ -7,7 +8,9 @@ import numpy as np
 from numpy.typing import NDArray
 from PIL import Image
 
-from app.artwork.processors import ProcessorError, _load, _png
+from app.artwork.processors import GUIDE_GREY, ProcessorError, _load, _png
+
+GUIDE_GREY_BGR = tuple(reversed(GUIDE_GREY))
 
 Array = NDArray[Any]
 DEFAULTS: dict[str, Any] = {
@@ -390,3 +393,62 @@ def empty_layer(base_png: bytes) -> bytes:
 def region_layer(base_png: bytes, mask: bytes) -> bytes:
     base = _bgr(base_png)
     return _rgba(base, _mask(mask, base.shape), 1.2)
+
+
+def _grey_slots(
+    rgb: Array, tolerance: int = 22, min_fraction: float = 0.002
+) -> list[tuple[int, int, int, int]]:
+    """Bounding boxes of flat mid-grey areas (the layout guide's photo slots)."""
+    img = rgb.astype(np.int16)
+    grey: Array = (
+        (np.abs(img - np.array(GUIDE_GREY_BGR, np.int16)).max(axis=2) <= tolerance)
+        & (img.max(axis=2) - img.min(axis=2) <= 12)
+    ).astype(np.uint8)
+    grey = cv2.morphologyEx(grey, cv2.MORPH_OPEN, _kernel(5)).astype(np.uint8)
+    n, _, stats, _ = cv2.connectedComponentsWithStats(grey)
+    h, w = grey.shape
+    boxes = [
+        (int(stats[i, 0]), int(stats[i, 1]), int(stats[i, 2]), int(stats[i, 3]))
+        for i in range(1, n)
+        if stats[i, cv2.CC_STAT_AREA] >= min_fraction * h * w
+    ]
+    return sorted(boxes, key=lambda b: (b[0] + b[2] / 2, b[1]))
+
+
+def fit_to_guide(
+    art_png: bytes, guide_png: bytes, want: list[tuple[int, int, int, int]]
+) -> tuple[bytes, dict[str, Any]]:
+    """Move/scale the drawn art so its grey photo slots land exactly on the guide's slots."""
+    guide, art = _bgr(guide_png), _bgr(art_png)
+    gh, gw = guide.shape[:2]
+    art = cv2.resize(art, (gw, round(art.shape[0] * gw / art.shape[1])))
+    got = _grey_slots(art)
+    if not want:
+        return _png(Image.open(io.BytesIO(art_png))), {"slots": 0}
+    if len(got) < len(want):
+        raise ProcessorError("guide_slots_missing")
+    # Keep the largest drawn slots, in left-to-right order, one per guide slot.
+    got = sorted(
+        sorted(got, key=lambda b: b[2] * b[3], reverse=True)[: len(want)],
+        key=lambda b: (b[0] + b[2] / 2, b[1]),
+    )
+    src = np.array(
+        [[x, y] for b in got for x, y in ((b[0], b[1]), (b[0] + b[2], b[1] + b[3]))], np.float32
+    )
+    dst = np.array(
+        [[x, y] for b in want for x, y in ((b[0], b[1]), (b[0] + b[2], b[1] + b[3]))], np.float32
+    )
+    # Uniform scale + translation (no distortion), least squares over slot corners.
+    sc, dc = src.mean(axis=0), dst.mean(axis=0)
+    spread = max(float(((src - sc) ** 2).sum()), 1e-6)
+    scale = float(np.sqrt(float(((dst - dc) ** 2).sum()) / spread))
+    if not 0.5 <= scale <= 2.0:
+        raise ProcessorError("guide_slots_missing")
+    shift = dc - scale * sc
+    matrix = np.array([[scale, 0, shift[0]], [0, scale, shift[1]]], np.float32)
+    edge = np.median(np.concatenate([art[0], art[-1], art[:, 0], art[:, -1]]), axis=0)
+    warped = cv2.warpAffine(
+        art, matrix, (gw, gh), borderMode=cv2.BORDER_CONSTANT, borderValue=[float(v) for v in edge]
+    )
+    rgb = cv2.cvtColor(warped, cv2.COLOR_BGR2RGB)
+    return _png(Image.fromarray(rgb)), {"slots": len(want), "scale": round(scale, 3)}
