@@ -106,8 +106,9 @@ def modules_for(profile: PersonalizationProfileV1) -> list[str]:
     chosen = set()
     if profile.subject == "drawn_character" and profile.stacked_parts:
         chosen.add("character_parts")
-    if profile.region_patterns or (
-        profile.print_method == "all_over_print" and not profile.stacked_parts
+    # Patterns on a drawn subject's garments are stacked parts, not free print areas.
+    if not profile.stacked_parts and (
+        profile.region_patterns or profile.print_method == "all_over_print"
     ):
         chosen.add("region_patterns")
     if profile.subject == "customer_photo" or profile.photo_kind != "none":

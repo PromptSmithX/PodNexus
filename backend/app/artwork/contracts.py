@@ -11,6 +11,8 @@ from app.schemas.enums import BlockerCode as BlockerCode
 from app.schemas.extraction import Contract
 
 Key = Annotated[str, Field(pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$", max_length=48)]
+# Task keys join a layer id, an option key and a step suffix, so they may be longer.
+TaskKey = Annotated[str, Field(pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$", max_length=120)]
 
 
 def to_key(value: str) -> str:
@@ -317,7 +319,7 @@ class LayerPlanDraftV1(Contract):
 
 
 class TaskPromptDraftV1(Contract):
-    task_key: Key
+    task_key: TaskKey
     prompt: str = Field(min_length=1, max_length=1800)
     negative_constraints: list[str] = Field(default_factory=list, max_length=12)
     qa_expectations: list[str] = Field(default_factory=list)
@@ -360,14 +362,14 @@ class GenerationPromptV1(Contract):
 
 
 class TaskSpecV1(Contract):
-    task_key: Key
+    task_key: TaskKey
     operation: TaskOperation
     provider: TaskProvider
     layer_id: Key | None = None
     option_key: Key | None = None
-    depends_on: list[Key] = Field(default_factory=list)
-    input_task_keys: list[Key] = Field(default_factory=list)
-    reference_task_keys: list[Key] = Field(default_factory=list)
+    depends_on: list[TaskKey] = Field(default_factory=list)
+    input_task_keys: list[TaskKey] = Field(default_factory=list)
+    reference_task_keys: list[TaskKey] = Field(default_factory=list)
     params: dict[str, JsonValue] = Field(default_factory=dict)
     prompt: GenerationPromptV1 | None = None
     output_role: str
