@@ -11,6 +11,7 @@ from app.artwork.processors import ProcessorError, _load, _png
 
 Array = NDArray[Any]
 DEFAULTS: dict[str, Any] = {
+    "hair_hole_fraction": 0.004,
     "hair_face_delta_e": 12.0,
     "delta_e": {"hair": 30.0, "glasses": 30.0, "top": 9.0, "bottom": 9.0},
     "default_delta_e": 30.0,
@@ -168,6 +169,17 @@ def _rgba(bgr: Array, keep: Array, sigma: float) -> bytes:
     )
 
 
+def _fill_small_holes(mask: Array, max_area: float) -> Array:
+    """Fill holes enclosed by the mask that are small (strand gaps), never the face."""
+    holes = (_fill(mask) > 0) & (mask == 0)
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(holes.astype(np.uint8))
+    out = mask.copy()
+    for i in range(1, n):
+        if stats[i, cv2.CC_STAT_AREA] <= max_area:
+            out[labels == i] = 1
+    return out
+
+
 def extract_overlay(
     base_png: bytes,
     edit_png: bytes,
@@ -210,19 +222,21 @@ def extract_overlay(
             if len(pixels) > DEFAULTS["hair_sample_pixels"]
             else np.ones_like(m)
         )
-        # Inside the face any strong change away from eyes/brows/mouth is hair (bangs are
-        # often shaded darker than the rest, so no colour filter there); fill strand gaps.
-        # Aligned skin barely changes, so a lower threshold separates light hair from
-        # pale skin.
-        low: Array = cv2.morphologyEx(
-            (delta > DEFAULTS["hair_face_delta_e"]).astype(np.uint8), cv2.MORPH_OPEN, _kernel(3)
-        )
+        # Inside the face: a pixel is hair when it changed and now looks more like the new
+        # hair than like the base skin there (light hair on pale skin has a low delta E,
+        # while Muse's slight face re-shading must not count). Close strand gaps, but never
+        # fill holes: a hairline ring would otherwise swallow the whole face.
+        low: Array = (delta > DEFAULTS["hair_face_delta_e"]).astype(np.uint8)
+        if len(pixels) > DEFAULTS["hair_sample_pixels"]:
+            to_hair = np.sqrt(((lab2 - np.median(pixels, axis=0)) ** 2).sum(axis=2))
+            to_base = np.sqrt(((lab2 - lab1) ** 2).sum(axis=2))
+            low = low * (to_hair < to_base).astype(np.uint8)
+        low = cv2.morphologyEx(low, cv2.MORPH_OPEN, _kernel(3))
         inside: Array = (low * zone * face * (1 - cv2.dilate(features, _kernel(7)))).astype(
             np.uint8
         )
-        inside = _fill(cv2.morphologyEx(inside, cv2.MORPH_CLOSE, _kernel(9))) & (
-            1 - cv2.dilate(features, _kernel(5))
-        )
+        closed: Array = cv2.morphologyEx(inside, cv2.MORPH_CLOSE, _kernel(9))
+        inside = (closed * (1 - cv2.dilate(features, _kernel(5)))).astype(np.uint8)
         m = outside | (m & face & hair_color) | inside
         white = (
             (lab2[..., 0] > DEFAULTS["hair_white_lightness"])
@@ -231,6 +245,7 @@ def extract_overlay(
         )
         m = (m | (hair & zone)) & (1 - white.astype(np.uint8))
         m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, _kernel(7))
+        m = _fill_small_holes(m, DEFAULTS["hair_hole_fraction"] * m.size)
     elif part_kind == "glasses":
         m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, _kernel(5))
     elif part_kind in {"top", "bottom"}:

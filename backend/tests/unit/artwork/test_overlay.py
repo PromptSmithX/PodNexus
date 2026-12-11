@@ -164,3 +164,25 @@ def test_preview_text_never_uses_the_field_label():
 
     assert sample_text(text("Choose Quote", "quote_slot")) == "Made With Love"
     assert sample_text(text("Enter Name", "name_slot")) == "Emily"
+
+
+def test_hair_layer_never_takes_a_reshaded_face(character):
+    base, hair, skin = character
+    edit = base.copy()
+    draw = ImageDraw.Draw(edit)
+    draw.ellipse((205, 120, 415, 320), fill="#d9a07a")  # Muse re-shades the face a little
+    draw.ellipse((235, 180, 263, 215), fill="black")
+    draw.ellipse((355, 180, 383, 215), fill="black")
+    shape = Image.new("L", base.size)
+    ImageDraw.Draw(shape).rectangle((140, 25, 480, 140), fill=255)
+    edit.paste((140, 70, 25), mask=shape)
+    data, _ = overlay.extract_overlay(
+        png(base),
+        png(edit),
+        part_kind="hair",
+        zone_box_px=(0, 0, 640, 330),
+        hair_mask=png(hair),
+        skin_mask=png(skin),
+    )
+    alpha = np.asarray(Image.open(BytesIO(data)))[:, :, 3] > 127
+    assert alpha[230:300, 270:350].mean() < 0.05
