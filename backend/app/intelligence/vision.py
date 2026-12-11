@@ -330,7 +330,29 @@ async def analyze(
             # Gemini's transport rejects non-JSON before returning its raw body.
             # Make the single repair request from the pinned input in that case.
             raw_text = ""
-        validated = await validate_structured(raw_text, ProductAnalysisV1, repair=repair)
+
+        def pin(raw: str) -> str:
+            # Server-owned identity fields: set them ourselves instead of trusting the model.
+            try:
+                value = json.loads(raw)
+            except ValueError:
+                return raw
+            if not isinstance(value, dict):
+                return raw
+            value.update(
+                schema_version="1.0",
+                prompt_version=prompt.PROMPT_VERSION,
+                product_id=str(manifest.product_id),
+                input_manifest_id=str(manifest_id),
+            )
+            return json.dumps(value)
+
+        async def pinned_repair(raw: str, diagnostics: list[str]) -> str:
+            return pin(await repair(raw, diagnostics))
+
+        validated = await validate_structured(
+            pin(raw_text), ProductAnalysisV1, repair=pinned_repair
+        )
         result = check_result(validated, manifest, manifest_id, bundle)
         if missing or not images:
             result = result.model_copy(
