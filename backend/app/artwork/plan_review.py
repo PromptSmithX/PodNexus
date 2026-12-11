@@ -10,6 +10,8 @@ from app.artwork.character_graph import COLOUR_WORDS as CHARACTER_COLOUR_WORDS
 from app.artwork.contracts import DraftLayerV1, LayerPlanDraftV1
 from app.creative.context import IMAGE_FIELD_TYPES, SourceFieldV1
 
+# Bump when the review rules change, so cached plans are re-planned.
+VERSION = "plan-review.v3"
 MIN_SHAPES = 8
 MAX_SHAPES = 12
 # Generic colour words; an option named only after a colour is a colour, not a shape.

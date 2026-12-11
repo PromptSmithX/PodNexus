@@ -40,6 +40,7 @@ from app.artwork.contracts import (
 from app.artwork.fonts_registry import APPROVED_FONTS
 from app.artwork.geometry_px import to_px, validate_boxes
 from app.artwork.mock_fixtures import register_fixtures
+from app.artwork.plan_review import VERSION as PLAN_REVIEW_VERSION
 from app.artwork.plan_review import review_draft
 from app.artwork.prompt_compiler import PROMPT_VERSION, canonical_hash
 from app.artwork.prompts import layer_plan_v1, task_prompts_v1
@@ -429,6 +430,7 @@ async def plan_artwork(
                 "task_prompt": task_prompts_v1.VERSION,
                 "compiler_prompt": PROMPT_VERSION,
                 "character_graph": CHARACTER_GRAPH_VERSION,
+                "plan_review": PLAN_REVIEW_VERSION,
                 "provider_config_revision": PROVIDER_CONFIG_REVISION,
                 "model": settings.ai_reasoning_model,
                 "limit": settings.artwork_max_canvas_px,
