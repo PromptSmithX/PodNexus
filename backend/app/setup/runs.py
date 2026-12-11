@@ -30,12 +30,15 @@ def _seed_offline_once(session: Session, settings: Settings) -> None:
     seed_offline(lambda: Session(bind=bind, expire_on_commit=False), settings=settings)
 
 
+PROVIDER_SIDE_CODES = {"quota_limited", "bridge_unreachable"}
+
+
 def _may_resume(session: Session, task: ArtworkTask) -> bool:
     """Operator resume grants exactly one extra attempt beyond ``max_attempts``.
 
     Only when the last recorded failure was retryable; ambiguous tasks are never auto-retried.
     """
-    if task.state == "ambiguous" or task.attempt > task.max_attempts:
+    if task.state == "ambiguous":
         return False
     error = session.scalar(
         select(ArtworkTaskAttempt.error)
@@ -43,7 +46,13 @@ def _may_resume(session: Session, task: ArtworkTask) -> bool:
         .order_by(ArtworkTaskAttempt.attempt.desc())
         .limit(1)
     )
-    return isinstance(error, dict) and error.get("retryable") is True
+    if not (isinstance(error, dict) and error.get("retryable") is True):
+        return False
+    # Provider-side limits (Muse quota/rate limit, bridge down) say nothing about the
+    # artwork, so they never use up the operator's resume.
+    if error.get("code") in PROVIDER_SIDE_CODES:
+        return True
+    return task.attempt <= task.max_attempts
 
 
 def start_run(
