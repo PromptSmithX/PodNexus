@@ -168,6 +168,24 @@ def canvas_from_geometry(
     )
 
 
+def _largest_template(session: Session, blank_revision_id: UUID) -> PrintTemplate | None:
+    def area(item: PrintTemplate) -> float:
+        geometry = item.geometry if isinstance(item.geometry, dict) else {}
+        try:
+            return float(geometry.get("canvas_w") or 0) * float(geometry.get("canvas_h") or 0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    templates = list(
+        session.scalars(
+            select(PrintTemplate)
+            .where(PrintTemplate.blank_revision_id == blank_revision_id)
+            .order_by(PrintTemplate.region_key)
+        )
+    )
+    return max(templates, key=area, default=None)
+
+
 def build_plan(
     draft: LayerPlanDraftV1,
     *,
@@ -343,6 +361,10 @@ async def plan_artwork(
                 PrintTemplate.region_key == spec.layout.print_region,
             )
         )
+        if template is None and not spec.layout.template_revision_id:
+            # The idea named a region this blank does not have (e.g. "all-over-print" on
+            # trunks with leg panels): use the blank's largest real print area instead.
+            template = _largest_template(session, blank.id)
         if template is None or (
             spec.layout.template_revision_id and template.id != spec.layout.template_revision_id
         ):
