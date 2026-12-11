@@ -10,7 +10,7 @@ from typing import Any
 from uuid import UUID
 
 from PIL import Image, ImageDraw
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.artwork import overlay, processors
@@ -113,6 +113,9 @@ def _fail(
         task.available_at = utcnow() + timedelta(seconds=2**task.attempt + jitter)
         task.state = "retry_wait"
         task.image_generation_id = None
+
+
+MUSE_PENDING = ("queued", "submitting", "running")
 
 
 def _parents(
@@ -526,6 +529,13 @@ async def tick_plan(
                     task.state = "blocked"
                     task.blocked_reason = "BLOCKED_RIGHTS"
                     continue
+                in_flight = session.scalar(
+                    select(func.count())
+                    .select_from(ImageGeneration)
+                    .where(ImageGeneration.status.in_(MUSE_PENDING))
+                )
+                if (in_flight or 0) >= settings.muse_max_in_flight:
+                    continue  # stays queued; picked up on a later tick
                 try:
                     reserve_image(session, settings, task, run_id)
                 except QuotaExceeded:

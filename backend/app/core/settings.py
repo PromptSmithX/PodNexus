@@ -44,6 +44,8 @@ class Settings(BaseSettings):
     printify_sync_interval_hours: int = Field(24, ge=1)
     printify_target_market: str = "US"
     printify_max_concurrency: int = Field(2, ge=1)
+    # Images waiting on Muse across all runs; more triggers Muse rate limits.
+    muse_max_in_flight: int = Field(4, ge=1)
     printify_min_delay_seconds: float = Field(0.5, ge=0)
     printify_max_delay_seconds: float = Field(1.5, ge=0)
     printify_max_requests_per_sync: int = Field(2000, ge=1)

@@ -15,7 +15,7 @@ from app.artwork.contracts import (
 from app.artwork.prompt_compiler import canonical_hash, compile
 
 # Bump when graph/layer logic changes so cached plans are not reused.
-VERSION = "character-graph.v9"
+VERSION = "character-graph.v10"
 BASE = "base-character-master"
 # The drawn character first; BASE is then the same character with the hair removed, so
 # every hairstyle sits on a clean head (no old fringe showing under the new hair).
@@ -157,12 +157,52 @@ def audience_kind(audience: str) -> str:
 MIN_HAIR_STYLES = 6
 
 
+# Hair colour words, so a plan that lists colours as separate drawings is still read
+# as colours (a CPU recolor each), never as hairstyles.
+HAIR_COLOURS = {
+    "blond": "#e6c27a",
+    "blonde": "#e6c27a",
+    "golden": "#d4a542",
+    "platinum": "#e5e4e2",
+    "brown": "#6b4423",
+    "light-brown": "#a67b5b",
+    "dark-brown": "#3b2416",
+    "chestnut": "#7b3f1d",
+    "auburn": "#8d3b23",
+    "ginger": "#c0622d",
+    "red": "#b5442a",
+    "copper": "#b06030",
+    "black": "#1c1c1c",
+    "gray": "#9e9e9e",
+    "grey": "#9e9e9e",
+    "silver": "#c0c0c0",
+    "white": "#eeeeee",
+    "pink": "#e88bb0",
+    "blue": "#3f6fc4",
+    "purple": "#7b4fa0",
+    "green": "#4f8f4f",
+}
+
+
+def _hair_colour(option: ChoiceOptionV1) -> str | None:
+    if option.color_hex:
+        return option.color_hex
+    for text in (str(option.key).lower(), str(option.label).lower().replace(" ", "-")):
+        if text in HAIR_COLOURS:
+            return HAIR_COLOURS[text]
+    return None
+
+
 def ensure_hair_styles(layer: LayerSpecV1, audience: str = "") -> LayerSpecV1:
     """Give a hair layer real hairstyles x colours when the plan only offers colours."""
-    shapes = [o for o in layer.options if o.derivation == "generate" and not o.color_hex]
-    if layer.role != "part_hair" or len(shapes) + 1 >= MIN_HAIR_STYLES:
+    if layer.role != "part_hair":
         return layer
-    colours = [(o.key, o.label, o.color_hex) for o in layer.options if o.color_hex]
+    shapes = [o for o in layer.options if o.derivation == "generate" and _hair_colour(o) is None]
+    if len(shapes) + 1 >= MIN_HAIR_STYLES:
+        return layer
+    colours = [
+        (o.key, o.label, _hair_colour(o)) for o in layer.options if _hair_colour(o) is not None
+    ]
     first = colours[0][1].lower() if colours else "light brown"
     options: list[ChoiceOptionV1] = []
     library = HAIRSTYLES[audience_kind(audience)]

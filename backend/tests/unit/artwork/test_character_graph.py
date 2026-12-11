@@ -249,3 +249,27 @@ def test_hair_library_follows_the_recipient_and_prompts_are_neutral():
     men = ensure_hair_styles(layer, "husband")
     assert any(o.key == "buzz" for o in men.options)
     assert all("her " not in (o.prompt_intent or "") for o in men.options)
+
+
+def test_hair_colours_drawn_as_separate_options_become_recolors():
+    from app.artwork.character_graph import ensure_hair_styles
+
+    layer = LayerSpecV1(
+        id="hair",
+        order=3,
+        type="choice",
+        label="Hair",
+        framing="box",
+        box=dict(x=10, y=10, w=150, h=150),
+        role="part_hair",
+        default="blond",
+        options=[dict(key="blond", label="Blond", derivation="master")]
+        + [
+            dict(key=k, label=k.title(), derivation="generate", prompt_intent=k + " hair")
+            for k in ("brown", "black", "light-brown", "red", "gray")
+        ],
+    )
+    out = ensure_hair_styles(layer, "gifts for women")
+    shapes = [o for o in out.options if o.derivation in {"master", "generate"}]
+    assert len(shapes) == 10
+    assert any(o.key == "pixie-black" and o.derivation == "recolor" for o in out.options)
