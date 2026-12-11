@@ -11,7 +11,7 @@ from app.artwork.contracts import DraftLayerV1, LayerPlanDraftV1
 from app.creative.context import IMAGE_FIELD_TYPES, SourceFieldV1
 
 # Bump when the review rules change, so cached plans are re-planned.
-VERSION = "plan-review.v3"
+VERSION = "plan-review.v4"
 MIN_SHAPES = 8
 MAX_SHAPES = 12
 # Generic colour words; an option named only after a colour is a colour, not a shape.
@@ -122,6 +122,18 @@ def review_draft(
                 "drawn options (one master, the rest generate); colours of it stay recolor"
             )
     for layer in draft.layers:
+        glyphs = [o for o in layer.options if len(o.label.strip()) == 1 and o.label.isalnum()]
+        if (
+            layer.type.value == "choice"
+            and len(glyphs) >= 3
+            and len(glyphs) * 2 > len(layer.options)
+        ):
+            issues.append(
+                f"glyphs_drawn: layer {layer.id} options are single letters/digits; make it a "
+                "text layer (max_length 1-3, an approved font), styled by the design, never "
+                "one generated image per letter"
+            )
+            continue
         generated = [o.key for o in layer.options if o.derivation == "generate"]
         colour_named = [
             o.key

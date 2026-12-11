@@ -67,3 +67,11 @@ def test_skin_must_be_recolors_but_eye_shapes_may_be_drawn():
         "region_colour_drawn: layer skin changes only colour; use one master and recolor "
         "options with color_hex, no generate"
     ]
+
+
+def test_letter_choices_become_text():
+    letters = [opt("a", "master")] + [opt(c) for c in "bcdef"]
+    for o in letters:
+        o["label"] = o["key"].upper()
+    plan = draft(layer("letter", "monogram", letters))
+    assert review_draft(plan, [])[0].startswith("glyphs_drawn: layer letter")
