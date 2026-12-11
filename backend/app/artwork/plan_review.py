@@ -6,6 +6,7 @@ Nothing here is tied to one product: rules read only the source field structure
 our rule text, source field keys and option keys only, never model prose.
 """
 
+from app.artwork.character_graph import COLOUR_WORDS as CHARACTER_COLOUR_WORDS
 from app.artwork.contracts import DraftLayerV1, LayerPlanDraftV1
 from app.creative.context import IMAGE_FIELD_TYPES, SourceFieldV1
 
@@ -49,8 +50,8 @@ COLOUR_WORDS = {
     "bronze",
     "espresso",
 }
+ALL_COLOUR_WORDS = COLOUR_WORDS | CHARACTER_COLOUR_WORDS
 COLOUR_FIELD_HINTS = ("color", "colour", "skin", "tone", "shade")
-REGION_COLOUR_ROLES = {"part_eyes", "part_skin"}
 
 
 def is_colour_field(field: SourceFieldV1) -> bool:
@@ -62,11 +63,16 @@ def is_colour_field(field: SourceFieldV1) -> bool:
 
 def is_colour_key(key: str) -> bool:
     words = [w for w in key.casefold().replace("_", "-").split("-") if w]
-    return bool(words) and all(w in COLOUR_WORDS or w.isdigit() for w in words)
+    return bool(words) and all(w in ALL_COLOUR_WORDS or w.isdigit() for w in words)
 
 
 def drawn(layer: DraftLayerV1) -> list[str]:
-    return [o.key for o in layer.options if o.derivation in {"master", "generate"}]
+    """Drawn shapes only: options that carry a colour or a colour name are colours."""
+    return [
+        o.key
+        for o in layer.options
+        if o.derivation in {"master", "generate"} and not o.color_hex and not is_colour_key(o.key)
+    ]
 
 
 def review_draft(
@@ -100,8 +106,12 @@ def review_draft(
             )
     for layer in draft.layers:
         generated = [o.key for o in layer.options if o.derivation == "generate"]
-        colour_named = [key for key in generated if is_colour_key(key)]
-        if layer.role in REGION_COLOUR_ROLES and generated:
+        colour_named = [
+            o.key
+            for o in layer.options
+            if o.derivation == "generate" and (o.color_hex or is_colour_key(o.key))
+        ]
+        if layer.role == "part_skin" and generated:
             issues.append(
                 f"region_colour_drawn: layer {layer.id} changes only colour; use one master "
                 "and recolor options with color_hex, no generate"

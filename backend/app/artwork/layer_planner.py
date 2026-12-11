@@ -541,6 +541,9 @@ async def plan_artwork(
                 "occasion": context.features.occasions,
                 "emotion": context.features.emotional_value,
                 "personalization_mechanism": context.features.personalization_mechanisms,
+                # How the source composes its art (described, never copied).
+                "source_art_style": context.features.art_style,
+                "source_layout": context.features.layout,
                 "product_type": blank.product_type,
                 "technique": context.blank.print.technology,
             },

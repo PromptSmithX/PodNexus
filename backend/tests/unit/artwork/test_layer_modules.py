@@ -32,3 +32,26 @@ def test_fallback_profile_reads_only_source_structure():
 def test_any_garment_is_probed_by_its_label():
     assert is_garment("underwear") and is_garment("shorts") and not is_garment("hair")
     assert "swim shorts" in garment_probe("Swim Shorts")
+
+
+def test_eyes_are_a_lifted_region_only_when_their_options_are_colours():
+    from app.artwork.character_graph import is_region
+    from app.artwork.contracts import LayerSpecV1
+
+    def eyes(*keys):
+        return LayerSpecV1.model_validate(
+            dict(
+                id="eyes",
+                type="choice",
+                label="Eyes",
+                role="part_eyes",
+                order=1,
+                framing="box",
+                box=dict(x=0, y=0, w=10, h=10),
+                options=[dict(key=k, label=k, derivation="generate") for k in keys],
+                default=keys[0],
+            )
+        )
+
+    assert is_region(eyes("brown", "hazel-green", "deep-blue"))
+    assert not is_region(eyes("open", "wink", "closed"))

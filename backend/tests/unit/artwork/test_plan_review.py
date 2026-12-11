@@ -57,9 +57,13 @@ def test_good_plan_has_no_issues_and_parts_need_a_base():
     assert review_draft(no_base, fields)[0].startswith("part_without_base")
 
 
-def test_eye_colours_must_be_recolors():
+def test_skin_must_be_recolors_but_eye_shapes_may_be_drawn():
     plan = draft(
         layer("base", "base_character", [], type="image"),
-        layer("eyes", "part_eyes", [opt("brown", "master"), opt("green")]),
+        layer("skin", "part_skin", [opt("fair", "master"), opt("tan")]),
+        layer("eyes", "part_eyes", [opt("open", "master"), opt("wink"), opt("closed")]),
     )
-    assert review_draft(plan, [])[0].startswith("region_colour_drawn: layer eyes")
+    assert review_draft(plan, []) == [
+        "region_colour_drawn: layer skin changes only colour; use one master and recolor "
+        "options with color_hex, no generate"
+    ]

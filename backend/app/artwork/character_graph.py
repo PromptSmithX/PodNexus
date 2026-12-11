@@ -17,7 +17,7 @@ from app.artwork.contracts import (
 from app.artwork.prompt_compiler import canonical_hash, compile
 
 # Bump when graph/layer logic changes so cached plans are not reused.
-VERSION = "character-graph.v11"
+VERSION = "character-graph.v12"
 BASE = "base-character-master"
 # The drawn character first; BASE is then the same character with the hair removed, so
 # every hairstyle sits on a clean head (no old fringe showing under the new hair).
@@ -69,6 +69,82 @@ PROBES = {
 # Parts whose options are colours of an existing base region: probe the region once,
 # lift it as a layer and recolor it (no generated edits, so they always line up).
 REGION_KINDS = {"skin", "eyes"}
+COLOUR_WORDS = {
+    "black",
+    "white",
+    "gray",
+    "grey",
+    "silver",
+    "red",
+    "pink",
+    "orange",
+    "yellow",
+    "gold",
+    "golden",
+    "green",
+    "blue",
+    "navy",
+    "purple",
+    "violet",
+    "brown",
+    "beige",
+    "tan",
+    "cream",
+    "blond",
+    "blonde",
+    "platinum",
+    "auburn",
+    "ginger",
+    "copper",
+    "chestnut",
+    "hazel",
+    "amber",
+    "honey",
+    "caramel",
+    "chocolate",
+    "ash",
+    "strawberry",
+    "raven",
+    "jet",
+    "mocha",
+    "ivory",
+    "olive",
+    "bronze",
+    "espresso",
+    "fair",
+    "light",
+    "dark",
+    "medium",
+    "deep",
+    "warm",
+    "cool",
+    "pale",
+    "rich",
+    "teal",
+    "turquoise",
+    "emerald",
+    "sapphire",
+}
+
+
+def colour_named(option: ChoiceOptionV1) -> bool:
+    """A colour choice: it has a colour, or its name is only colour words."""
+    if option.color_hex:
+        return True
+    words = [w for w in str(option.key).lower().replace("_", "-").split("-") if w]
+    return bool(words) and all(w in COLOUR_WORDS or w.isdigit() for w in words)
+
+
+def is_region(layer: LayerSpecV1) -> bool:
+    """Skin is always colours of one region; eyes only when their options are colours
+    (eye shapes or expressions are drawn edits like any other part)."""
+    kind = layer.role.removeprefix("part_")
+    if kind == "skin":
+        return True
+    others = [o for o in layer.options[1:] if not is_none_option(o)]
+    return kind == "eyes" and all(o.derivation == "recolor" or colour_named(o) for o in others)
+
+
 DEFAULT_COLORS = {
     "skin": ["#ffdbc6", "#f1c27d", "#d19a66", "#a0662f", "#704020", "#4a2c1a"],
     "eyes": ["#6b4423", "#2e6db4", "#3f8f4a", "#8e7a3a", "#5d6a73", "#2b1d14"],
@@ -312,7 +388,7 @@ def generation_keys(plan: ArtworkPlanV1) -> list[str]:
     keys = [BASE]
     for layer in plan.layers:
         if layer.role.startswith("part_") and layer.role != "part_skin":
-            if layer.role.removeprefix("part_") in REGION_KINDS:
+            if is_region(layer):
                 continue
             styles = [o for o in layer.options if o.derivation in {"master", "generate"}]
             for o in [o for o in styles if not is_none_option(o)][:MAX_STYLES]:
@@ -403,6 +479,11 @@ def build(
     add("hair-region", "region_layer", [BASE], params={"empty": True}, output_role="hair_region")
     part_layers = [layer for layer in plan.layers if layer.role.startswith("part_")]
     kinds = {layer.role.removeprefix("part_") for layer in part_layers}
+    kinds -= {
+        layer.role.removeprefix("part_")
+        for layer in part_layers
+        if layer.role == "part_eyes" and not is_region(layer)
+    }
     probes = dict(PROBES)
     for layer in part_layers:
         kind = layer.role.removeprefix("part_")
@@ -449,7 +530,8 @@ def build(
             x0, y0, x1, y1 = min(x0, 0.05), 0.0, max(x1, 0.95), max(y1, 0.7)
         zone = {"x": x0, "y": y0, "w": x1 - x0, "h": y1 - y0}
         # Lenient caps: keep the first options instead of rejecting the whole plan.
-        if kind in REGION_KINDS:
+        lifted = is_region(layer)
+        if lifted:
             # One lifted region; every other option is a colour of it (default palette
             # when the planner gave no colour).
             first, rest = layer.options[0], layer.options[1:]
@@ -473,7 +555,7 @@ def build(
         style_assets: dict[str, str] = {}
         for style in styles:
             normalized = layer.id + "-" + style.key
-            if kind in REGION_KINDS:
+            if lifted:
                 parent = layer.id + "-region-layer"
                 add(
                     parent,
