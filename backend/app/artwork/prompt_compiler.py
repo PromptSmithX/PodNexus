@@ -69,8 +69,8 @@ def compile(
                 draft.prompt,
                 "One single character only, front-facing, whole figure fully inside the frame "
                 "and centered with margin, very short neat cropped hair close to the head, no "
-                "glasses, no hat, a plain simple top and plain simple long trousers (no overalls, "
-                "apron or dress), plain flat pure white background, no "
+                "glasses, no hat, plain simple clothes without patterns, plain flat pure white "
+                "background, no "
                 "shadow on the background, no text, no letters, no watermark.",
             ]
         )

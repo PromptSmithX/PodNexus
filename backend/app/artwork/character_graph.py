@@ -1,5 +1,6 @@
 """Character branch of the existing DAG; all edits reference the owned base only."""
 
+import re
 from typing import Any
 
 from app.artwork.contracts import (
@@ -14,15 +15,20 @@ from app.artwork.contracts import (
 from app.artwork.prompt_compiler import canonical_hash, compile
 
 # Bump when graph/layer logic changes so cached plans are not reused.
-VERSION = "character-graph.v8"
+VERSION = "character-graph.v9"
 BASE = "base-character-master"
 # The drawn character first; BASE is then the same character with the hair removed, so
 # every hairstyle sits on a clean head (no old fringe showing under the new hair).
 DRAFT = "base-character-draft"
 BALD = (
-    "Remove all of her hair completely: a smooth, clean, bald head with the same skin "
-    "tone, no hairline, no stubble, no fringe."
+    "Remove all of the character's hair completely: a smooth, clean, bald head with the "
+    "same skin tone, no hairline, no stubble, no fringe."
 )
+# Plain base clothes only for the parts customers choose, so options draw onto them.
+CLOTHING = {
+    "top": "a plain simple top",
+    "bottom": "plain simple long trousers",
+}
 MAX_STYLES = 12
 MAX_COLORS = 72  # e.g. 12 hairstyles x 6 hair colours, all CPU recolors
 ZONE_MARGIN = {"hair": 0.2, "top": 0.15, "bottom": 0.15, "glasses": 0.1}
@@ -50,24 +56,108 @@ def is_none_option(option: Any) -> bool:
     return key in NONE_WORDS or label in NONE_WORDS or label.startswith("no ")
 
 
-# Our own generic hairstyle library: used when the plan offers too few hair shapes
-# (the source sells many hairstyles; colours alone are not a real choice).
-HAIRSTYLES = [
-    ("long-wavy", "Long Wavy", "long wavy hair falling past the shoulders"),
-    ("bob-bangs", "Bob With Bangs", "a chin-length bob with straight bangs"),
-    ("high-bun", "High Bun", "hair pulled up into a neat high top bun"),
-    ("space-buns", "Space Buns", "two round space buns on top of the head"),
-    ("curly", "Curly", "big voluminous curly hair"),
-    ("side-braid", "Side Braid", "a long side braid over one shoulder"),
-    ("pixie", "Pixie Cut", "a short tousled pixie cut with a side-swept fringe"),
-    ("ponytail", "Ponytail", "a long high ponytail"),
-    ("low-bun", "Low Bun", "a neat low bun at the nape with soft face-framing strands"),
-    ("half-up", "Half Up", "long straight hair with a small half-up top knot"),
-]
+# Our own generic hairstyle libraries, picked by the idea's recipient; used only when the
+# plan offers too few hair shapes (colours alone are not a real choice).
+HAIRSTYLES = {
+    "feminine": [
+        ("long-wavy", "Long Wavy", "long wavy hair falling past the shoulders"),
+        ("bob-bangs", "Bob With Bangs", "a chin-length bob with straight bangs"),
+        ("high-bun", "High Bun", "hair pulled up into a neat high top bun"),
+        ("space-buns", "Space Buns", "two round space buns on top of the head"),
+        ("curly", "Curly", "big voluminous curly hair"),
+        ("side-braid", "Side Braid", "a long side braid over one shoulder"),
+        ("pixie", "Pixie Cut", "a short tousled pixie cut with a side-swept fringe"),
+        ("ponytail", "Ponytail", "a long high ponytail"),
+        ("low-bun", "Low Bun", "a neat low bun with soft face-framing strands"),
+        ("half-up", "Half Up", "long straight hair with a small half-up top knot"),
+    ],
+    "masculine": [
+        ("short-crop", "Short Crop", "a short neat crop"),
+        ("side-part", "Side Part", "a classic short side part"),
+        ("buzz", "Buzz Cut", "a very short buzz cut"),
+        ("quiff", "Quiff", "a short quiff swept up at the front"),
+        ("curly-top", "Curly Top", "short sides with curly hair on top"),
+        ("messy", "Messy", "short messy textured hair"),
+        ("slick-back", "Slicked Back", "hair slicked back neatly"),
+        ("medium-wavy", "Medium Wavy", "medium-length wavy hair to the ears"),
+        ("man-bun", "Man Bun", "longer hair tied in a small bun at the back"),
+        ("receding", "Receding", "short hair with a receding hairline"),
+    ],
+    "neutral": [
+        ("short-tousled", "Short Tousled", "short tousled hair"),
+        ("bob", "Bob", "a chin-length bob"),
+        ("curly", "Curly", "big voluminous curly hair"),
+        ("long-straight", "Long Straight", "long straight hair past the shoulders"),
+        ("ponytail", "Ponytail", "a high ponytail"),
+        ("buzz", "Buzz Cut", "a very short buzz cut"),
+        ("side-part", "Side Part", "a short side part"),
+        ("bun", "Top Bun", "hair pulled up into a top bun"),
+        ("wavy", "Medium Wavy", "medium-length wavy hair"),
+        ("braids", "Two Braids", "two braids over the shoulders"),
+    ],
+}
+FEMININE = {
+    "woman",
+    "women",
+    "her",
+    "she",
+    "mom",
+    "mother",
+    "mum",
+    "grandma",
+    "grandmother",
+    "wife",
+    "girl",
+    "girls",
+    "daughter",
+    "sister",
+    "aunt",
+    "niece",
+    "bride",
+    "lady",
+    "ladies",
+    "nana",
+    "girlfriend",
+}
+MASCULINE = {
+    "man",
+    "men",
+    "him",
+    "he",
+    "dad",
+    "father",
+    "grandpa",
+    "grandfather",
+    "husband",
+    "boy",
+    "boys",
+    "son",
+    "brother",
+    "uncle",
+    "nephew",
+    "groom",
+    "gentleman",
+    "papa",
+    "boyfriend",
+    "guy",
+    "guys",
+}
+
+
+def audience_kind(audience: str) -> str:
+    words = set(re.findall(r"[a-z]+", audience.casefold()))
+    feminine, masculine = len(words & FEMININE), len(words & MASCULINE)
+    if feminine > masculine:
+        return "feminine"
+    if masculine > feminine:
+        return "masculine"
+    return "neutral"
+
+
 MIN_HAIR_STYLES = 6
 
 
-def ensure_hair_styles(layer: LayerSpecV1) -> LayerSpecV1:
+def ensure_hair_styles(layer: LayerSpecV1, audience: str = "") -> LayerSpecV1:
     """Give a hair layer real hairstyles x colours when the plan only offers colours."""
     shapes = [o for o in layer.options if o.derivation == "generate" and not o.color_hex]
     if layer.role != "part_hair" or len(shapes) + 1 >= MIN_HAIR_STYLES:
@@ -75,13 +165,14 @@ def ensure_hair_styles(layer: LayerSpecV1) -> LayerSpecV1:
     colours = [(o.key, o.label, o.color_hex) for o in layer.options if o.color_hex]
     first = colours[0][1].lower() if colours else "light brown"
     options: list[ChoiceOptionV1] = []
-    for index, (key, label, description) in enumerate(HAIRSTYLES):
+    library = HAIRSTYLES[audience_kind(audience)]
+    for index, (key, label, description) in enumerate(library):
         options.append(
             ChoiceOptionV1(
                 key=key,
                 label=label,
                 derivation="master" if index == 0 else "generate",
-                prompt_intent=f"give her {description}, {first} hair colour",
+                prompt_intent=f"give the character {description}, {first} hair colour",
             )
         )
         for ckey, clabel, chex in colours[1:]:
@@ -93,17 +184,17 @@ def ensure_hair_styles(layer: LayerSpecV1) -> LayerSpecV1:
                     color_hex=chex,
                 )
             )
-    return layer.model_copy(update={"options": options, "default": HAIRSTYLES[0][0]})
+    return layer.model_copy(update={"options": options, "default": library[0][0]})
 
 
-def arrange_layers(layers: list[LayerSpecV1]) -> list[LayerSpecV1]:
+def arrange_layers(layers: list[LayerSpecV1], audience: str = "") -> list[LayerSpecV1]:
     bases = [layer for layer in layers if layer.role == "base_character"]
     if not bases:
         return layers
     if len(bases) != 1:
         raise ValueError("character_requires_one_base")
     base = bases[0]
-    layers = [ensure_hair_styles(layer) for layer in layers]
+    layers = [ensure_hair_styles(layer, audience) for layer in layers]
     ranks = {
         role: index
         for index, role in enumerate(

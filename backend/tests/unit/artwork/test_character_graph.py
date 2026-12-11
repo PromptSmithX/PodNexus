@@ -205,9 +205,9 @@ def test_colour_only_hair_layer_gets_real_hairstyles():
     )
     out = ensure_hair_styles(layer)
     shapes = [o for o in out.options if o.derivation in {"master", "generate"}]
-    assert len(shapes) == len(HAIRSTYLES) >= 8
-    assert any(o.key == "pixie-black" and o.derivation == "recolor" for o in out.options)
-    assert out.default == HAIRSTYLES[0][0]
+    assert len(shapes) == len(HAIRSTYLES["neutral"]) >= 8
+    assert any(o.key == "buzz-black" and o.derivation == "recolor" for o in out.options)
+    assert out.default == HAIRSTYLES["neutral"][0][0]
 
 
 def test_each_hairstyle_gets_its_own_green_probe_mask():
@@ -227,3 +227,25 @@ def test_each_hairstyle_gets_its_own_green_probe_mask():
         assert tasks[probe].reference_task_keys == [extract.params["regenerate_task_key"]]
         assert extract.params["part_mask"] == "new"
         assert extract.params["regenerate_also"] == [probe, mask]
+
+
+def test_hair_library_follows_the_recipient_and_prompts_are_neutral():
+    from app.artwork.character_graph import audience_kind, ensure_hair_styles
+
+    assert audience_kind("Dad Gifts for Men") == "masculine"
+    assert audience_kind("knitting gifts for women") == "feminine"
+    assert audience_kind("family") == "neutral"
+    layer = LayerSpecV1(
+        id="hair",
+        order=3,
+        type="choice",
+        label="Hair",
+        framing="box",
+        box=dict(x=10, y=10, w=150, h=150),
+        role="part_hair",
+        default="brown",
+        options=[dict(key="brown", label="Brown", derivation="master", color_hex="#6b4423")],
+    )
+    men = ensure_hair_styles(layer, "husband")
+    assert any(o.key == "buzz" for o in men.options)
+    assert all("her " not in (o.prompt_intent or "") for o in men.options)

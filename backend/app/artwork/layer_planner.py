@@ -179,6 +179,7 @@ def build_plan(
     print_spec: PrintSpecV1,
     geometry: PrintRegionGeometryV1,
     model: str | None,
+    audience: str = "",
 ) -> ArtworkPlanV1:
     layers: list[LayerSpecV1] = []
     regions: list[ReservedRegionV1] = []
@@ -206,7 +207,7 @@ def build_plan(
             regions.append(
                 ReservedRegionV1(id=item.id + "-reserved", kind=item.type.value, box=layer.box)
             )
-    layers = arrange_layers(layers)
+    layers = arrange_layers(layers, audience=audience)
     errors = validate_boxes(layers, canvas, geometry)
     if (
         blank.product_type
@@ -532,6 +533,7 @@ async def plan_artwork(
             print_spec=print_spec,
             geometry=geometry,
             model=model_id,
+            audience=f"{spec.target.recipient} {spec.title_en}",
         )
     except (PlanningError, ValueError) as error:
         # One semantic repair only. Do not echo hostile model prose back to the model.
@@ -558,6 +560,7 @@ async def plan_artwork(
                 print_spec=print_spec,
                 geometry=geometry,
                 model=model_id,
+                audience=f"{spec.target.recipient} {spec.title_en}",
             )
         except (PlanningError, ValueError) as final:
             diagnostics = _contract_diagnostics(final)
