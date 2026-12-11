@@ -938,18 +938,19 @@ async def handle_execute_artwork(
         rev_id = (
             UUID(str(idea_revision_id_raw)) if idea_revision_id_raw else plan_row.idea_revision_id
         )
-        if tick.ambiguous:
-            return StageResult(
-                output_refs={"plan_id": str(plan_id), "counters": tick.counters},
-                ambiguous=True,
-                reason_code="submit_ambiguous",
-            )
+        # Other images keep going while one is ambiguous; report it once all settle.
         if not tick.done:
             return StageResult(
                 output_refs={"plan_id": str(plan_id), "counters": tick.counters},
                 deferred=True,
                 defer_seconds=1.0,
                 reason_code="execute_artwork_pending",
+            )
+        if tick.ambiguous:
+            return StageResult(
+                output_refs={"plan_id": str(plan_id), "counters": tick.counters},
+                ambiguous=True,
+                reason_code="submit_ambiguous",
             )
         if tick.blocked is not None:
             return StageResult(

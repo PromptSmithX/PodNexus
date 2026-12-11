@@ -372,7 +372,7 @@ async def test_restart_no_duplicates_cpu_layers_and_multi_reference(environment)
         assert session.scalar(select(func.count()).select_from(ImageGeneration)) == 3
 
 
-async def test_ambiguous_never_resubmits_and_retry_is_targeted(environment):
+async def test_ambiguous_resubmits_once_then_needs_confirmation(environment):
     env = environment
     master_id = add_task(env, "master", "generate")
     add_task(env, "child", "normalize", depends=["master"], inputs=["master"])
@@ -386,11 +386,28 @@ async def test_ambiguous_never_resubmits_and_retry_is_targeted(environment):
             raise ProviderError("submit_ambiguous")
 
     provider = Ambiguous()
-    result = await drain(env, provider)
+    sessions, _, _, (_, plan_id, idea_id) = env
+    # Unattended runs resubmit an ambiguous image once (after a pause), then stop.
+    for _ in range(25):
+        result = await tick(env)
+        with sessions.begin() as session:
+            master = session.get(ArtworkTask, master_id)
+            if master.state == "retry_wait":
+                master.available_at = utcnow()
+        if result.done:
+            break
+        await process_next(
+            sessions,
+            env[1],
+            env[2],
+            "fixture-worker",
+            poll_interval=0,
+            workflow_run_id=env[3][0],
+            provider=provider,
+        )
     assert result.ambiguous and result.done
     await drain(env, provider)
-    assert provider.calls == 1
-    sessions, _, _, (_, plan_id, idea_id) = env
+    assert provider.calls == 2
     with sessions.begin() as session:
         assert session.get(ArtworkTask, other_id).state == "succeeded"
         assert session.get(ArtworkTask, master_id).state == "ambiguous"
@@ -421,8 +438,8 @@ async def test_ambiguous_never_resubmits_and_retry_is_targeted(environment):
     assert (await drain(env)).done
     with sessions() as session:
         quota = session.scalars(select(ProviderQuotaReservation)).one()
-        assert quota.units == 2 and quota.status == "uncertain"
-        assert session.get(ArtworkTask, master_id).attempt == 2
+        assert quota.units == 3 and quota.status == "uncertain"
+        assert session.get(ArtworkTask, master_id).attempt == 3
         assert session.get(ArtworkTask, other_id).attempt == 1
 
 

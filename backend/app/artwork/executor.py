@@ -115,6 +115,7 @@ def _fail(
         task.image_generation_id = None
 
 
+AMBIGUOUS_AUTO_RETRIES = 1
 MUSE_PENDING = ("queued", "submitting", "running")
 
 
@@ -328,6 +329,15 @@ def _observe(session: Session, store: ObjectStore, task: ArtworkTask) -> None:
         task.finished_at = utcnow()
         settle_image(session, task, "consumed")
         _snapshot(session, task)
+    elif generation.status == "ambiguous" and task.attempt < AMBIGUOUS_AUTO_RETRIES + 1:
+        # Unattended runs: resubmit once with a new idempotency key after a pause. A
+        # duplicate Muse image costs one credit; a run waiting on a person costs more.
+        settle_image(session, task, "uncertain")
+        _snapshot(session, task, "submit_ambiguous", retryable=True)
+        task.state = "retry_wait"
+        task.blocked_reason = "submit_ambiguous"
+        task.image_generation_id = None
+        task.available_at = utcnow() + timedelta(seconds=60)
     elif generation.status == "ambiguous":
         task.state = "ambiguous"
         task.blocked_reason = "submit_ambiguous"

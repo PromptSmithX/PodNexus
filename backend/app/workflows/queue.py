@@ -73,9 +73,7 @@ def enqueue_stage_job(
         )
         .on_conflict_do_nothing(index_elements=[WorkflowStageJob.dedup_key])
     )
-    return session.scalars(
-        select(WorkflowStageJob).where(WorkflowStageJob.dedup_key == key)
-    ).one()
+    return session.scalars(select(WorkflowStageJob).where(WorkflowStageJob.dedup_key == key)).one()
 
 
 def record_event(
@@ -217,7 +215,9 @@ def recover_expired(session: Session, *, now: datetime | None = None) -> list[UU
         elif run.status == WorkflowStatus.BLOCKED:
             job.state = StageState.BLOCKED
         else:
-            job.state = StageState.RETRY_WAIT if job.attempt < job.max_attempts else StageState.FAILED
+            job.state = (
+                StageState.RETRY_WAIT if job.attempt < job.max_attempts else StageState.FAILED
+            )
         job.available_at = instant
         job.lease_owner = None
         job.lease_until = None
