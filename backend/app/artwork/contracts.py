@@ -485,7 +485,7 @@ class QACheckResultV1(Contract):
     status: QAStatus
     severity: QASeverity
     affected_layer_ids: list[Key] = Field(default_factory=list)
-    affected_task_keys: list[Key] = Field(default_factory=list)
+    affected_task_keys: list[TaskKey] = Field(default_factory=list)
     evidence: dict[str, JsonValue] = Field(default_factory=dict)
     message: str
 

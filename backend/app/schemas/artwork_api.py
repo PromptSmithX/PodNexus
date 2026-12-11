@@ -11,6 +11,7 @@ from app.artwork.contracts import (
     LayraStatus,
     PackageStatus,
     QAReportV1,
+    TaskKey,
     TaskOperation,
     TaskProvider,
     TaskState,
@@ -19,7 +20,7 @@ from app.schemas.extraction import Contract
 
 
 class ArtworkTaskViewV1(Contract):
-    task_key: Key
+    task_key: TaskKey
     operation: TaskOperation
     provider: TaskProvider
     layer_id: Key | None = None

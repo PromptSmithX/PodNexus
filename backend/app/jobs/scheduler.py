@@ -172,7 +172,9 @@ class Scheduler:
 
         now_utc = self.clock().astimezone(UTC)
         with self.sessions() as session:
-            source_ids = list(session.scalars(select(Source.id).order_by(Source.created_at, Source.id)))
+            source_ids = list(
+                session.scalars(select(Source.id).order_by(Source.created_at, Source.id))
+            )
 
         created: list[UUID] = []
         for source_id in source_ids:

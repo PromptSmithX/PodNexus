@@ -78,10 +78,7 @@ def purge_expired(
         select(ProductImage, Source)
         .join(MarketProduct, MarketProduct.id == ProductImage.product_id)
         .join(Source, Source.id == MarketProduct.source_id)
-        .where(
-            (ProductImage.storage_key.is_not(None))
-            | (ProductImage.thumbnail_ref.is_not(None))
-        )
+        .where((ProductImage.storage_key.is_not(None)) | (ProductImage.thumbnail_ref.is_not(None)))
     ).all()
     for image, source in stored_images:
         if not _is_image_expired(image, source, current):
@@ -103,9 +100,7 @@ def purge_expired(
     objects_deleted = 0
     for key in sorted(candidate_keys):
         still_referenced = (
-            session.scalar(
-                select(RawDocument.id).where(RawDocument.storage_key == key).limit(1)
-            )
+            session.scalar(select(RawDocument.id).where(RawDocument.storage_key == key).limit(1))
             is not None
             or session.scalar(
                 select(ProductImage.id)
