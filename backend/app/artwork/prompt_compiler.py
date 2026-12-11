@@ -60,7 +60,7 @@ def compile(
             prompt_version=PROMPT_VERSION + "+character-edit.v1",
             art_direction_hash=canonical_hash(art_direction.model_dump(mode="json")),
         )
-    if isinstance(task, TaskSpecV1) and task.task_key == "base-character-master":
+    if isinstance(task, TaskSpecV1) and task.task_key == "base-character-draft":
         # Every part is later drawn onto this image, so its framing must be fixed and clean.
         prompt = " ".join(
             [

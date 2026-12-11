@@ -14,8 +14,15 @@ from app.artwork.contracts import (
 from app.artwork.prompt_compiler import canonical_hash, compile
 
 # Bump when graph/layer logic changes so cached plans are not reused.
-VERSION = "character-graph.v5"
+VERSION = "character-graph.v7"
 BASE = "base-character-master"
+# The drawn character first; BASE is then the same character with the hair removed, so
+# every hairstyle sits on a clean head (no old fringe showing under the new hair).
+DRAFT = "base-character-draft"
+BALD = (
+    "Remove all of her hair completely: a smooth, clean, bald head with the same skin "
+    "tone, no hairline, no stubble, no fringe."
+)
 MAX_STYLES = 12
 MAX_COLORS = 72  # e.g. 12 hairstyles x 6 hair colours, all CPU recolors
 ZONE_MARGIN = {"hair": 0.2, "top": 0.15, "bottom": 0.15, "glasses": 0.1}
@@ -182,8 +189,9 @@ def build(
         option_key: str | None = None,
         part: str | None = None,
         role: str = "master",
+        refs: list[str] | None = None,
     ) -> None:
-        refs = [BASE] if part else []
+        refs = refs if refs is not None else ([BASE] if part else [])
         task = add(
             key,
             "generate",
@@ -193,7 +201,8 @@ def build(
             option_key=option_key,
             output_role=role,
             output_box=box,
-            params={"edit_part": bool(part), "part_kind": part},
+            params={"edit_part": bool(part), "part_kind": part}
+            | ({"probe_of": refs[0]} if refs and refs != [BASE] else {}),
             prompt=GenerationPromptV1(
                 prompt=draft.prompt,
                 prompt_version="pending-compile",
@@ -203,16 +212,33 @@ def build(
         )
         task.prompt = compile(task, draft, plan.art_direction)
 
-    generate(BASE, drafts[BASE], layer_id=base.id)
+    generate(
+        DRAFT, drafts[BASE].model_copy(update={"task_key": DRAFT}), layer_id=base.id, role="draft"
+    )
+    generate(
+        BASE,
+        TaskPromptDraftV1(task_key=BASE, prompt=BALD),
+        layer_id=base.id,
+        part="hair",
+        refs=[DRAFT],
+    )
+    # The bald base has no hair to probe: an empty hair region keeps the CPU steps uniform.
+    add("hair-region", "region_layer", [BASE], params={"empty": True}, output_role="hair_region")
     kinds = {layer.role.removeprefix("part_") for layer in plan.layers}
     for region, prompt in PROBES.items():
-        if region not in {"hair", "skin"} and region not in kinds:
+        if region == "hair" or (region != "skin" and region not in kinds):
             continue
         probe = "probe-" + region
         generate(probe, TaskPromptDraftV1(task_key=probe, prompt=prompt), part=region, role=probe)
         add(region + "-region", "region_mask", [BASE, probe], output_role=region + "_region")
     cutout = "base-character-cutout"
-    add(cutout, "base_cutout", [BASE, "hair-region"], layer_id=base.id, output_role="cutout")
+    add(
+        cutout,
+        "base_cutout",
+        [BASE, "hair-region", "skin-region"],
+        layer_id=base.id,
+        output_role="cutout",
+    )
     add(
         "base-character-normalize",
         "normalize",
@@ -293,12 +319,39 @@ def build(
                 if style.prompt_intent:
                     draft = draft.model_copy(update={"prompt": style.prompt_intent})
                 generate(master, draft, layer_id=layer.id, option_key=style.key, part=kind)
+                masks: list[str] = []
+                extra: dict[str, Any] = {}
+                if kind == "hair":
+                    # Muse paints this edit's own hair green: an exact hair mask instead of
+                    # guessing from colour differences (light hair on pale skin).
+                    probe = normalized + "-probe"
+                    generate(
+                        probe,
+                        TaskPromptDraftV1(task_key=probe, prompt=PROBES["hair"]),
+                        layer_id=layer.id,
+                        option_key=style.key,
+                        part="hair",
+                        role="probe-hair-style",
+                        refs=[master],
+                    )
+                    add(
+                        normalized + "-mask",
+                        "region_mask",
+                        [BASE, probe],
+                        layer_id=layer.id,
+                        option_key=style.key,
+                        output_role="hair_style_region",
+                    )
+                    masks = [normalized + "-mask"]
+                    extra = {"part_mask": "new", "regenerate_also": [probe, normalized + "-mask"]}
+                elif kind in {"top", "bottom"}:
+                    masks = [kind + "-region"]
+                    extra = {"part_mask": "old"}
                 parent = normalized + "-extract"
                 add(
                     parent,
                     "extract_overlay",
-                    [BASE, master, "hair-region", "skin-region"]
-                    + ([kind + "-region"] if kind in {"top", "bottom"} else []),
+                    [BASE, master, "hair-region", "skin-region", *masks],
                     layer_id=layer.id,
                     option_key=style.key,
                     output_role="overlay",
@@ -307,6 +360,7 @@ def build(
                         "part_kind": kind,
                         "zone_box_normalized": zone,
                         "regenerate_task_key": master,
+                        **extra,
                     },
                 )
             add(

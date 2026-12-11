@@ -290,11 +290,13 @@ async def test_character_retry_option_failure_qa_and_partial_export(
         )
     assert result.done
     with sessions() as session:
-        assert session.scalar(select(func.count()).select_from(ImageGeneration)) == 6
+        # draft + bald base + skin probe + 2 styles + 2 style probes, and the failed
+        # style is redrawn once together with its probe.
+        assert session.scalar(select(func.count()).select_from(ImageGeneration)) == 9
         source = session.scalar(select(ArtworkTask).where(ArtworkTask.task_key == "hair-master"))
         assert source.attempt == 2
         images = list(session.scalars(select(ImageGeneration)))
-        assert len({image.idempotency_key for image in images}) == 6
+        assert len({image.idempotency_key for image in images}) == 9
         assert all(image.reference_key for image in images if image.mode == "reference")
         assert len([image for image in images if image.mode == "text"]) == 1
     qa_id = await run_artwork_qa(sessions, settings, store, plan_id=plan_id, vision=None)
@@ -316,7 +318,7 @@ async def test_character_retry_option_failure_qa_and_partial_export(
                 assert any(name.endswith("/braid.png") for name in archive.namelist())
     await tick(environment)
     with sessions() as session:
-        assert session.scalar(select(func.count()).select_from(ImageGeneration)) == 6
+        assert session.scalar(select(func.count()).select_from(ImageGeneration)) == 9
 
 
 async def test_restart_no_duplicates_cpu_layers_and_multi_reference(environment):

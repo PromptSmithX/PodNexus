@@ -155,6 +155,15 @@ def face_regions(skin_mask: bytes) -> tuple[Array, Array]:
     return filled, filled & (1 - face)
 
 
+def _face_hull(skin_mask: bytes) -> Array:
+    face, _ = face_regions(skin_mask)
+    hull = np.zeros_like(face)
+    points = cv2.findNonZero(face)
+    if points is not None:
+        cv2.fillConvexPoly(hull, cv2.convexHull(points), 1)
+    return hull
+
+
 def _rgba(bgr: Array, keep: Array, sigma: float) -> bytes:
     alpha = cv2.GaussianBlur(keep.astype(np.float32), (0, 0), sigma)
     return _png(
@@ -189,6 +198,7 @@ def extract_overlay(
     hair_mask: bytes,
     skin_mask: bytes,
     old_part_mask: bytes | None = None,
+    new_part_mask: bytes | None = None,
 ) -> tuple[bytes, dict[str, Any]]:
     base = _bgr(base_png)
     warped, metrics = register(base_png, edit_png)
@@ -210,7 +220,26 @@ def extract_overlay(
     )
     m = cv2.morphologyEx(m, cv2.MORPH_OPEN, _kernel(3))
     skin, hair = _mask(skin_mask, base.shape), _mask(hair_mask, base.shape)
-    if part_kind == "hair":
+    # The base cutout removes the old hair plus a small ring; hair layers cover both.
+    old_hair: Array = cv2.dilate(hair, _kernel(9))
+    probed = _mask(new_part_mask, base.shape) if new_part_mask is not None else None
+    if part_kind == "hair" and probed is not None and probed.mean() > DEFAULTS["min_fraction"]:
+        # Exact hair of this edit (green probe), plus the old hair area cut from the base
+        # so no hole is left where the base hair was.
+        white = (
+            (lab2[..., 0] > DEFAULTS["hair_white_lightness"])
+            & (np.abs(lab2[..., 1]) < DEFAULTS["hair_white_chroma"])
+            & (np.abs(lab2[..., 2]) < DEFAULTS["hair_white_chroma"])
+        ).astype(np.uint8)
+        # Pale forehead skin where the base hair was is not background white.
+        # Highlights inside the painted hair are hair; only its rim can be background.
+        rim = white * (1 - cv2.erode(probed, _kernel(9)))
+        m = ((probed | (old_hair & (1 - _face_hull(skin_mask)))) * zone * (1 - rim)).astype(
+            np.uint8
+        )
+        m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, _kernel(5))
+        m = _fill_small_holes(m, DEFAULTS["hair_hole_fraction"] * m.size)
+    elif part_kind == "hair":
         face, features = face_regions(skin_mask)
         outside = m & (1 - face)
         pixels = lab2[outside > 0]
@@ -243,7 +272,7 @@ def extract_overlay(
             & (np.abs(lab2[..., 1]) < DEFAULTS["hair_white_chroma"])
             & (np.abs(lab2[..., 2]) < DEFAULTS["hair_white_chroma"])
         )
-        m = (m | (hair & zone)) & (1 - white.astype(np.uint8))
+        m = (m | (old_hair & zone)) & (1 - (white & (old_hair == 0)).astype(np.uint8))
         m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, _kernel(7))
         m = _fill_small_holes(m, DEFAULTS["hair_hole_fraction"] * m.size)
     elif part_kind == "glasses":
@@ -287,16 +316,38 @@ def extract_overlay(
     return _rgba(warped, keep, 1.2), metrics
 
 
-def base_cutout(base_png: bytes, hair_mask: bytes) -> bytes:
+def base_cutout(base_png: bytes, hair_mask: bytes, skin_mask: bytes | None = None) -> bytes:
     base = _bgr(base_png)
     h, w = base.shape[:2]
     flood = (base.min(axis=2) > DEFAULTS["background_min_channel"]).astype(np.uint8) * 255
     for x, y in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)):
         if flood[y, x] == 255:
             cv2.floodFill(flood, None, (x, y), 128)
-    keep = (flood != 128).astype(np.uint8) & (
-        1 - cv2.dilate(_mask(hair_mask, base.shape), _kernel(5))
-    )
+    background = (flood == 128).astype(np.uint8)
+    removed: Array = cv2.dilate(_mask(hair_mask, base.shape), _kernel(5))
+    if skin_mask is not None:
+        # Very pale skin (e.g. a forehead) can touch the white background: never flood it.
+        background &= 1 - cv2.dilate(_mask(skin_mask, base.shape), _kernel(3))
+        # Old hair inside the face outline (a fringe) becomes skin, not a hole: a new
+        # hairstyle that shows the forehead then needs nothing from the hair layer there.
+        patch = (removed * _face_hull(skin_mask)).astype(np.uint8)
+        if patch.any():
+            # Fill with the forehead's own skin tone and feather it in (inpainting pulls
+            # in hair and background colours).
+            skin = _mask(skin_mask, base.shape)
+            ys, _xs = np.nonzero(skin * _face_hull(skin_mask))
+            top = ys.min() + (ys.max() - ys.min()) * 0.35 if len(ys) else 0
+            rows = np.arange(base.shape[0])[:, None] < top
+            sample = base[(skin > 0) & rows]
+            if len(sample) > 50:
+                tone = np.median(sample, axis=0)
+                weight = cv2.GaussianBlur(
+                    cv2.dilate(patch, _kernel(5)).astype(np.float32), (0, 0), 3
+                )[..., None]
+                weight = np.maximum(weight, patch[..., None].astype(np.float32))
+                base = (base * (1 - weight) + tone * weight).astype(np.uint8)
+            removed = (removed * (1 - patch)).astype(np.uint8)
+    keep = (1 - background) & (1 - removed)
     return _rgba(base, keep, 1.0)
 
 

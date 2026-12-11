@@ -69,8 +69,14 @@ def test_character_graph_probes_extraction_references_and_recolors():
     )
     graph = compile_task_graph(plan, prompts)
     tasks = {t.task_key: t for t in graph.tasks}
-    assert tasks["base-character-master"].reference_task_keys == []
-    assert tasks["hair-region"].operation == "region_mask"
+    # The drawn character is a text generation; the base used by every part is that
+    # character made bald, so new hair never shows the old fringe.
+    assert tasks["base-character-draft"].reference_task_keys == []
+    assert tasks["base-character-master"].reference_task_keys == ["base-character-draft"]
+    assert "bald" in tasks["base-character-master"].prompt.prompt
+    assert tasks["hair-region"].operation == "region_layer"
+    assert tasks["hair-region"].params["empty"] is True
+    assert "probe-hair" not in tasks
     assert tasks["skin-region"].operation == "region_mask"
     assert tasks["skin-region"].depends_on == ["base-character-master", "probe-skin"]
     assert tasks["skin-region"].provider == "cpu"
@@ -87,8 +93,16 @@ def test_character_graph_probes_extraction_references_and_recolors():
         if t.operation == "normalize"
     )
     for task in graph.tasks:
-        if task.operation == "generate" and task.task_key != "base-character-master":
-            assert task.reference_task_keys == ["base-character-master"]
+        if task.operation == "generate" and task.task_key not in {
+            "base-character-master",
+            "base-character-draft",
+        }:
+            # Part edits reference the base; a hairstyle probe references its own edit.
+            expected = [task.params.get("probe_of") or "base-character-master"]
+            assert task.reference_task_keys == expected
+            if task.params.get("probe_of"):
+                assert task.task_key.endswith("-probe")
+                assert task.params["probe_of"].endswith("-master")
             assert "Change ONLY" in task.prompt.prompt
             assert "reserved" not in task.prompt.prompt and "composition" not in task.prompt.prompt
     assert "Give her a side braid" in tasks["hair-braid-master"].prompt.prompt
@@ -194,3 +208,22 @@ def test_colour_only_hair_layer_gets_real_hairstyles():
     assert len(shapes) == len(HAIRSTYLES) >= 8
     assert any(o.key == "pixie-black" and o.derivation == "recolor" for o in out.options)
     assert out.default == HAIRSTYLES[0][0]
+
+
+def test_each_hairstyle_gets_its_own_green_probe_mask():
+    plan = character_plan()
+    keys = generation_keys(plan)
+    prompts = PromptSetDraftV1(
+        prompts=[dict(task_key=k, prompt="Original SYNTHETIC character part") for k in keys]
+    )
+    tasks = {t.task_key: t for t in compile_task_graph(plan, prompts).tasks}
+    extracts = [t for t in tasks.values() if t.operation == "extract_overlay"]
+    hair = [t for t in extracts if t.params["part_kind"] == "hair"]
+    assert hair
+    for extract in hair:
+        mask = extract.depends_on[-1]
+        assert mask.endswith("-mask") and tasks[mask].operation == "region_mask"
+        probe = tasks[mask].depends_on[1]
+        assert tasks[probe].reference_task_keys == [extract.params["regenerate_task_key"]]
+        assert extract.params["part_mask"] == "new"
+        assert extract.params["regenerate_also"] == [probe, mask]

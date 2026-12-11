@@ -186,7 +186,7 @@ def _cpu(
         if spec.operation == "region_mask":
             data = overlay.region_mask(inputs[0], inputs[1])
         elif spec.operation == "base_cutout":
-            data = overlay.base_cutout(inputs[0], inputs[1])
+            data = overlay.base_cutout(inputs[0], inputs[1], inputs[2] if len(inputs) > 2 else None)
         elif spec.operation == "region_layer" and spec.params.get("empty"):
             data = overlay.empty_layer(inputs[0])
         elif spec.operation == "region_layer":
@@ -209,7 +209,12 @@ def _cpu(
                 ),
                 hair_mask=inputs[2],
                 skin_mask=inputs[3],
-                old_part_mask=inputs[4] if len(inputs) > 4 else None,
+                old_part_mask=inputs[4]
+                if len(inputs) > 4 and spec.params.get("part_mask") == "old"
+                else None,
+                new_part_mask=inputs[4]
+                if len(inputs) > 4 and spec.params.get("part_mask") == "new"
+                else None,
             )
             meta.update(details)
     elif spec.operation == "normalize":
@@ -512,9 +517,12 @@ async def tick_plan(
                     task.state = "blocked"
                     task.blocked_reason = "BLOCKED_RIGHTS"
                     continue
-                if spec.params.get("edit_part") and spec.reference_task_keys != [
-                    "base-character-master"
-                ]:
+                allowed_refs = (
+                    [str(spec.params["probe_of"])]
+                    if spec.params.get("probe_of")
+                    else ["base-character-master"]
+                )
+                if spec.params.get("edit_part") and spec.reference_task_keys != allowed_refs:
                     task.state = "blocked"
                     task.blocked_reason = "BLOCKED_RIGHTS"
                     continue
@@ -572,6 +580,18 @@ async def tick_plan(
                         source.state = "queued"
                         source.image_generation_id = None
                         source.finished_at = None
+                        also = spec.params.get("regenerate_also")
+                        for follower_key in also if isinstance(also, list) else []:
+                            follower = tasks.get(str(follower_key))
+                            if follower is None:
+                                continue
+                            for asset in session.scalars(
+                                select(ArtworkAsset).where(ArtworkAsset.task_id == follower.id)
+                            ):
+                                asset.stale = True
+                            follower.state = "waiting_dependencies"
+                            follower.image_generation_id = None
+                            follower.finished_at = None
                         task.state = "waiting_dependencies"
                         task.finished_at = None
                         task.blocked_reason = str(exc)
