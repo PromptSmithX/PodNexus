@@ -214,6 +214,19 @@ def build_plan(
             if item.box and item.framing == "box"
             else None,
         )
+        if item.type == LayerType.CHOICE and data.get("options"):
+            # Exactly one drawn master per choice layer: the first drawn option, the other
+            # masters become generated variants (a mechanical fix, not a design choice).
+            options = data["options"]
+            first = next(
+                (i for i, o in enumerate(options) if o.get("derivation") in {"master", "generate"}),
+                0,
+            )
+            for i, option in enumerate(options):
+                if i == first:
+                    option["derivation"] = "master"
+                elif option.get("derivation") == "master":
+                    option["derivation"] = "generate"
         if item.type == LayerType.TEXT:
             data["font_id"] = next(iter(APPROVED_FONTS))
         if item.type == LayerType.PHOTO:
