@@ -3,6 +3,8 @@
 import re
 from typing import Any
 
+import structlog
+
 from app.artwork.contracts import (
     ArtworkPlanV1,
     Box,
@@ -234,7 +236,14 @@ def arrange_layers(layers: list[LayerSpecV1], audience: str = "") -> list[LayerS
     if len(bases) != 1:
         raise ValueError("character_requires_one_base")
     base = bases[0]
-    layers = [ensure_hair_styles(layer, audience) for layer in layers]
+    arranged = [ensure_hair_styles(layer, audience) for layer in layers]
+    for before, after in zip(layers, arranged, strict=True):
+        if before is not after:
+            # Last-resort safety net: Gemini's repaired plan still had too few hairstyles.
+            structlog.get_logger().warning(
+                "character_fallback_hair_library", layer=after.id, kind=audience_kind(audience)
+            )
+    layers = arranged
     ranks = {
         role: index
         for index, role in enumerate(

@@ -6,6 +6,7 @@ from collections.abc import Callable
 from typing import Any, TypeVar
 from uuid import UUID
 
+import structlog
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
@@ -39,6 +40,7 @@ from app.artwork.contracts import (
 from app.artwork.fonts_registry import APPROVED_FONTS
 from app.artwork.geometry_px import to_px, validate_boxes
 from app.artwork.mock_fixtures import register_fixtures
+from app.artwork.plan_review import review_draft
 from app.artwork.prompt_compiler import PROMPT_VERSION, canonical_hash
 from app.artwork.prompts import layer_plan_v1, task_prompts_v1
 from app.artwork.sanitize import clean_text, creative_context, source_denylist
@@ -77,6 +79,9 @@ class PlanningError(ValueError):
         self.code = code
         self.diagnostics = diagnostics or []
         super().__init__(code)
+
+
+logger = structlog.get_logger()
 
 
 def _contract_diagnostics(error: Exception) -> list[str]:
@@ -589,6 +594,38 @@ async def plan_artwork(
             return _persist_blocked(
                 sessions, idea_revision_id, blank.id, run_id, input_hash, diagnostics
             )
+    # Quality review against the source structure: Gemini repairs its own plan once.
+    issues = review_draft(draft, context.source_personalization)
+    if issues:
+        logger.info("layer_plan_review", issues=issues, idea_revision_id=str(idea_revision_id))
+        try:
+            revised, revised_model = await structured(
+                LayerPlanDraftV1,
+                layer_plan_v1.SYSTEM
+                + "\nYour previous plan broke these rules; return a corrected full plan: "
+                + json.dumps(issues),
+                data,
+            )
+            _validate_model_text(revised.model_dump(mode="json"), denylist)
+            remaining = review_draft(revised, context.source_personalization)
+            if len(remaining) < len(issues):
+                plan = build_plan(
+                    revised,
+                    idea_revision_id=idea_revision_id,
+                    blank=blank,
+                    template=template,
+                    match_id=context.match_id,
+                    canvas=canvas,
+                    print_spec=print_spec,
+                    geometry=geometry,
+                    model=revised_model,
+                    audience=f"{spec.target.recipient} {spec.title_en}",
+                )
+                draft, model_id = revised, revised_model
+            logger.info("layer_plan_review_result", remaining=remaining)
+        except (PlanningError, ValueError, AIProviderError) as error:
+            # Keep the first valid plan; the review is advisory.
+            logger.info("layer_plan_review_skipped", reason=type(error).__name__)
     for value in [
         plan.art_direction.style,
         plan.art_direction.lighting,

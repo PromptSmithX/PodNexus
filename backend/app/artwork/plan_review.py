@@ -1,0 +1,108 @@
+"""General quality review of a layer plan draft against the source product structure.
+
+The findings go back to Gemini as a repair request, so Gemini fixes its own plan.
+Nothing here is tied to one product: rules read only the source field structure
+(option counts, shape vs colour fields) and the plan's own layer roles. Messages carry
+our rule text, source field keys and option keys only, never model prose.
+"""
+
+from app.artwork.contracts import DraftLayerV1, LayerPlanDraftV1
+from app.creative.context import IMAGE_FIELD_TYPES, SourceFieldV1
+
+MIN_SHAPES = 8
+MAX_SHAPES = 12
+# Generic colour words; an option named only after a colour is a colour, not a shape.
+COLOUR_WORDS = {
+    "black",
+    "white",
+    "gray",
+    "grey",
+    "silver",
+    "red",
+    "pink",
+    "orange",
+    "yellow",
+    "gold",
+    "golden",
+    "green",
+    "blue",
+    "navy",
+    "purple",
+    "violet",
+    "brown",
+    "beige",
+    "tan",
+    "cream",
+    "blond",
+    "blonde",
+    "platinum",
+    "auburn",
+    "ginger",
+    "copper",
+    "chestnut",
+    "hazel",
+    "light",
+    "dark",
+    "medium",
+    "ivory",
+    "olive",
+    "bronze",
+    "espresso",
+}
+COLOUR_FIELD_HINTS = ("color", "colour", "skin", "tone", "shade")
+REGION_COLOUR_ROLES = {"part_eyes", "part_skin"}
+
+
+def is_colour_field(field: SourceFieldV1) -> bool:
+    key = field.key.casefold()
+    if key.endswith("_style"):
+        return False
+    return key.endswith("_variant") or any(hint in key for hint in COLOUR_FIELD_HINTS)
+
+
+def is_colour_key(key: str) -> bool:
+    words = [w for w in key.casefold().replace("_", "-").split("-") if w]
+    return bool(words) and all(w in COLOUR_WORDS or w.isdigit() for w in words)
+
+
+def drawn(layer: DraftLayerV1) -> list[str]:
+    return [o.key for o in layer.options if o.derivation in {"master", "generate"}]
+
+
+def review_draft(draft: LayerPlanDraftV1, fields: list[SourceFieldV1]) -> list[str]:
+    issues: list[str] = []
+    parts = [layer for layer in draft.layers if layer.role.startswith("part_")]
+    if parts and not any(layer.role == "base_character" for layer in draft.layers):
+        issues.append(
+            "part_without_base: part_* layers are drawn onto one character; add exactly one "
+            "image layer with role base_character (the fixed character) below them"
+        )
+    shape_counts = sorted(
+        (len(drawn(layer)) for layer in draft.layers if layer.type.value == "choice"),
+        reverse=True,
+    )
+    for field in fields:
+        if field.type not in IMAGE_FIELD_TYPES or is_colour_field(field):
+            continue
+        wanted = min(field.option_count, MIN_SHAPES)
+        if field.option_count >= 3 and not any(count >= wanted for count in shape_counts):
+            issues.append(
+                f"shape_field_underused: source field {field.key} offers {field.option_count} "
+                f"different shapes; its layer needs {wanted} to {MAX_SHAPES} clearly different "
+                "drawn options (one master, the rest generate); colours of it stay recolor"
+            )
+    for layer in draft.layers:
+        generated = [o.key for o in layer.options if o.derivation == "generate"]
+        colour_named = [key for key in generated if is_colour_key(key)]
+        if layer.role in REGION_COLOUR_ROLES and generated:
+            issues.append(
+                f"region_colour_drawn: layer {layer.id} changes only colour; use one master "
+                "and recolor options with color_hex, no generate"
+            )
+        elif len(colour_named) >= 2:
+            issues.append(
+                f"colours_drawn: layer {layer.id} options {', '.join(colour_named[:6])} are "
+                "colours; keep one drawn shape per style and make colours recolor with "
+                "color_hex (combo keys <style>-<colour>)"
+            )
+    return issues
