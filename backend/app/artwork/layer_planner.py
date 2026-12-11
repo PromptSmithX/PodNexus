@@ -28,6 +28,7 @@ from app.artwork.character_graph import arrange_layers
 from app.artwork.contracts import (
     ArtworkPlanV1,
     Canvas,
+    Framing,
     LayerPlanDraftV1,
     LayerSpecV1,
     LayerType,
@@ -224,7 +225,7 @@ def build_plan(
             # Format fields the model sometimes omits: fill safe defaults, never block.
             item = item.model_copy(
                 update={
-                    "framing": "box",
+                    "framing": Framing.BOX,
                     "box": item.box or NormBox(x=0.1, y=0.84, w=0.8, h=0.1),
                     "max_length": item.max_length or 24,
                     "color": item.color or _darkest(draft.art_direction.palette),
