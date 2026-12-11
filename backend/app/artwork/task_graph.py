@@ -172,14 +172,17 @@ def compile_task_graph(plan: ArtworkPlanV1, prompts: PromptSetDraftV1) -> TaskGr
                     )
                 else:
                     own_master = key + "-master"
+                    # A design switch draws each alternative on its own; other variants
+                    # are edits of the master so they keep its look.
+                    alone = layer.role == "design_choice"
                     generated = add(
                         own_master,
                         "generate",
                         "muse",
                         layer_id=layer.id,
                         option_key=option.key,
-                        depends_on=[normalized],
-                        reference_task_keys=[normalized],
+                        depends_on=[] if alone else [normalized],
+                        reference_task_keys=[] if alone else [normalized],
                         output_role="master",
                         output_box=box.model_dump(),
                         params={"reserved_zones": zones},

@@ -17,7 +17,7 @@ from app.artwork.contracts import (
 from app.artwork.prompt_compiler import canonical_hash, compile
 
 # Bump when graph/layer logic changes so cached plans are not reused.
-VERSION = "character-graph.v13"
+VERSION = "character-graph.v14"
 BASE = "base-character-master"
 # The drawn character first; BASE is then the same character with the hair removed, so
 # every hairstyle sits on a clean head (no old fringe showing under the new hair).
@@ -365,9 +365,15 @@ def arrange_layers(layers: list[LayerSpecV1], audience: str = "") -> list[LayerS
     }
     ordered = sorted(
         layers,
+        # Photos sit above the drawn art (which leaves their slots empty), frames above
+        # photos, real text on top.
         key=lambda layer: (
             10
             if layer.type == "text"
+            else 9.8
+            if layer.role == "frame_overlay"
+            else 9.5
+            if layer.type == "photo"
             else ranks.get(layer.role, 9 if layer.role.startswith("part_") else 0)
         ),
     )
