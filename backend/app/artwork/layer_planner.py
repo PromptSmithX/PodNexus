@@ -245,6 +245,24 @@ def build_plan(
                 ReservedRegionV1(id=item.id + "-reserved", kind=item.type.value, box=layer.box)
             )
     layers = arrange_layers(layers, audience=audience)
+    # Every plan: photos above drawn art (which leaves their slots empty), frames above
+    # photos, real text on top; other layers keep the planned order.
+    top = {"photo": 1, "frame_overlay": 2, "text": 3}
+    layers = [
+        layer.model_copy(update={"order": index})
+        for index, layer in enumerate(
+            sorted(
+                layers,
+                key=lambda layer: (
+                    top.get(
+                        "frame_overlay" if layer.role == "frame_overlay" else str(layer.type), 0
+                    ),
+                    layer.order,
+                ),
+            ),
+            1,
+        )
+    ]
     errors = validate_boxes(layers, canvas, geometry)
     if (
         blank.product_type
