@@ -219,9 +219,10 @@ def extract_overlay(
     zone[y : y + height, x : x + width] = 1
     thresholds = DEFAULTS["delta_e"]
     assert isinstance(thresholds, dict)
-    m = ((delta > thresholds.get(part_kind, DEFAULTS["default_delta_e"])) & (zone > 0)).astype(
-        np.uint8
-    )
+    garment = part_kind not in {"hair", "glasses", "accessory", "skin", "eyes"}
+    fallback = thresholds["top"] if garment else DEFAULTS["default_delta_e"]
+    limit = float(thresholds.get(part_kind, fallback) or 9.0)
+    m: Array = ((delta > limit) & (zone > 0)).astype(np.uint8)
     m = cv2.morphologyEx(m, cv2.MORPH_OPEN, _kernel(3))
     skin, hair = _mask(skin_mask, base.shape), _mask(hair_mask, base.shape)
     # The base cutout removes the old hair plus a small ring; hair layers cover both.
@@ -281,7 +282,8 @@ def extract_overlay(
         m = _fill_small_holes(m, DEFAULTS["hair_hole_fraction"] * m.size)
     elif part_kind == "glasses":
         m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, _kernel(5))
-    elif part_kind in {"top", "bottom"}:
+    elif part_kind not in {"accessory", "skin", "eyes"}:
+        # Any garment (top, bottom, shorts, underwear, dress ...).
         m = _fill(cv2.morphologyEx(m, cv2.MORPH_CLOSE, _kernel(15)))
         face, _ = face_regions(skin_mask)
         head: Array = np.maximum(np.maximum(skin, hair), face).astype(np.uint8)

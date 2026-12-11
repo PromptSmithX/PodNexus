@@ -8,7 +8,7 @@ from app.artwork.contracts import ArtDirectionV1, GenerationPromptV1, TaskPrompt
 from app.artwork.prompts.art_direction_v1 import PREFIX, VERSION
 from app.artwork.sanitize import clean_text, source_denylist
 
-PROMPT_VERSION = "task_prompts.v1+" + VERSION
+PROMPT_VERSION = "task_prompts.v1+flat+" + VERSION
 KEEP = (
     "Use the reference image as the exact base: same character, same face, same pose, "
     "same camera framing, same size and position in the frame, same objects, "
@@ -60,18 +60,20 @@ def compile(
             prompt_version=PROMPT_VERSION + "+character-edit.v1",
             art_direction_hash=canonical_hash(art_direction.model_dump(mode="json")),
         )
-    if isinstance(task, TaskSpecV1) and task.task_key == "base-character-draft":
+    notes = task.params.get("base_notes") if isinstance(task, TaskSpecV1) else None
+    if isinstance(notes, list):
+        base_notes = [str(note) for note in notes]
         # Every part is later drawn onto this image, so its framing must be fixed and clean.
         prompt = " ".join(
             [
                 PREFIX,
                 f"Style: {art_direction.style}. Palette: {', '.join(art_direction.palette)}.",
                 draft.prompt,
-                "One single character only, front-facing, whole figure fully inside the frame "
-                "and centered with margin, very short neat cropped hair close to the head, no "
-                "glasses, no hat, plain simple clothes without patterns, plain flat pure white "
-                "background, no "
-                "shadow on the background, no text, no letters, no watermark.",
+                "One single subject only, front-facing, the whole subject described above fully "
+                "inside the frame and centered with margin, "
+                + "".join(f"{note}, " for note in base_notes)
+                + "plain flat pure white background, no shadow on the background, no text, "
+                "no letters, no watermark, not a product photo or mockup.",
             ]
         )
         return GenerationPromptV1(
@@ -81,7 +83,7 @@ def compile(
             art_direction_hash=canonical_hash(art_direction.model_dump(mode="json")),
         )
     direction = f"Style: {art_direction.style}. Palette: {', '.join(art_direction.palette)}. Lighting: {art_direction.lighting}. Motifs: {', '.join(art_direction.motifs)}."
-    constraints = "No text, no letters, no numbers, no watermark, no people photos, no product mockup. Keep reserved photo and text zones calm, empty and high contrast."
+    constraints = "Flat print artwork only: not a photo of a product, garment, model, table or scene around the design. No text, no letters, no numbers, no watermark, no people photos, no product mockup. Keep reserved photo and text zones calm, empty and high contrast."
     if isinstance(task, TaskSpecV1):
         if task.output_box:
             constraints += f" Front-facing composition with width-to-height aspect {task.output_box.w}:{task.output_box.h}."

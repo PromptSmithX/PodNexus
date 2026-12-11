@@ -10,7 +10,7 @@ def test_prompt_constraints_and_length():
     result = compile("bg-master", draft, make_plan().art_direction)
     assert "No text, no letters, no numbers" in result.prompt
     assert len(result.prompt) <= 3800
-    assert result.prompt_version == "task_prompts.v1+art_direction.v1"
+    assert result.prompt_version == "task_prompts.v1+flat+art_direction.v1"
     draft.prompt = "x" * 1800  # the longest draft Gemini may return still compiles
     assert len(compile("bg-master", draft, make_plan().art_direction).prompt) <= 3800
     draft.negative_constraints = ["no " + "y" * 200] * 12

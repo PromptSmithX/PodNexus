@@ -394,9 +394,15 @@ async def plan_artwork(
         )
         denylist = source_denylist(sources)
         safe_idea = _safe_data(spec.model_dump(mode="json"), denylist)
+        mechanism = context.features.personalization_profile or layer_plan_v1.fallback_profile(
+            context.source_personalization
+        )
+        modules = layer_plan_v1.modules_for(mechanism)
         input_hash = canonical_hash(
             {
                 "idea": spec.model_dump(mode="json"),
+                "profile": mechanism.model_dump(mode="json"),
+                "modules": modules,
                 "blank": blank.spec,
                 "external": blank.external_ids,
                 "geometry_status": blank.geometry_status,
@@ -546,8 +552,9 @@ async def plan_artwork(
         "canvas_aspect": canvas.width / canvas.height,
         "safe_geometry": geometry.model_dump(mode="json"),
         "product_type": clean_text(blank.product_type or "unknown", denylist),
+        "personalization_profile": _safe_data(mechanism.model_dump(mode="json"), denylist),
     }
-    draft, model_id = await structured(LayerPlanDraftV1, layer_plan_v1.SYSTEM, data)
+    draft, model_id = await structured(LayerPlanDraftV1, layer_plan_v1.compose(modules), data)
     _validate_model_text(draft.model_dump(mode="json"), denylist)
     try:
         plan = build_plan(
@@ -572,7 +579,7 @@ async def plan_artwork(
         repairs.add("LayerPlanDraftV1")
         draft, model_id = await structured(
             LayerPlanDraftV1,
-            layer_plan_v1.SYSTEM + "\nCorrect geometry: " + json.dumps(diagnostics),
+            layer_plan_v1.compose(modules) + "\nCorrect geometry: " + json.dumps(diagnostics),
             data,
         )
         _validate_model_text(draft.model_dump(mode="json"), denylist)
@@ -595,19 +602,19 @@ async def plan_artwork(
                 sessions, idea_revision_id, blank.id, run_id, input_hash, diagnostics
             )
     # Quality review against the source structure: Gemini repairs its own plan once.
-    issues = review_draft(draft, context.source_personalization)
+    issues = review_draft(draft, context.source_personalization, modules)
     if issues:
         logger.info("layer_plan_review", issues=issues, idea_revision_id=str(idea_revision_id))
         try:
             revised, revised_model = await structured(
                 LayerPlanDraftV1,
-                layer_plan_v1.SYSTEM
+                layer_plan_v1.compose(modules)
                 + "\nYour previous plan broke these rules; return a corrected full plan: "
                 + json.dumps(issues),
                 data,
             )
             _validate_model_text(revised.model_dump(mode="json"), denylist)
-            remaining = review_draft(revised, context.source_personalization)
+            remaining = review_draft(revised, context.source_personalization, modules)
             if len(remaining) < len(issues):
                 plan = build_plan(
                     revised,

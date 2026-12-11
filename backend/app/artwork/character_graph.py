@@ -17,7 +17,7 @@ from app.artwork.contracts import (
 from app.artwork.prompt_compiler import canonical_hash, compile
 
 # Bump when graph/layer logic changes so cached plans are not reused.
-VERSION = "character-graph.v10"
+VERSION = "character-graph.v11"
 BASE = "base-character-master"
 # The drawn character first; BASE is then the same character with the hair removed, so
 # every hairstyle sits on a clean head (no old fringe showing under the new hair).
@@ -26,11 +26,36 @@ BALD = (
     "Remove all of the character's hair completely: a smooth, clean, bald head with the "
     "same skin tone, no hairline, no stubble, no fringe."
 )
-# Plain base clothes only for the parts customers choose, so options draw onto them.
-CLOTHING = {
-    "top": "a plain simple top",
-    "bottom": "plain simple long trousers",
-}
+# Parts that are not garments; every other part kind (top, bottom, shorts, underwear,
+# dress, apron ...) is a garment: probed by its own label and covered by the new option.
+NON_GARMENT = {"hair", "skin", "eyes", "glasses", "accessory"}
+
+
+def is_garment(kind: str) -> bool:
+    return kind not in NON_GARMENT
+
+
+def garment_probe(label: str) -> str:
+    return (
+        f"Paint the whole {label.lower()} solid flat pure green (#00FF00), keeping its exact "
+        "shape; keep skin, hair and everything else."
+    )
+
+
+def base_notes(layers: list[LayerSpecV1]) -> list[str]:
+    """Base framing only for the parts customers choose, so options draw onto it."""
+    kinds = {layer.role.removeprefix("part_"): layer for layer in layers}
+    notes = []
+    if "hair" in kinds:
+        notes.append("very short neat cropped hair close to the head, no hat")
+    if "glasses" in kinds:
+        notes.append("no glasses")
+    for kind, layer in kinds.items():
+        if is_garment(kind) and layer.role.startswith("part_"):
+            notes.append(f"plain simple {layer.label.lower()} in one flat neutral colour")
+    return notes
+
+
 MAX_STYLES = 12
 MAX_COLORS = 72  # e.g. 12 hairstyles x 6 hair colours, all CPU recolors
 ZONE_MARGIN = {"hair": 0.2, "top": 0.15, "bottom": 0.15, "glasses": 0.1}
@@ -330,6 +355,7 @@ def build(
         part: str | None = None,
         role: str = "master",
         refs: list[str] | None = None,
+        notes: list[str] | None = None,
     ) -> None:
         refs = refs if refs is not None else ([BASE] if part else [])
         task = add(
@@ -342,7 +368,8 @@ def build(
             output_role=role,
             output_box=box,
             params={"edit_part": bool(part), "part_kind": part}
-            | ({"probe_of": refs[0]} if refs and refs != [BASE] else {}),
+            | ({"probe_of": refs[0]} if refs and refs != [BASE] else {})
+            | ({"base_notes": notes} if notes is not None else {}),
             prompt=GenerationPromptV1(
                 prompt=draft.prompt,
                 prompt_version="pending-compile",
@@ -352,20 +379,36 @@ def build(
         )
         task.prompt = compile(task, draft, plan.art_direction)
 
-    generate(
-        DRAFT, drafts[BASE].model_copy(update={"task_key": DRAFT}), layer_id=base.id, role="draft"
-    )
-    generate(
-        BASE,
-        TaskPromptDraftV1(task_key=BASE, prompt=BALD),
-        layer_id=base.id,
-        part="hair",
-        refs=[DRAFT],
-    )
+    notes = base_notes([layer for layer in plan.layers if layer.role.startswith("part_")])
+    base_draft = drafts[BASE]
+    if any(layer.role == "part_hair" for layer in plan.layers):
+        generate(
+            DRAFT,
+            base_draft.model_copy(update={"task_key": DRAFT}),
+            layer_id=base.id,
+            role="draft",
+            notes=notes,
+        )
+        generate(
+            BASE,
+            TaskPromptDraftV1(task_key=BASE, prompt=BALD),
+            layer_id=base.id,
+            part="hair",
+            refs=[DRAFT],
+        )
+    else:
+        # No hair option: the drawn base is final (no bald step).
+        generate(BASE, base_draft, layer_id=base.id, notes=notes)
     # The bald base has no hair to probe: an empty hair region keeps the CPU steps uniform.
     add("hair-region", "region_layer", [BASE], params={"empty": True}, output_role="hair_region")
-    kinds = {layer.role.removeprefix("part_") for layer in plan.layers}
-    for region, prompt in PROBES.items():
+    part_layers = [layer for layer in plan.layers if layer.role.startswith("part_")]
+    kinds = {layer.role.removeprefix("part_") for layer in part_layers}
+    probes = dict(PROBES)
+    for layer in part_layers:
+        kind = layer.role.removeprefix("part_")
+        if is_garment(kind) and kind not in probes:
+            probes[kind] = garment_probe(layer.label)
+    for region, prompt in probes.items():
         if region == "hair" or (region != "skin" and region not in kinds):
             continue
         probe = "probe-" + region
@@ -484,7 +527,7 @@ def build(
                     )
                     masks = [normalized + "-mask"]
                     extra = {"part_mask": "new", "regenerate_also": [probe, normalized + "-mask"]}
-                elif kind in {"top", "bottom"}:
+                elif is_garment(kind):
                     masks = [kind + "-region"]
                     extra = {"part_mask": "old"}
                 parent = normalized + "-extract"

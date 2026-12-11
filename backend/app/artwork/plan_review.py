@@ -69,9 +69,16 @@ def drawn(layer: DraftLayerV1) -> list[str]:
     return [o.key for o in layer.options if o.derivation in {"master", "generate"}]
 
 
-def review_draft(draft: LayerPlanDraftV1, fields: list[SourceFieldV1]) -> list[str]:
+def review_draft(
+    draft: LayerPlanDraftV1, fields: list[SourceFieldV1], modules: list[str] | None = None
+) -> list[str]:
     issues: list[str] = []
     parts = [layer for layer in draft.layers if layer.role.startswith("part_")]
+    if modules and "character_parts" in modules and not parts:
+        issues.append(
+            "stacked_parts_missing: the profile says options swap parts of one drawn subject; "
+            "use one base_character image layer and a part_<kind> choice layer per part field"
+        )
     if parts and not any(layer.role == "base_character" for layer in draft.layers):
         issues.append(
             "part_without_base: part_* layers are drawn onto one character; add exactly one "
