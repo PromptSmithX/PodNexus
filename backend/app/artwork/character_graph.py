@@ -14,7 +14,7 @@ from app.artwork.contracts import (
 from app.artwork.prompt_compiler import canonical_hash, compile
 
 # Bump when graph/layer logic changes so cached plans are not reused.
-VERSION = "character-graph.v3"
+VERSION = "character-graph.v4"
 BASE = "base-character-master"
 MAX_STYLES = 12
 MAX_COLORS = 72  # e.g. 12 hairstyles x 6 hair colours, all CPU recolors
@@ -22,6 +22,8 @@ ZONE_MARGIN = {"hair": 0.2, "top": 0.15, "bottom": 0.15, "glasses": 0.1}
 PROBES = {
     "hair": "Paint all existing hair solid flat pure green (#00FF00), keeping the exact same hair shape.",
     "skin": "Paint all visible skin (face, ears, neck, hands) solid flat pure green (#00FF00); keep eyes, eyebrows, mouth and hair.",
+    "top": "Paint the whole top garment (shirt or sweater, including sleeves) solid flat pure green (#00FF00); keep skin, hair and everything else.",
+    "bottom": "Paint the whole trousers or skirt solid flat pure green (#00FF00); keep shoes, skin, the top and everything else.",
     "eyes": "Paint only the irises of both eyes (the coloured round part) solid flat pure green (#00FF00); keep the pupils, eye whites, eyelashes and everything else.",
 }
 # Parts whose options are colours of an existing base region: probe the region once,
@@ -295,7 +297,8 @@ def build(
                 add(
                     parent,
                     "extract_overlay",
-                    [BASE, master, "hair-region", "skin-region"],
+                    [BASE, master, "hair-region", "skin-region"]
+                    + ([kind + "-region"] if kind in {"top", "bottom"} else []),
                     layer_id=layer.id,
                     option_key=style.key,
                     output_role="overlay",

@@ -57,6 +57,18 @@ class PreviewInputs(TypedDict):
     photo: str
 
 
+def sample_text(spec: LayerSpecV1) -> str:
+    """Sample customer text; never the field label itself (e.g. "Choose Quote")."""
+    hint = f"{spec.role} {spec.label}".casefold()
+    if "name" in hint:
+        return "Emily"
+    if "quote" in hint or "message" in hint or "saying" in hint:
+        return "Made With Love"
+    if "year" in hint or "date" in hint:
+        return "2026"
+    return spec.label
+
+
 def preview_inputs(layers: list[ComposeLayer]) -> PreviewInputs:
     """Stable sample inputs, also reproducible from the exported manifest."""
     return {
@@ -64,9 +76,7 @@ def preview_inputs(layers: list[ComposeLayer]) -> PreviewInputs:
             item.spec.id: item.spec.default or "" for item in layers if item.spec.type == "choice"
         },
         "texts": {
-            item.spec.id: ("Emily" if "name" in item.spec.label.casefold() else item.spec.label)[
-                : item.spec.max_length
-            ]
+            item.spec.id: sample_text(item.spec)[: item.spec.max_length]
             for item in layers
             if item.spec.type == "text"
         },

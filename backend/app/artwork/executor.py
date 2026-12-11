@@ -209,6 +209,7 @@ def _cpu(
                 ),
                 hair_mask=inputs[2],
                 skin_mask=inputs[3],
+                old_part_mask=inputs[4] if len(inputs) > 4 else None,
             )
             meta.update(details)
     elif spec.operation == "normalize":

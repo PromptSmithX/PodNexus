@@ -11,6 +11,7 @@ from app.artwork.processors import ProcessorError, _load, _png
 
 Array = NDArray[Any]
 DEFAULTS: dict[str, Any] = {
+    "hair_face_delta_e": 12.0,
     "delta_e": {"hair": 30.0, "glasses": 30.0, "top": 9.0, "bottom": 9.0},
     "default_delta_e": 30.0,
     "min_inliers": 40,
@@ -175,6 +176,7 @@ def extract_overlay(
     zone_box_px: tuple[int, int, int, int],
     hair_mask: bytes,
     skin_mask: bytes,
+    old_part_mask: bytes | None = None,
 ) -> tuple[bytes, dict[str, Any]]:
     base = _bgr(base_png)
     warped, metrics = register(base_png, edit_png)
@@ -208,7 +210,20 @@ def extract_overlay(
             if len(pixels) > DEFAULTS["hair_sample_pixels"]
             else np.ones_like(m)
         )
-        m = outside | (m & face & hair_color & (1 - cv2.dilate(features, _kernel(7))))
+        # Inside the face any strong change away from eyes/brows/mouth is hair (bangs are
+        # often shaded darker than the rest, so no colour filter there); fill strand gaps.
+        # Aligned skin barely changes, so a lower threshold separates light hair from
+        # pale skin.
+        low: Array = cv2.morphologyEx(
+            (delta > DEFAULTS["hair_face_delta_e"]).astype(np.uint8), cv2.MORPH_OPEN, _kernel(3)
+        )
+        inside: Array = (low * zone * face * (1 - cv2.dilate(features, _kernel(7)))).astype(
+            np.uint8
+        )
+        inside = _fill(cv2.morphologyEx(inside, cv2.MORPH_CLOSE, _kernel(9))) & (
+            1 - cv2.dilate(features, _kernel(5))
+        )
+        m = outside | (m & face & hair_color) | inside
         white = (
             (lab2[..., 0] > DEFAULTS["hair_white_lightness"])
             & (np.abs(lab2[..., 1]) < DEFAULTS["hair_white_chroma"])
@@ -223,6 +238,10 @@ def extract_overlay(
         face, _ = face_regions(skin_mask)
         head: Array = np.maximum(np.maximum(skin, hair), face).astype(np.uint8)
         m = m & (1 - cv2.dilate(head, _kernel(9)))
+        if old_part_mask is not None:
+            # The new garment always covers the old one (its pixels come from the edit).
+            old = _mask(old_part_mask, base.shape) & (1 - head)
+            m = m | (old & zone)
     n, labels, stats, _ = cv2.connectedComponentsWithStats(m)
     keep = np.zeros_like(m)
     if n > 1:

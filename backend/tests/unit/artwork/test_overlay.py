@@ -122,3 +122,45 @@ def test_empty_overlay_fails(character, kind):
             hair_mask=empty,
             skin_mask=png(skin),
         )
+
+
+def test_new_top_covers_the_old_top_region(character):
+    base, hair, skin = character
+    edit = base.copy()
+    # The edit only visibly changes the upper half of the top; the old region still counts.
+    ImageDraw.Draw(edit).rectangle((200, 340, 420, 460), fill=(200, 40, 40))
+    old = Image.new("L", base.size)
+    ImageDraw.Draw(old).rectangle((200, 340, 420, 590), fill=255)
+    data, _ = overlay.extract_overlay(
+        png(base),
+        png(edit),
+        part_kind="top",
+        zone_box_px=(100, 300, 440, 330),
+        hair_mask=png(hair),
+        skin_mask=png(skin),
+        old_part_mask=png(old),
+    )
+    alpha = np.asarray(Image.open(BytesIO(data)))[:, :, 3] > 127
+    assert alpha[520:580, 220:400].mean() > 0.9
+
+
+def test_preview_text_never_uses_the_field_label():
+    from app.artwork.composer import sample_text
+    from app.artwork.contracts import LayerSpecV1
+
+    def text(label, role):
+        return LayerSpecV1(
+            id="t",
+            order=1,
+            type="text",
+            label=label,
+            role=role,
+            framing="box",
+            box=dict(x=0, y=0, w=100, h=40),
+            max_length=30,
+            font_id="geist-regular",
+            color="#000000",
+        )
+
+    assert sample_text(text("Choose Quote", "quote_slot")) == "Made With Love"
+    assert sample_text(text("Enter Name", "name_slot")) == "Emily"
