@@ -290,8 +290,10 @@ def test_teeinblue_option_layer_and_static_cliparts() -> None:
     # Locked/static clipart layers (backgrounds, wings art) are not fields.
     assert set(by_key) == {"choose_your_option", "choose_initial_letter", "enter_name"}
     option = by_key["choose_your_option"]
-    assert option.type == "select" and option.options is None
-    assert option.options_status == "not_observed"
+    # Labels are unknown, but the dependent layers name each value: count is inferred.
+    assert option.type == "select" and option.options is not None
+    assert [o.value_raw for o in option.options] == [26351500 + i for i in (0, 2, 3, 4, 5, 6)]
+    assert option.options_status == "partial"
     # Its values live outside the campaign JSON, so coverage is honest about it.
     assert result.coverage == Coverage.PARTIAL
     assert any("additional option" in p for p in result.unexplored_paths)

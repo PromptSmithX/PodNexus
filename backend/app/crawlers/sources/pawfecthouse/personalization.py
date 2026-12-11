@@ -395,9 +395,7 @@ def _signature(controls: list[_ObservedControl]) -> tuple[tuple[str, str, tuple[
     sigs: list[tuple[str, str, tuple[str, ...]]] = []
     for ctrl in controls:
         opt_vals = (
-            tuple(str(o["value_raw"]) for o in ctrl.options)
-            if ctrl.options is not None
-            else ()
+            tuple(str(o["value_raw"]) for o in ctrl.options) if ctrl.options is not None else ()
         )
         sigs.append((ctrl.key, ctrl.type, opt_vals))
     return tuple(sorted(set(sigs)))
@@ -487,9 +485,9 @@ async def extract_dynamic_personalization(
                 ctrl.key, [str(opt["value_raw"]) for opt in ctrl.options]
             )
             if ctrl.default_value is not None:
-                sibling_snapshots.setdefault(((), ctrl.key), {})[
-                    str(ctrl.default_value)
-                ] = set(initial_keys)
+                sibling_snapshots.setdefault(((), ctrl.key), {})[str(ctrl.default_value)] = set(
+                    initial_keys
+                )
 
     seen_signatures: set[tuple[tuple[str, str, tuple[str, ...]], ...]] = {
         _signature(initial_collapsed)
@@ -573,9 +571,9 @@ async def extract_dynamic_personalization(
         branch_key_set = {c.key for c in branch_collapsed}
         parent_prefix = tuple(path[:-1])
         branch_ctrl_key, branch_val = path[-1]
-        sibling_snapshots.setdefault((parent_prefix, branch_ctrl_key), {})[
-            branch_val
-        ] = branch_key_set
+        sibling_snapshots.setdefault((parent_prefix, branch_ctrl_key), {})[branch_val] = (
+            branch_key_set
+        )
 
         for ctrl in branch_collapsed:
             if ctrl.key not in discovered_fields:
@@ -610,9 +608,9 @@ async def extract_dynamic_personalization(
     for (p_prefix, ctrl_key), by_val in sibling_snapshots.items():
         if len(by_val) < 2:
             continue
-        ordered_vals = [
-            v for v in control_option_order.get(ctrl_key, []) if v in by_val
-        ] or list(by_val.keys())
+        ordered_vals = [v for v in control_option_order.get(ctrl_key, []) if v in by_val] or list(
+            by_val.keys()
+        )
         union_keys = set().union(*by_val.values())
         for fkey in union_keys:
             present_in = [v for v in ordered_vals if fkey in by_val[v]]
@@ -657,7 +655,9 @@ async def extract_dynamic_personalization(
 
         _, detected_idx = _normalize_label_and_index(ctrl.label_raw)
         is_repeated = detected_idx is not None or ctrl.parent_group in {"person", "member"}
-        ctrl_repeat_by = repeat_key if (is_repeated and repeat_key and ctrl.key != repeat_key) else None
+        ctrl_repeat_by = (
+            repeat_key if (is_repeated and repeat_key and ctrl.key != repeat_key) else None
+        )
 
         opts: list[PersonalizationOption | str | int] | None = None
         if ctrl.options is not None:

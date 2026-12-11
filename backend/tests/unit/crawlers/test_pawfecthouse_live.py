@@ -39,7 +39,9 @@ async def test_live_collections_index(live_adapter: Adapter) -> None:
     assert page.products == []
     assert page.next_cursor is None
     assert len(page.collection_urls) == 18
-    assert all(url.startswith("https://pawfecthouse.com/collections/") for url in page.collection_urls)
+    assert all(
+        url.startswith("https://pawfecthouse.com/collections/") for url in page.collection_urls
+    )
 
 
 @pytest.mark.parametrize(
@@ -59,9 +61,7 @@ async def test_live_collections_index(live_adapter: Adapter) -> None:
         ),
     ],
 )
-async def test_live_collection_pages(
-    live_adapter: Adapter, url: str, expected_next: str
-) -> None:
+async def test_live_collection_pages(live_adapter: Adapter, url: str, expected_next: str) -> None:
     base_collection = url.split("?", 1)[0]
     cursor = url if "?" in url else None
     page = await live_adapter.discover(base_collection, cursor)
@@ -84,7 +84,10 @@ def test_discovery_never_sets_price_without_currency(document) -> None:
       </a>
     </li></ul>
     """
-    page = discover(document(html, "https://pawfecthouse.com/collections/test"), "https://pawfecthouse.com/collections/test")
+    page = discover(
+        document(html, "https://pawfecthouse.com/collections/test"),
+        "https://pawfecthouse.com/collections/test",
+    )
     assert len(page.products) == 1
     assert page.products[0].currency is None
     assert page.products[0].price is None
@@ -203,9 +206,7 @@ async def test_live_product_pages(
     assert product.market_signals.review_count == expected_reviews
 
     assert len(product.images) == expected_gallery_len
-    assert all(
-        "pawfecthouse.com/cdn/shop/files/" in img.source_url for img in product.images
-    )
+    assert all("pawfecthouse.com/cdn/shop/files/" in img.source_url for img in product.images)
     assert len({img.source_url for img in product.images}) == expected_gallery_len
 
     assert len(product.variants) == expected_variants_len

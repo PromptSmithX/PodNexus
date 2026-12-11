@@ -124,12 +124,12 @@ def gallery(document: Document) -> list[ImageMeta]:
     return images
 
 
-_SIZE_RE = re.compile(r"\d+(?:[.,]\d+)?\s*(?:x\s*\d+(?:[.,]\d+)?\s*)?(?:mm|cm|in|inch|inches|\")\b", re.I)
+_SIZE_RE = re.compile(
+    r"\d+(?:[.,]\d+)?\s*(?:x\s*\d+(?:[.,]\d+)?\s*)?(?:mm|cm|in|inch|inches|\")\b", re.I
+)
 
 
-def _variants_from_teeinblue(
-    document: Document, currency: str | None
-) -> list[ExtractedVariant]:
+def _variants_from_teeinblue(document: Document, currency: str | None) -> list[ExtractedVariant]:
     tpd = document.value("teeinblue_product_data")
     if not tpd:
         return []

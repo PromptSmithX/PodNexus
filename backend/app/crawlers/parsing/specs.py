@@ -102,7 +102,11 @@ def parse_specs(
         normalized = vocabulary.get(lower)
         if normalized is None:
             normalized = next(
-                (val for key, val in vocabulary.items() if re.search(rf"\b{re.escape(key)}\b", lower)),
+                (
+                    val
+                    for key, val in vocabulary.items()
+                    if re.search(rf"\b{re.escape(key)}\b", lower)
+                ),
                 "unknown",
             )
         if field == "product_type":
@@ -128,7 +132,11 @@ def parse_specs(
                 continue
             hint_lower = hint.lower()
             matched_pt = next(
-                (val for key, val in pt_vocab.items() if re.search(rf"\b{re.escape(key)}\b", hint_lower)),
+                (
+                    val
+                    for key, val in pt_vocab.items()
+                    if re.search(rf"\b{re.escape(key)}\b", hint_lower)
+                ),
                 None,
             )
             if matched_pt:

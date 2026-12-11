@@ -18,7 +18,7 @@ def _page_currency(document: Document) -> tuple[str, str] | None:
         txt = script.text()
         if not txt:
             continue
-        match = re.search(r'Shopify\.currency\s*=\s*(\{[^}]+\})', txt)
+        match = re.search(r"Shopify\.currency\s*=\s*(\{[^}]+\})", txt)
         if match:
             try:
                 data = json.loads(match.group(1))
@@ -85,7 +85,9 @@ def discover(document: Document, collection_url: str) -> DiscoveryPage:
             currency, curr_locator = page_currency_info
             document.add_evidence("currency", currency, curr_locator)
         market_context = observed_market_context(document, current_url, currency=currency)
-        parsed_price = parse_decimal(price_raw, market_context.locale) if currency is not None else None
+        parsed_price = (
+            parse_decimal(price_raw, market_context.locale) if currency is not None else None
+        )
         products.append(
             DiscoveredProduct(
                 source_url=url,

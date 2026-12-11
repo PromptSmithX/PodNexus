@@ -4,8 +4,12 @@ from app.crawlers.sources.pawfecthouse.adapter import Adapter
 async def test_discovery_and_detail_share_context_key_for_pawfecthouse_fixtures(
     adapter: Adapter,
 ) -> None:
-    friendship = await adapter.discover("https://pawfecthouse.com/collections/friendship-gifts", None)
-    trending = await adapter.discover("https://pawfecthouse.com/collections/trending-products", None)
+    friendship = await adapter.discover(
+        "https://pawfecthouse.com/collections/friendship-gifts", None
+    )
+    trending = await adapter.discover(
+        "https://pawfecthouse.com/collections/trending-products", None
+    )
 
     ceramic_disc = next(
         p

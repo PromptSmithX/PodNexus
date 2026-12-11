@@ -256,6 +256,7 @@ class _FieldAccumulator:
     has_options: bool = False
     templates_seen: list[str] = field(default_factory=list)
     dependencies: list[dict[str, Any] | None] = field(default_factory=list)
+    inferred_options: bool = False
     json_paths: list[str] = field(default_factory=list)
     index: int | None = None
     repeat_by: str | None = None
@@ -480,6 +481,26 @@ def parse_teeinblue_campaign(
 
         acc_by_key = {acc.key: acc for acc in accumulators.values()}
 
+        # An "option" layer's values live outside the campaign JSON, but the layers that
+        # depend on it name each value: those give its option count (labels unknown).
+        for ctrl_id, ctrl_key in layer_id_to_field_key.items():
+            ctrl_acc = acc_by_key.get(ctrl_key)
+            if ctrl_acc is None or ctrl_acc.options_by_val or ctrl_acc.field_type != "select":
+                continue
+            seen: dict[str, Any] = {}
+            for dep_acc in accumulators.values():
+                for dep in dep_acc.dependencies:
+                    for item in (dep or {}).get("dependencies") or []:
+                        if isinstance(item, dict) and str(item.get("element")) == ctrl_id:
+                            seen.update({str(v): v for v in item.get("value") or []})
+            for position, value in enumerate(seen[k] for k in sorted(seen)):
+                ctrl_acc.options_by_val[str(value)] = PersonalizationOption(
+                    value_raw=value, label_raw=f"Option {position + 1}", position=position
+                )
+            if seen:
+                ctrl_acc.has_options = True
+                ctrl_acc.inferred_options = True
+
         # Emit PersonalizationField + EvidenceItem for each accumulated field
         for acc in accumulators.values():
             visible_when: dict[str, JsonValue] = {}
@@ -563,7 +584,9 @@ def parse_teeinblue_campaign(
                     index=acc.index,
                     required=acc.required,
                     options=field_options,
-                    options_status="complete"
+                    options_status="partial"
+                    if acc.inferred_options
+                    else "complete"
                     if (acc.has_options and acc.options_by_val)
                     else "not_observed",
                     repeat_by=acc.repeat_by,
