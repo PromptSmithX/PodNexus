@@ -83,6 +83,11 @@ def review_draft(
 ) -> list[str]:
     issues: list[str] = []
     photos = [layer for layer in draft.layers if layer.type.value == "photo"]
+    if not any(layer.type.value in {"image", "choice"} for layer in draft.layers):
+        issues.append(
+            "no_original_artwork: every design needs at least one generated original artwork "
+            "layer (e.g. a drawn body, frame, outfit or scene around the photo/text slots)"
+        )
     if modules and "customer_photo" in modules and "multi_subject" in modules:
         if len(photos) < max_subjects:
             issues.append(
