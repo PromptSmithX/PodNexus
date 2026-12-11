@@ -76,9 +76,19 @@ def drawn(layer: DraftLayerV1) -> list[str]:
 
 
 def review_draft(
-    draft: LayerPlanDraftV1, fields: list[SourceFieldV1], modules: list[str] | None = None
+    draft: LayerPlanDraftV1,
+    fields: list[SourceFieldV1],
+    modules: list[str] | None = None,
+    max_subjects: int = 1,
 ) -> list[str]:
     issues: list[str] = []
+    photos = [layer for layer in draft.layers if layer.type.value == "photo"]
+    if modules and "customer_photo" in modules and "multi_subject" in modules:
+        if len(photos) < max_subjects:
+            issues.append(
+                f"photo_slots_missing: buyers may upload up to {max_subjects} photos; plan "
+                f"{max_subjects} photo layers (person_1 ...) in a layout balanced for each count"
+            )
     parts = [layer for layer in draft.layers if layer.role.startswith("part_")]
     if modules and "character_parts" in modules and not parts:
         issues.append(

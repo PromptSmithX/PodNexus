@@ -17,7 +17,7 @@ from app.artwork.contracts import (
 from app.artwork.prompt_compiler import canonical_hash, compile
 
 # Bump when graph/layer logic changes so cached plans are not reused.
-VERSION = "character-graph.v12"
+VERSION = "character-graph.v13"
 BASE = "base-character-master"
 # The drawn character first; BASE is then the same character with the hair removed, so
 # every hairstyle sits on a clean head (no old fringe showing under the new hair).
@@ -57,6 +57,8 @@ def base_notes(layers: list[LayerSpecV1]) -> list[str]:
 
 
 MAX_STYLES = 12
+# Muse draws this many base candidates in one request; Gemini keeps the best one.
+BASE_CANDIDATES = 4
 MAX_COLORS = 72  # e.g. 12 hairstyles x 6 hair colours, all CPU recolors
 ZONE_MARGIN = {"hair": 0.2, "top": 0.15, "bottom": 0.15, "glasses": 0.1}
 PROBES = {
@@ -432,6 +434,7 @@ def build(
         role: str = "master",
         refs: list[str] | None = None,
         notes: list[str] | None = None,
+        candidates: int = 1,
     ) -> None:
         refs = refs if refs is not None else ([BASE] if part else [])
         task = add(
@@ -445,7 +448,8 @@ def build(
             output_box=box,
             params={"edit_part": bool(part), "part_kind": part}
             | ({"probe_of": refs[0]} if refs and refs != [BASE] else {})
-            | ({"base_notes": notes} if notes is not None else {}),
+            | ({"base_notes": notes} if notes is not None else {})
+            | ({"candidates": candidates} if candidates > 1 else {}),
             prompt=GenerationPromptV1(
                 prompt=draft.prompt,
                 prompt_version="pending-compile",
@@ -464,6 +468,7 @@ def build(
             layer_id=base.id,
             role="draft",
             notes=notes,
+            candidates=BASE_CANDIDATES,
         )
         generate(
             BASE,
@@ -474,7 +479,7 @@ def build(
         )
     else:
         # No hair option: the drawn base is final (no bald step).
-        generate(BASE, base_draft, layer_id=base.id, notes=notes)
+        generate(BASE, base_draft, layer_id=base.id, notes=notes, candidates=BASE_CANDIDATES)
     # The bald base has no hair to probe: an empty hair region keeps the CPU steps uniform.
     add("hair-region", "region_layer", [BASE], params={"empty": True}, output_role="hair_region")
     part_layers = [layer for layer in plan.layers if layer.role.startswith("part_")]

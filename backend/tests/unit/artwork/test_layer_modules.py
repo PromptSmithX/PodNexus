@@ -55,3 +55,19 @@ def test_eyes_are_a_lifted_region_only_when_their_options_are_colours():
 
     assert is_region(eyes("brown", "hazel-green", "deep-blue"))
     assert not is_region(eyes("open", "wink", "closed"))
+
+
+def test_photo_guide_marks_slots_in_grey_on_white():
+    import io
+
+    from PIL import Image
+
+    from app.artwork.contracts import Box
+    from app.artwork.processors import GUIDE_GREY, photo_guide
+
+    png = photo_guide(
+        Box(x=0, y=0, w=1000, h=500), [(Box(x=100, y=100, w=200, h=200), "ellipse", 0)], 1000
+    )
+    image = Image.open(io.BytesIO(png)).convert("RGB")
+    assert image.size == (1000, 500)
+    assert image.getpixel((200, 200)) == GUIDE_GREY and image.getpixel((900, 50)) == (255,) * 3

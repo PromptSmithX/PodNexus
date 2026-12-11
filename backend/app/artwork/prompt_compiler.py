@@ -87,6 +87,8 @@ def compile(
     if isinstance(task, TaskSpecV1):
         if task.output_box:
             constraints += f" Front-facing composition with width-to-height aspect {task.output_box.w}:{task.output_box.h}."
+        if task.params.get("photo_guide"):
+            constraints += " The reference image is only a layout guide: each flat grey shape marks where a customer's photo is placed later. Keep every grey shape at exactly the same place and size as one empty flat grey area, and draw the artwork around it so it reads naturally as that photo's spot (for example the head or face of a drawn body, or a framed window). Replace the white with the artwork."
         if task.params.get("overlay"):
             constraints += " Use a plain flat #FFFFFF background for subsequent background removal."
         zones = task.params.get("reserved_zones")

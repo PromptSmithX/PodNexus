@@ -42,6 +42,10 @@ def generation_keys(plan: ArtworkPlanV1) -> list[str]:
     return keys
 
 
+def _overlaps(a: Box, b: Box) -> bool:
+    return a.x < b.x + b.w and b.x < a.x + a.w and a.y < b.y + b.h and b.y < a.y + a.h
+
+
 def compile_task_graph(plan: ArtworkPlanV1, prompts: PromptSetDraftV1) -> TaskGraphV1:
     expected = generation_keys(plan)
     drafts = {draft.task_key: draft for draft in prompts.prompts}
@@ -53,6 +57,7 @@ def compile_task_graph(plan: ArtworkPlanV1, prompts: PromptSetDraftV1) -> TaskGr
     if character:
         tasks, assets = character_graph.build(plan, drafts)
     canvas_box = Box(x=0, y=0, w=plan.canvas.width, h=plan.canvas.height)
+    photos = [layer for layer in plan.layers if layer.type == LayerType.PHOTO]
     zones = [
         {
             "kind": region.kind,
@@ -92,6 +97,19 @@ def compile_task_graph(plan: ArtworkPlanV1, prompts: PromptSetDraftV1) -> TaskGr
             ):
                 raise ValueError("choice_requires_one_master")
             master = base + "-master"
+            guide: list[str] = []
+            if layer.type == LayerType.IMAGE and any(
+                _overlaps(photo.box, box) for photo in photos if photo.box is not None
+            ):
+                # Muse draws around our grey photo slots, so the art fits the photo boxes.
+                guide = [base + "-guide"]
+                add(
+                    guide[0],
+                    "photo_guide",
+                    layer_id=layer.id,
+                    output_role="guide",
+                    output_box=box.model_dump(),
+                )
             task = add(
                 master,
                 "generate",
@@ -99,7 +117,15 @@ def compile_task_graph(plan: ArtworkPlanV1, prompts: PromptSetDraftV1) -> TaskGr
                 layer_id=layer.id,
                 output_role="master",
                 output_box=box.model_dump(),
-                params={"overlay": layer.role == "frame_overlay", "reserved_zones": zones},
+                depends_on=guide,
+                reference_task_keys=guide,
+                params={
+                    "overlay": layer.role == "frame_overlay",
+                    "reserved_zones": zones,
+                    **({"photo_guide": True} if guide else {}),
+                    # The main image is drawn several times; Gemini keeps the best.
+                    **({"candidates": 4} if layer.type == LayerType.IMAGE else {}),
+                },
                 prompt=compile(master, drafts[master], plan.art_direction).model_dump(),
                 budget_units=1,
                 qa=drafts[master].qa_expectations,

@@ -928,6 +928,7 @@ async def handle_execute_artwork(
         plan_id=plan_id,
         run_id=run.id,
         image_provider_kind=image_provider_kind,
+        vision=ctx.providers.vision if image_provider_kind == "muse" else None,
     )
     with ctx.sessions() as session, session.begin():
         sync_artwork_counters(session, run.id)

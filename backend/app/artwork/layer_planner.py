@@ -605,7 +605,7 @@ async def plan_artwork(
                 sessions, idea_revision_id, blank.id, run_id, input_hash, diagnostics
             )
     # Quality review against the source structure: Gemini repairs its own plan once.
-    issues = review_draft(draft, context.source_personalization, modules)
+    issues = review_draft(draft, context.source_personalization, modules, mechanism.max_subjects)
     if issues:
         logger.info("layer_plan_review", issues=issues, idea_revision_id=str(idea_revision_id))
         try:
@@ -617,7 +617,9 @@ async def plan_artwork(
                 data,
             )
             _validate_model_text(revised.model_dump(mode="json"), denylist)
-            remaining = review_draft(revised, context.source_personalization, modules)
+            remaining = review_draft(
+                revised, context.source_personalization, modules, mechanism.max_subjects
+            )
             if len(remaining) < len(issues):
                 plan = build_plan(
                     revised,

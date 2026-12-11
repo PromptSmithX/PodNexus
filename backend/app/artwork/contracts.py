@@ -338,6 +338,7 @@ class TaskOperation(StrEnum):
     NORMALIZE = "normalize"
     RECOLOR = "recolor"
     MASK = "mask"
+    PHOTO_GUIDE = "photo_guide"
     REMOVE_BG = "remove_bg"
     ALIGN = "align"
     LAYOUT_ONLY = "layout_only"

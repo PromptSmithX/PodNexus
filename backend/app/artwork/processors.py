@@ -161,6 +161,27 @@ def photo_mask(box: Box, shape: str, corner_radius: int = 0) -> bytes:
     return _png(result)
 
 
+GUIDE_GREY = (150, 150, 150)
+
+
+def photo_guide(box: Box, slots: list[tuple[Box, str, int]], long_side: int = 1024) -> bytes:
+    """Layout guide for Muse: white canvas of the layer box with flat grey photo slots."""
+    scale = long_side / max(box.w, box.h)
+    w, h = max(1, round(box.w * scale)), max(1, round(box.h * scale))
+    image = Image.new("RGB", (w, h), "white")
+    draw = ImageDraw.Draw(image)
+    for slot, shape, radius in slots:
+        x0, y0 = (slot.x - box.x) * scale, (slot.y - box.y) * scale
+        bounds = (x0, y0, x0 + slot.w * scale, y0 + slot.h * scale)
+        if shape == "ellipse":
+            draw.ellipse(bounds, fill=GUIDE_GREY)
+        elif shape == "rounded_rect":
+            draw.rounded_rectangle(bounds, radius=radius * scale, fill=GUIDE_GREY)
+        else:
+            draw.rectangle(bounds, fill=GUIDE_GREY)
+    return _png(image)
+
+
 def remove_flat_background(
     png: bytes,
     *,

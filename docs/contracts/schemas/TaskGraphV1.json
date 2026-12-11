@@ -79,6 +79,7 @@
         "normalize",
         "recolor",
         "mask",
+        "photo_guide",
         "remove_bg",
         "align",
         "layout_only",
