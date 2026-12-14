@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 import zipfile
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +41,7 @@ from app.models import (
     SupplierSyncRun,
     WorkflowRun,
     WorkflowStageJob,
+    utcnow,
 )
 from app.schemas.enums import (
     DataOrigin,
@@ -499,11 +501,13 @@ def test_negative_cases_and_no_live_fallback(
     assert code == 0
 
 
-def test_ambiguous_submit_never_resubmits(
+def test_ambiguous_submit_retries_once_then_requires_confirmation(
     db_engine: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     sessions = sessionmaker(db_engine, expire_on_commit=False)
-    settings = _settings(tmp_path)
+    settings = _settings(
+        tmp_path, muse_max_submissions_per_run=100, muse_max_submissions_per_day=100
+    )
     store = LocalObjectStore(settings.object_storage_path)
     seed_offline(sessions, settings=settings, store=store)
 
@@ -522,6 +526,30 @@ def test_ambiguous_submit_never_resubmits(
             idempotency_key="neg-ambiguous-1",
         )
         amb_run_id = amb_run.id
+    asyncio.run(drain_workflow(sessions, settings, store, run_id=amb_run_id))
+    with sessions() as session, session.begin():
+        pending = list(
+            session.scalars(
+                select(ArtworkTask)
+                .join(ArtworkPlan, ArtworkTask.plan_id == ArtworkPlan.id)
+                .where(
+                    ArtworkPlan.workflow_run_id == amb_run_id,
+                    ArtworkTask.state == "retry_wait",
+                    ArtworkTask.blocked_reason == "submit_ambiguous",
+                )
+            )
+        )
+        assert pending and all(task.attempt == 1 for task in pending)
+        # Make the owner's one automatic retry due without waiting a real minute.
+        for task in pending:
+            task.available_at = utcnow() - timedelta(seconds=1)
+        for job in session.scalars(
+            select(WorkflowStageJob).where(
+                WorkflowStageJob.run_id == amb_run_id,
+                WorkflowStageJob.state == StageState.RETRY_WAIT,
+            )
+        ):
+            job.available_at = utcnow() - timedelta(seconds=1)
     asyncio.run(drain_workflow(sessions, settings, store, run_id=amb_run_id))
     with sessions() as session:
         amb_exec = session.scalar(
@@ -542,6 +570,7 @@ def test_ambiguous_submit_never_resubmits(
             )
         )
         assert len(amb_tasks) >= 1
+        assert all(task.attempt == 2 for task in amb_tasks)
         gen_count = session.scalar(select(func.count()).select_from(ImageGeneration))
     with sessions() as session, session.begin():
         try:

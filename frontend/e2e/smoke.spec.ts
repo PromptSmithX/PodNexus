@@ -36,7 +36,12 @@ test("crawl-run dialog, overview KPIs, product list, inspector tabs, and JSON ex
   await dialog.locator('input[type="checkbox"][required]').check();
   await dialog.locator('button[type="submit"]').click();
   await page.waitForURL(/\/crawl-runs\/[0-9a-f-]+$/);
-  await expect(page.getByText("Hoàn thành").first()).toBeVisible({ timeout: 30_000 });
+  const initialSummary = page.locator("section").filter({
+    has: page.getByText("Fixture: pawfecthouse", { exact: true }),
+  });
+  await expect(
+    initialSummary.getByText("Hoàn thành", { exact: true }),
+  ).toBeVisible({ timeout: 30_000 });
 
   // Run dynamic personalization-only fixture against the discovered products.
   await page.goto("/crawl-runs");
@@ -51,9 +56,13 @@ test("crawl-run dialog, overview KPIs, product list, inspector tabs, and JSON ex
   await dynDialog.locator('input[type="checkbox"][required]').check();
   await dynDialog.locator('button[type="submit"]').click();
   await page.waitForURL(/\/crawl-runs\/[0-9a-f-]+$/);
-  await expect(page.getByText(/Hoàn thành|Một phần/).first()).toBeVisible({
-    timeout: 45_000,
+  // A completed individual job is not proof that the whole crawl has finished.
+  const dynamicSummary = page.locator("section").filter({
+    has: page.getByText("Fixture: pawfecthouse_dynamic", { exact: true }),
   });
+  await expect(
+    dynamicSummary.getByText("Hoàn thành", { exact: true }),
+  ).toBeVisible({ timeout: 45_000 });
 
   await page.goto("/");
   await expect(page.getByText("Demo / fixture").first()).toBeVisible();

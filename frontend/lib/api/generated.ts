@@ -2013,6 +2013,9 @@ export interface components {
       personalization_mechanisms: string[];
       /** Selling Angle Hypothesis */
       selling_angle_hypothesis: string | null;
+      personalization_profile?:
+        | components["schemas"]["PersonalizationProfileV1"]
+        | null;
     };
     /** DashboardSummary */
     DashboardSummary: {
@@ -3959,6 +3962,81 @@ export interface components {
       /** Evidence Id */
       evidence_id?: string | null;
     };
+    /**
+     * PersonalizationProfileV1
+     * @description How the source personalization works, as independent dimensions (not a product type).
+     *
+     *     The artwork planner composes its instructions from the dimensions present.
+     */
+    PersonalizationProfileV1: {
+      /**
+       * Subject
+       * @enum {string}
+       */
+      subject:
+        | "drawn_character"
+        | "customer_photo"
+        | "fixed_scene"
+        | "text_only";
+      /** Subject Description */
+      subject_description?: string | null;
+      /**
+       * Subject Count
+       * @default fixed
+       * @enum {string}
+       */
+      subject_count: "fixed" | "variable";
+      /**
+       * Max Subjects
+       * @default 1
+       */
+      max_subjects: number;
+      /**
+       * Photo Kind
+       * @default none
+       * @enum {string}
+       */
+      photo_kind: "none" | "face" | "pet" | "whole_photo";
+      /**
+       * Stacked Parts
+       * @default false
+       */
+      stacked_parts: boolean;
+      /**
+       * Region Patterns
+       * @default false
+       */
+      region_patterns: boolean;
+      /**
+       * Text Fields
+       * @default false
+       */
+      text_fields: boolean;
+      /**
+       * Design Choice
+       * @default false
+       */
+      design_choice: boolean;
+      /**
+       * Print Method
+       * @default flat_print
+       * @enum {string}
+       */
+      print_method:
+        | "flat_print"
+        | "all_over_print"
+        | "wrap_print"
+        | "shaped_cutout"
+        | "mono_engraving";
+      /** Data Rendered */
+      data_rendered?: string[];
+      /**
+       * Confidence
+       * @default medium
+       * @enum {string}
+       */
+      confidence: "high" | "medium" | "low";
+    };
     /** PersonalizationResponse */
     PersonalizationResponse: {
       /**
@@ -5306,6 +5384,8 @@ export interface components {
       | "normalize"
       | "recolor"
       | "mask"
+      | "photo_guide"
+      | "fit_guide"
       | "remove_bg"
       | "align"
       | "layout_only"

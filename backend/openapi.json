@@ -8154,7 +8154,7 @@
         "properties": {
           "task_key": {
             "type": "string",
-            "maxLength": 48,
+            "maxLength": 120,
             "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
             "title": "Task Key"
           },
@@ -9818,6 +9818,16 @@
               }
             ],
             "title": "Selling Angle Hypothesis"
+          },
+          "personalization_profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonalizationProfileV1"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -15925,6 +15935,116 @@
         ],
         "title": "PersonalizationOption"
       },
+      "PersonalizationProfileV1": {
+        "properties": {
+          "subject": {
+            "type": "string",
+            "enum": [
+              "drawn_character",
+              "customer_photo",
+              "fixed_scene",
+              "text_only"
+            ],
+            "title": "Subject"
+          },
+          "subject_description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject Description"
+          },
+          "subject_count": {
+            "type": "string",
+            "enum": [
+              "fixed",
+              "variable"
+            ],
+            "title": "Subject Count",
+            "default": "fixed"
+          },
+          "max_subjects": {
+            "type": "integer",
+            "maximum": 12.0,
+            "minimum": 1.0,
+            "title": "Max Subjects",
+            "default": 1
+          },
+          "photo_kind": {
+            "type": "string",
+            "enum": [
+              "none",
+              "face",
+              "pet",
+              "whole_photo"
+            ],
+            "title": "Photo Kind",
+            "default": "none"
+          },
+          "stacked_parts": {
+            "type": "boolean",
+            "title": "Stacked Parts",
+            "default": false
+          },
+          "region_patterns": {
+            "type": "boolean",
+            "title": "Region Patterns",
+            "default": false
+          },
+          "text_fields": {
+            "type": "boolean",
+            "title": "Text Fields",
+            "default": false
+          },
+          "design_choice": {
+            "type": "boolean",
+            "title": "Design Choice",
+            "default": false
+          },
+          "print_method": {
+            "type": "string",
+            "enum": [
+              "flat_print",
+              "all_over_print",
+              "wrap_print",
+              "shaped_cutout",
+              "mono_engraving"
+            ],
+            "title": "Print Method",
+            "default": "flat_print"
+          },
+          "data_rendered": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 4,
+            "title": "Data Rendered"
+          },
+          "confidence": {
+            "type": "string",
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "title": "Confidence",
+            "default": "medium"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "subject"
+        ],
+        "title": "PersonalizationProfileV1",
+        "description": "How the source personalization works, as independent dimensions (not a product type).\n\nThe artwork planner composes its instructions from the dimensions present."
+      },
       "PersonalizationResponse": {
         "properties": {
           "product_id": {
@@ -17378,7 +17498,7 @@
           "affected_task_keys": {
             "items": {
               "type": "string",
-              "maxLength": 48,
+              "maxLength": 120,
               "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
             },
             "type": "array",
@@ -19648,6 +19768,8 @@
           "normalize",
           "recolor",
           "mask",
+          "photo_guide",
+          "fit_guide",
           "remove_bg",
           "align",
           "layout_only",

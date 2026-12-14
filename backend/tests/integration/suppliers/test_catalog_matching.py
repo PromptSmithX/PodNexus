@@ -1,6 +1,7 @@
 import csv
 import io
 import json
+from copy import deepcopy
 from pathlib import Path
 from uuid import uuid4
 
@@ -13,6 +14,7 @@ from app.models import (
     BlankRevision,
     MarketProduct,
     PrintTemplate,
+    ProductAnalysis,
     Source,
     SourcingRequest,
     SupplierBlank,
@@ -312,3 +314,112 @@ def test_source_title_type_wins_and_no_cross_type_fallback(db_session):
     result = SupplierMatchingServiceImpl().match(db_session, pinned.id, None)
     assert result.match_ids == []  # no swim-trunks blank in the demo catalog: nothing else tried
     assert result.best_match_id is None and result.sourcing_request_id
+
+
+@pytest.mark.parametrize("physical_spec", [None, "invalid", [], ["material", "ceramic"]])
+def test_only_pinned_physical_spec_is_used(db_session, physical_spec):
+    seed_demo_catalog(db_session, ADMIN)
+    pinned = manifest(db_session)
+    pinned.manifest = {
+        "physical_spec": physical_spec,
+        "observed_spec": deepcopy(pinned.manifest["physical_spec"]),
+        "market": "VN",
+        "market_context": None,
+    }
+    db_session.flush()
+    result = SupplierMatchingServiceImpl().match(db_session, pinned.id, None)
+    assert result.match_ids and result.best_match_id is None and result.sourcing_request_id
+    for match_id in result.match_ids:
+        row = db_session.get(SupplierMatch, match_id)
+        assert row.status != "exact_verified"
+        assert "material_unknown" in row.reason_codes
+        assert "market_unknown" not in row.reason_codes  # Preserve the owner's US default.
+
+
+@pytest.mark.parametrize("field_evidence", [None, "invalid", [], {"material": None}])
+@pytest.mark.parametrize("market_context", [None, "invalid", [], {"country": []}])
+def test_malformed_evidence_and_market_are_handled_conservatively(
+    db_session, field_evidence, market_context
+):
+    seed_demo_catalog(db_session, ADMIN)
+    pinned = manifest(db_session)
+    payload = deepcopy(pinned.manifest)
+    payload["physical_spec"]["field_evidence"] = field_evidence
+    payload["market_context"] = market_context
+    pinned.manifest = payload
+    db_session.flush()
+    before = deepcopy(pinned.manifest)
+    result = SupplierMatchingServiceImpl().match(db_session, pinned.id, None)
+    assert result.match_ids and result.best_match_id is None
+    assert all(
+        db_session.get(SupplierMatch, match_id).status != "exact_verified"
+        for match_id in result.match_ids
+    )
+    assert pinned.manifest == before
+
+
+def test_analysis_hypotheses_stay_inferred_and_do_not_mutate_manifest(db_session):
+    seed_demo_catalog(db_session, ADMIN)
+    pinned = manifest(db_session, material=None)
+    analysis = ProductAnalysis(
+        manifest_id=pinned.id,
+        cache_key=f"test-{uuid4().hex}",
+        provider="mock",
+        model="mock-vision",
+        prompt_version="vision.v1",
+        schema_version="1.0",
+        status="succeeded",
+        cost_status="unknown",
+        data_origin=DataOrigin.FIXTURE,
+        result={
+            "schema_version": "1.0",
+            "product_id": str(pinned.product_id),
+            "input_manifest_id": str(pinned.id),
+            "physical_hypotheses": [
+                {
+                    "field": field,
+                    "value": value,
+                    "confidence": "high",
+                    "evidence_refs": [str(uuid4())],
+                    "basis": "inferred",
+                }
+                for field, value in [("material", "ceramic"), ("shape", "star")]
+            ],
+            "creative_features": {
+                "niche": "christmas",
+                "recipients": [],
+                "occasions": [],
+                "emotional_value": None,
+                "art_style": None,
+                "pattern": None,
+                "layout": None,
+                "palette": [],
+                "personalization_mechanisms": [],
+                "selling_angle_hypothesis": None,
+            },
+            "uncertainties": [],
+            "evidence_refs": [],
+            "prompt_version": "vision.v1",
+        },
+    )
+    db_session.add(analysis)
+    db_session.flush()
+    before = deepcopy(pinned.manifest)
+    result = SupplierMatchingServiceImpl().match(db_session, pinned.id, analysis.id)
+    assert result.best_match_id is None and result.sourcing_request_id
+    ceramic_match = next(
+        row
+        for match_id in result.match_ids
+        if (row := db_session.get(SupplierMatch, match_id)) is not None
+        and db_session.get(
+            SupplierBlank, db_session.get(BlankRevision, row.blank_revision_id).blank_id
+        ).sku
+        == "DEMO-CERAMIC-CIRCLE"
+    )
+    assert ceramic_match.status == "candidate_unverified"
+    assert "material_unverified" in ceramic_match.reason_codes
+    shape = next(item for item in ceramic_match.comparisons if item["field"] == "shape")
+    assert shape["market_value"] == "circle" and shape["compatible"] is True
+    assert pinned.manifest == before
+    db_session.refresh(pinned)
+    assert pinned.manifest == before

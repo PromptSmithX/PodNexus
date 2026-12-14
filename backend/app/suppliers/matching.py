@@ -359,7 +359,14 @@ class SupplierMatchingServiceImpl:
         if manifest is None:
             raise CatalogError("manifest_not_found", 404)
         data = manifest.manifest if isinstance(manifest.manifest, dict) else {}
-        observed = dict(data.get("physical_spec") or data.get("observed_spec") or {})
+        raw_spec = data.get("physical_spec")
+        observed = dict(raw_spec) if isinstance(raw_spec, dict) else {}
+        raw_evidence = observed.get("field_evidence")
+        observed["field_evidence"] = (
+            {key: dict(value) for key, value in raw_evidence.items() if isinstance(value, dict)}
+            if isinstance(raw_evidence, dict)
+            else {}
+        )
         if analysis_id is not None:
             analysis = session.get(ProductAnalysis, analysis_id)
             if (
@@ -374,7 +381,7 @@ class SupplierMatchingServiceImpl:
             for hypothesis in parsed.physical_hypotheses:
                 if not known(observed.get(hypothesis.field)):
                     observed[hypothesis.field] = hypothesis.value
-                    observed.setdefault("field_evidence", {})[hypothesis.field] = {
+                    observed["field_evidence"][hypothesis.field] = {
                         "observation": "inferred",
                         "evidence_ids": [str(i) for i in hypothesis.evidence_refs],
                     }
@@ -384,9 +391,10 @@ class SupplierMatchingServiceImpl:
         source_family = classify_title(product.title if product else None)
         if source_family:
             observed["product_type"] = source_family
-        market_data = data.get("market_context") or {}
+        market_data = data.get("market_context")
+        country = market_data.get("country") if isinstance(market_data, dict) else None
         # Sources are US storefronts (owner decision); only an explicit country narrows.
-        market = market_data.get("country") or data.get("market") or "US"
+        market = country if isinstance(country, str) and country else "US"
         family = next(
             (key for key, values in SYNONYMS.items() if observed.get("product_type") in values),
             observed.get("product_type"),
