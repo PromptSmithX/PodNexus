@@ -232,6 +232,44 @@ def heartbeat(
     )
 
 
+def defer_queued_jobs(session: Session, source_id: UUID, available_at: datetime) -> int:
+    """Push queued jobs of a rate-limited source out until cooldown expires."""
+    run_ids = select(CrawlRun.id).where(
+        CrawlRun.source_id == source_id,
+        CrawlRun.status.in_(ACTIVE_RUNS),
+    )
+    result = session.execute(
+        update(CrawlJob)
+        .where(
+            CrawlJob.run_id.in_(run_ids),
+            CrawlJob.state == JobState.QUEUED,
+            CrawlJob.available_at < available_at,
+        )
+        .values(available_at=available_at)
+        .returning(CrawlJob.id)
+    )
+    return len(result.all())
+
+
+def defer_job(
+    session: Session,
+    run: CrawlRun,
+    job: CrawlJob,
+    available_at: datetime,
+    *,
+    now: datetime | None = None,
+) -> None:
+    """Return a claimed job to queue/retry_wait without consuming an attempt."""
+    instant = now or utcnow()
+    if job.attempt > 0:
+        job.attempt -= 1
+    job.state = JobState.RETRY_WAIT if job.attempt > 0 else JobState.QUEUED
+    job.available_at = available_at
+    job.lease_owner = None
+    job.lease_until = None
+    refresh_run(session, run, now=instant)
+
+
 def retry_delay(
     attempt: int,
     *,

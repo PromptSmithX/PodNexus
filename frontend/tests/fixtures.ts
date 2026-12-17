@@ -39,6 +39,9 @@ export const product: Schema<"ProductDetail"> = {
   source_url: "https://fixture.example/products/ornament",
   title: "Synthetic Family Ornament",
   hero_image: null,
+  has_photo_upload: false,
+  is_prompt_eligible: true,
+  personalization_kind: "none",
   product_type: "ornament",
   material: "acrylic",
   shape: null,
@@ -132,6 +135,9 @@ export const personalization: Schema<"PersonalizationResponse"> = {
   content_hash: null,
   captured_at: null,
   personalization: null,
+  has_photo_upload: false,
+  is_prompt_eligible: true,
+  personalization_kind: "none",
 };
 export const exported: Schema<"ResearchExport"> = {
   schema_version: "1.0",

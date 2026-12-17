@@ -8,12 +8,23 @@ from app.artwork.contracts import ArtDirectionV1, GenerationPromptV1, TaskPrompt
 from app.artwork.prompts.art_direction_v1 import PREFIX, VERSION
 from app.artwork.sanitize import clean_text, source_denylist
 
-PROMPT_VERSION = "task_prompts.v1+flat+" + VERSION
+PROMPT_VERSION = "task_prompts.v9+" + VERSION
+SINGLE_DESIGN = "Exactly one single design, not a set, sheet or grid of variations."
+# One-colour production (engraving, embossing): replaces the colour and background parts of
+# the general print-ready sentence.
+MONO_CONSTRAINTS = (
+    "Single colour solid black artwork on a plain pure white background, no other colours, "
+    "no gradients or fine hatching, exactly as it appears on the print area; no surrounding "
+    "product, mockup, table or real-world scene. No watermark, and no text, letters or "
+    "numbers unless the design described above includes them. Keep reserved photo and text "
+    "zones calm, empty and high contrast; any banner, plaque, ribbon or frame meant to hold "
+    "text is drawn as an outline only with an empty inside, never filled solid. " + SINGLE_DESIGN
+)
 KEEP = (
-    "Use the reference image as the exact base: same character, same face, same pose, "
+    "Use the reference image as the exact base: same subject, same pose or arrangement, "
     "same camera framing, same size and position in the frame, same objects, "
-    "same art style and colors. Change ONLY the {part}; every other pixel stays identical. "
-    "Plain flat pure white background. No text."
+    "same rendering style and colors. Change ONLY the {part}; every other pixel stays identical. "
+    "Plain flat pure white background. No text unless the change below asks for it."
 )
 
 
@@ -23,6 +34,26 @@ def canonical_hash(value: object) -> str:
             value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
         ).encode()
     ).hexdigest()
+
+
+def _source_note(task: TaskSpecV1 | str) -> str:
+    """Generic rule for example product images attached as references."""
+    if not isinstance(task, TaskSpecV1) or not task.params.get("source_reference"):
+        return ""
+    order = (
+        "The first reference image is the layout guide; the following reference images are "
+        "example products. "
+        if task.params.get("photo_guide")
+        else "The reference images are example products. "
+    )
+    return (
+        " "
+        + order
+        + "Match the printed artwork's rendering style, viewpoint, crop and composition; "
+        "replace its pattern, motifs and colours with the design described. Ignore the real "
+        "scene around the product (real models, backgrounds, lighting) unless it is part of "
+        "the printed artwork. Do not copy any text, logo or brand."
+    )
 
 
 def compile(
@@ -69,11 +100,12 @@ def compile(
                 PREFIX,
                 f"Style: {art_direction.style}. Palette: {', '.join(art_direction.palette)}.",
                 draft.prompt,
-                "One single subject only, front-facing, the whole subject described above fully "
-                "inside the frame and centered with margin, "
+                "Framed exactly as described above with the whole visible subject centered inside "
+                "the frame, "
                 + "".join(f"{note}, " for note in base_notes)
-                + "plain flat pure white background, no shadow on the background, no text, "
-                "no letters, no watermark, not a product photo or mockup.",
+                + "ONLY the subject(s) with NO surrounding wreath, NO border, NO arch, NO frame, "
+                "completely empty plain pure white background with no shadow (it is cut out later), "
+                "no watermark, no text unless described above." + _source_note(task),
             ]
         )
         return GenerationPromptV1(
@@ -82,15 +114,53 @@ def compile(
             prompt_version=PROMPT_VERSION + "+character-base.v1",
             art_direction_hash=canonical_hash(art_direction.model_dump(mode="json")),
         )
-    direction = f"Style: {art_direction.style}. Palette: {', '.join(art_direction.palette)}. Lighting: {art_direction.lighting}. Motifs: {', '.join(art_direction.motifs)}."
-    constraints = "Flat print artwork only: not a photo of a product, garment, model, table or scene around the design. No text, no letters, no numbers, no watermark, no people photos, no product mockup. Keep reserved photo and text zones calm, empty and high contrast."
+    # Shared style and palette keep the set coherent; the per-task prompt (written by Gemini
+    # with the full art direction) carries its own subject, motifs and any lighting.
+    mono = isinstance(task, TaskSpecV1) and task.params.get("print_method") == "mono_engraving"
+    direction = f"Style: {art_direction.style}." + (
+        "" if mono else f" Palette: {', '.join(art_direction.palette)}."
+    )
+    constraints = (
+        MONO_CONSTRAINTS
+        if mono
+        else "Print-ready artwork exactly as it appears on the print area, in the rendering style described above; no surrounding product, mockup, table or real-world scene unless the artwork depicts it. No watermark, and no text, letters or numbers unless the design described above includes them. Keep reserved photo and text zones calm, empty and high contrast. "
+        + SINGLE_DESIGN
+    )
+    lettering = task.params.get("design_text") if isinstance(task, TaskSpecV1) else None
+    if isinstance(lettering, list) and lettering and not mono:
+        # A designer's mock-up: the sample text is lettered into the art (erased later).
+        samples = ", ".join(
+            f"'{item.get('text')}' ({item.get('label')})"
+            for item in lettering
+            if isinstance(item, dict) and item.get("text")
+        )
+        constraints = constraints.replace(
+            "No watermark, and no text, letters or numbers unless the design described above "
+            "includes them. Keep reserved photo and text zones calm, empty and high contrast.",
+            "No watermark. Letter exactly these sample texts into the artwork, each once, "
+            f"spelled exactly: {samples}; place and style each as the description and the "
+            "example products show (on the surface made to carry it, in professional "
+            "lettering with a clear outline, following that surface's tilt or curve), large "
+            "and fully legible, and no other text. Keep reserved photo zones calm and empty.",
+        )
     if isinstance(task, TaskSpecV1):
         if task.output_box:
-            constraints += f" Front-facing composition with width-to-height aspect {task.output_box.w}:{task.output_box.h}."
+            constraints += (
+                f" Composition with width-to-height aspect {task.output_box.w}:{task.output_box.h}."
+            )
         if task.params.get("photo_guide"):
             constraints += " The reference image is only a layout guide: each flat grey shape marks where a customer's photo is placed later. Keep every grey shape at exactly the same place and size as one empty flat grey area, and draw the artwork around it so it reads naturally as that photo's spot (for example the head or face of a drawn body, or a framed window). Replace the white with the artwork."
+        constraints += _source_note(task)
         if task.params.get("overlay"):
             constraints += " Use a plain flat #FFFFFF background for subsequent background removal."
+        subject = task.params.get("subject_in_scene")
+        if isinstance(subject, dict) and subject.get("intent"):
+            # The swappable subject is drawn in its scene (measured and swapped later).
+            constraints += (
+                f" The scene shows {str(subject['intent']).rstrip('. ')}, large and clearly "
+                "visible, resting naturally where the example products show it, in the same "
+                "light as the scene, with its own natural cast shadow."
+            )
         zones = task.params.get("reserved_zones")
         if isinstance(zones, list):
             for zone in zones:
@@ -109,7 +179,8 @@ def compile(
                 )
                 kind = "photo" if zone.get("kind") == "photo" else "text"
                 constraints += f" Keep the {vertical} {horizontal} {kind} area calm and empty."
-    prompt = " ".join([PREFIX, direction, draft.prompt, *draft.negative_constraints, constraints])
+    # negative_constraints are appended as an "Avoid:" line at submission, never as content.
+    prompt = " ".join([PREFIX, direction, draft.prompt, constraints])
     # GenerationPromptV1 allows 3800 chars (Muse helper limit is 4000).
     if len(prompt) > 3800:
         raise ValueError("compiled_prompt_too_long")

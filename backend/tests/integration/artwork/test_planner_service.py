@@ -83,20 +83,20 @@ async def test_plan_and_graph_persistence_replay_without_calls(db_engine):
     plan_id = await plan_artwork(
         sessions, Settings(), idea_revision_id=revision_id, run_id=None, reasoning=provider
     )
-    assert len(provider.requests) == 2
+    assert len(provider.requests) == 4
     assert (
         await plan_artwork(
             sessions, Settings(), idea_revision_id=revision_id, run_id=None, reasoning=provider
         )
         == plan_id
     )
-    assert len(provider.requests) == 2
+    assert len(provider.requests) == 4
     with sessions() as session:
         row = session.get(ArtworkPlan, plan_id)
         assert row.status == "executable" and row.plan["package_grade"] == "draft"
         assert row.blockers == ["BLOCKED_GEOMETRY"]
         tasks = list(session.scalars(select(ArtworkTask).where(ArtworkTask.plan_id == plan_id)))
-        assert len(tasks) == 12
+        assert len(tasks) == 13  # with the erase of the lettered main art
         assert {t.revision for t in tasks} == {row.revision}
         from app.artwork.contracts import TaskGraphV1
 
@@ -110,13 +110,77 @@ async def test_plan_and_graph_persistence_replay_without_calls(db_engine):
                 .select_from(AIUsageEvent)
                 .where(AIUsageEvent.operation == "artwork.plan")
             )
-            == 2
+            == 4
         )
     for request in provider.requests:
         body = json.dumps(request.model_dump(mode="json"))
         assert "https://" not in body
         assert str(revision_id) not in body
         assert "market_reference_ids" not in body
+
+
+def _option_fixture(verdicts):
+    def fixture(digest, schema):
+        failed = verdicts.pop(0) if verdicts else False
+        return {
+            "example_patterns": ["leopard print"],
+            "options": [
+                {
+                    "layer_key": "background",
+                    "option_key": "sage",
+                    "passed": not failed,
+                    "evidence": "closest: leopard print" if failed else "new concept",
+                    "issue": "replace it" if failed else "",
+                }
+            ],
+        }
+
+    return fixture
+
+
+async def _option_run(db_engine, verdicts, rounds):
+    sessions, active = tracked_factory(db_engine)
+    revision_id, _ = await seed(sessions)
+    provider = TrackingMock(active)
+    provider.fixtures["OptionReviewV1"] = _option_fixture(verdicts)
+    plan_id = await plan_artwork(
+        sessions,
+        Settings(artwork_option_review_rounds=rounds),
+        idea_revision_id=revision_id,
+        run_id=None,
+        reasoning=provider,
+    )
+    with sessions() as session:
+        task = session.scalar(
+            select(ArtworkTask).where(
+                ArtworkTask.plan_id == plan_id, ArtworkTask.task_key == "mockup-base"
+            )
+        )
+        return provider, task.spec["params"]["option_review"]
+
+
+async def test_failed_option_triggers_plan_revision_with_evidence(db_engine):
+    provider, outcome = await _option_run(db_engine, [True, False], rounds=2)
+    revisions = [
+        r.system_instruction for r in provider.requests if "replace exactly" in r.system_instruction
+    ]
+    assert len(revisions) == 1
+    assert "closest: leopard print" in revisions[0] and '"leopard print"' in revisions[0]
+    assert outcome["revised"] == 1 and outcome["unresolved"] == []
+
+
+async def test_unresolved_options_do_not_block(db_engine):
+    provider, outcome = await _option_run(db_engine, [True, True, True], rounds=2)
+    assert outcome["notes"] == ["option_review_unresolved:background:sage"]
+    assert outcome["rounds"] == 3 and outcome["revised"] == 2
+
+
+async def test_zero_option_rounds_skips_review(db_engine):
+    provider, outcome = await _option_run(db_engine, [True], rounds=0)
+    assert outcome["rounds"] == 0
+    assert not any(
+        "OptionReviewV1" in json.dumps(r.response_json_schema) for r in provider.requests
+    )
 
 
 @pytest.mark.parametrize("field", ["blank_revision_id", "supplier_id", "template_revision_id"])
@@ -172,7 +236,7 @@ async def test_schema_repair_succeeds(db_engine):
     plan_id = await plan_artwork(
         sessions, Settings(), idea_revision_id=revision_id, run_id=None, reasoning=provider
     )
-    assert count == 2 and len(provider.requests) == 3
+    assert count == 2 and len(provider.requests) == 5
     with sessions() as session:
         assert session.get(ArtworkPlan, plan_id).status == "executable"
 

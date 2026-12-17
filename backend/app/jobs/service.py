@@ -146,6 +146,8 @@ def create_run(session: Session, body: CrawlRunCreate, *, actor: str) -> CrawlRu
                 if body.collection_ids
                 else config.seed_collection_urls
             )
+            if fixture_urls is not None:
+                targets = [url for url in targets if url in fixture_urls]
             if not targets:
                 raise RunInvalid("At least one seed collection URL is required")
             allowed = set(config.allowed_hosts or [source.domain])
@@ -185,7 +187,7 @@ def create_run(session: Session, body: CrawlRunCreate, *, actor: str) -> CrawlRu
                 max_attempts=get_settings().crawl_max_attempts,
             )
     else:
-        for target in targets:
+        for target in dict.fromkeys(canonical_url(value) for value in targets):
             collection_id = next(
                 (item.id for item in collections if item.canonical_url == target), None
             )

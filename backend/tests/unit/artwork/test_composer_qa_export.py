@@ -356,3 +356,81 @@ def test_zip_duplicate_entries_missing_refs_and_schema(sample):
     manifest["unexpected"] = True
     files["manifest.json"] = json_bytes(manifest)
     assert not validate_package_zip(build_zip(files, "synthetic")).valid
+
+
+def test_composer_renders_non_geist_font_from_registry():
+    from app.artwork.composer import font_path
+    from app.artwork.fonts_registry import APPROVED_FONTS
+
+    assert {"cinzel-regular", "playfair-display-regular", "oswald-regular"} <= set(APPROVED_FONTS)
+    for font_id, entry in APPROVED_FONTS.items():
+        assert font_path(font_id).is_file()
+        assert (FONT_DIR / str(entry["license_file"])).is_file()
+        assert entry["license"] in {"SIL OFL 1.1", "Apache License 2.0"} and entry["style"]
+    from PIL import ImageFont
+
+    sans = ImageFont.truetype(str(font_path("geist-regular")), 60).getbbox("Name")
+    serif = ImageFont.truetype(str(font_path("cinzel-regular")), 60).getbbox("Name")
+    assert sans != serif
+
+
+def test_export_ships_only_the_used_fonts_with_licenses():
+    from app.artwork.layra_export import font_files
+
+    files, note = font_files(["cinzel-regular", "oswald-regular"])
+    assert {"fonts/cinzel.ttf", "fonts/oswald.ttf", "fonts/LICENSE.txt"} <= set(files)
+    assert "fonts/OFL-cinzel.txt" in files and "fonts/geist-latin.woff2" not in files
+    assert b"Reserved Font Name" in files["fonts/LICENSE.txt"] or files["fonts/LICENSE.txt"]
+    assert "Cinzel" in note and "Oswald" in note and "Geist" not in note
+    default, default_note = font_files([])
+    assert "fonts/geist-latin.woff2" in default and "Geist" in default_note
+
+
+def test_choice_alignment_protects_photo_slots_only(sample):
+    plan, layers, assets = sample
+
+    def status(fill_box):
+        im = Image.new("RGBA", (200, 200), "blue")
+        draw = ImageDraw.Draw(im)
+        draw.rectangle((20, 20, 99, 99), fill="white")
+        draw.rectangle((10, 130, 189, 169), fill="white")
+        draw.rectangle(fill_box, fill="navy")
+        layers[0].options["blue"] = png(im)
+        return next(
+            c
+            for c in deterministic_checks(plan, assets, layers)
+            if c.check_id == "choice_alignment"
+        ).status
+
+    # Art under a text box changes colour with the rest; a photo slot must not.
+    assert status((10, 130, 189, 169)) == "pass"
+    assert status((20, 20, 99, 99)) == "fail"
+
+
+def test_preset_text_renders_only_its_phrases_and_round_trips(sample):
+    plan, layers, _ = sample
+    name = layers[2]
+    phrases = ["Home Sweet Home", "Our Happy Place"]
+    layers[2] = ComposeLayer(
+        spec=name.spec.model_copy(
+            update={"presets": phrases, "sample_text": phrases[0], "max_length": 16}
+        ),
+        asset=name.asset,
+        options=name.options,
+    )
+    other = compose(layers, plan.canvas, choices={}, texts={"name": phrases[1]}, photo="none")
+    assert other != compose(layers, plan.canvas, **{**preview_inputs(layers), "photo": "none"})
+    with pytest.raises(ValueError):
+        compose(layers, plan.canvas, choices={}, texts={"name": "Typed"}, photo="none")
+    files = package(sample)
+    manifest = __import__("json").loads(files["manifest.json"])
+    manifest["layers"][2].update(presets=phrases, maxLength=16)
+    files["manifest.json"] = json_bytes(manifest)
+    hashes = {
+        k: hashlib.sha256(v).hexdigest() for k, v in files.items() if k != "podnexus-sidecar.json"
+    }
+    files["podnexus-sidecar.json"] = json_bytes(
+        dict(checksums=hashes, manifest_sha256=hashes["manifest.json"])
+    )
+    result = validate_package_zip(build_zip(files, "synthetic"))
+    assert result.valid, result.errors

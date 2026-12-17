@@ -17,7 +17,7 @@ from app.artwork.contracts import (
 from app.artwork.prompt_compiler import canonical_hash, compile
 
 # Bump when graph/layer logic changes so cached plans are not reused.
-VERSION = "character-graph.v14"
+VERSION = "character-graph.v16"
 BASE = "base-character-master"
 # The drawn character first; BASE is then the same character with the hair removed, so
 # every hairstyle sits on a clean head (no old fringe showing under the new hair).
@@ -35,11 +35,16 @@ def is_garment(kind: str) -> bool:
     return kind not in NON_GARMENT
 
 
-def garment_probe(label: str) -> str:
+def region_probe(part: str) -> str:
+    """Generic probe: the part is named by the plan, never by a hard-coded body description."""
     return (
-        f"Paint the whole {label.lower()} solid flat pure green (#00FF00), keeping its exact "
-        "shape; keep skin, hair and everything else."
+        f"Paint the whole {part.lower()} region exactly as drawn in the base solid flat pure "
+        "green (#00FF00), keeping its exact shape; keep everything else unchanged."
     )
+
+
+# Kept as an alias: every part (garment or not) is probed the same way.
+garment_probe = region_probe
 
 
 def base_notes(layers: list[LayerSpecV1]) -> list[str]:
@@ -52,22 +57,33 @@ def base_notes(layers: list[LayerSpecV1]) -> list[str]:
         notes.append("no glasses")
     for kind, layer in kinds.items():
         if is_garment(kind) and layer.role.startswith("part_"):
-            notes.append(f"plain simple {layer.label.lower()} in one flat neutral colour")
+            # A mannequin underlayer: every option is drawn over it and fully covers it, so
+            # no option ever has to hide a longer or looser base garment.
+            notes.append(
+                f"a simple plain close-fitting {layer.label.lower()} (a basic neat top and "
+                "slim trousers) in one flat neutral colour, no skirt, no loose fabric, no "
+                "pattern or details"
+            )
     return notes
 
 
 MAX_STYLES = 12
+# Owner decision 2026-12-16: fewer drawn options, each clean; colours stay unlimited
+# because they are CPU recolors of a drawn option.
+STYLE_CAPS = {"hair": 6}
+GARMENT_STYLES = 4
+
+
+def style_cap(kind: str) -> int:
+    if kind in STYLE_CAPS:
+        return STYLE_CAPS[kind]
+    return GARMENT_STYLES if is_garment(kind) else MAX_STYLES
+
+
 # Muse draws this many base candidates in one request; Gemini keeps the best one.
 BASE_CANDIDATES = 4
 MAX_COLORS = 72  # e.g. 12 hairstyles x 6 hair colours, all CPU recolors
 ZONE_MARGIN = {"hair": 0.2, "top": 0.15, "bottom": 0.15, "glasses": 0.1}
-PROBES = {
-    "hair": "Paint all existing hair solid flat pure green (#00FF00), keeping the exact same hair shape.",
-    "skin": "Paint all visible skin (face, ears, neck, hands) solid flat pure green (#00FF00); keep eyes, eyebrows, mouth and hair.",
-    "top": "Paint the whole top garment (shirt or sweater, including sleeves) solid flat pure green (#00FF00); keep skin, hair and everything else.",
-    "bottom": "Paint the whole trousers or skirt solid flat pure green (#00FF00); keep shoes, skin, the top and everything else.",
-    "eyes": "Paint only the irises of both eyes (the coloured round part) solid flat pure green (#00FF00); keep the pupils, eye whites, eyelashes and everything else.",
-}
 # Parts whose options are colours of an existing base region: probe the region once,
 # lift it as a layer and recolor it (no generated edits, so they always line up).
 REGION_KINDS = {"skin", "eyes"}
@@ -259,7 +275,7 @@ def audience_kind(audience: str) -> str:
     return "neutral"
 
 
-MIN_HAIR_STYLES = 6
+MIN_HAIR_STYLES = 4
 
 
 # Hair colour words, so a plan that lists colours as separate drawings is still read
@@ -332,6 +348,40 @@ def ensure_hair_styles(layer: LayerSpecV1, audience: str = "") -> LayerSpecV1:
     return layer.model_copy(update={"options": options, "default": library[0][0]})
 
 
+def trim_part_options(layer: LayerSpecV1) -> LayerSpecV1:
+    """Keep the first drawn styles within the cap, and only colours of kept styles."""
+    if not layer.role.startswith("part_") or layer.type != "choice" or is_region(layer):
+        return layer
+    cap = style_cap(layer.role.removeprefix("part_"))
+    drawn = [
+        o for o in layer.options if o.derivation in {"master", "generate"} and not is_none_option(o)
+    ]
+    kept = {o.key for o in drawn[:cap]}
+    if len(drawn) <= cap:
+        return layer
+    first = (
+        next(o.key for o in drawn if o.derivation == "master")
+        if any(o.derivation == "master" for o in drawn)
+        else drawn[0].key
+    )
+    kept.add(first)
+    options = [
+        o
+        for o in layer.options
+        if o.key in kept
+        or is_none_option(o)
+        or (
+            o.derivation == "recolor"
+            and (
+                any(o.key.startswith(k + "-") for k in kept)
+                or not any(o.key.startswith(d.key + "-") for d in drawn)
+            )
+        )
+    ]
+    default = layer.default if layer.default in {o.key for o in options} else first
+    return layer.model_copy(update={"options": options, "default": default})
+
+
 def arrange_layers(layers: list[LayerSpecV1], audience: str = "") -> list[LayerSpecV1]:
     bases = [layer for layer in layers if layer.role == "base_character"]
     if not bases:
@@ -339,7 +389,7 @@ def arrange_layers(layers: list[LayerSpecV1], audience: str = "") -> list[LayerS
     if len(bases) != 1:
         raise ValueError("character_requires_one_base")
     base = bases[0]
-    arranged = [ensure_hair_styles(layer, audience) for layer in layers]
+    arranged = [trim_part_options(ensure_hair_styles(layer, audience)) for layer in layers]
     for before, after in zip(layers, arranged, strict=True):
         if before is not after:
             # Last-resort safety net: Gemini's repaired plan still had too few hairstyles.
@@ -399,7 +449,8 @@ def generation_keys(plan: ArtworkPlanV1) -> list[str]:
             if is_region(layer):
                 continue
             styles = [o for o in layer.options if o.derivation in {"master", "generate"}]
-            for o in [o for o in styles if not is_none_option(o)][:MAX_STYLES]:
+            kind = layer.role.removeprefix("part_")
+            for o in [o for o in styles if not is_none_option(o)][: style_cap(kind)]:
                 keys.append(
                     layer.id + "-master"
                     if o.derivation == "master"
@@ -409,7 +460,9 @@ def generation_keys(plan: ArtworkPlanV1) -> list[str]:
 
 
 def build(
-    plan: ArtworkPlanV1, drafts: dict[str, TaskPromptDraftV1]
+    plan: ArtworkPlanV1,
+    drafts: dict[str, TaskPromptDraftV1],
+    source_refs: list[str] | None = None,
 ) -> tuple[list[TaskSpecV1], list[str]]:
     tasks: list[TaskSpecV1] = []
     assets: list[str] = []
@@ -441,13 +494,15 @@ def build(
         refs: list[str] | None = None,
         notes: list[str] | None = None,
         candidates: int = 1,
+        sources: list[str] | None = None,
     ) -> None:
         refs = refs if refs is not None else ([BASE] if part else [])
+        sources = sources or []
         task = add(
             key,
             "generate",
-            refs,
-            reference_task_keys=refs,
+            [*refs, *sources],
+            reference_task_keys=[*refs, *sources],
             layer_id=layer_id,
             option_key=option_key,
             output_role=role,
@@ -455,7 +510,8 @@ def build(
             params={"edit_part": bool(part), "part_kind": part}
             | ({"probe_of": refs[0]} if refs and refs != [BASE] else {})
             | ({"base_notes": notes} if notes is not None else {})
-            | ({"candidates": candidates} if candidates > 1 else {}),
+            | ({"candidates": candidates} if candidates > 1 else {})
+            | ({"source_reference": True} if sources else {}),
             prompt=GenerationPromptV1(
                 prompt=draft.prompt,
                 prompt_version="pending-compile",
@@ -475,6 +531,7 @@ def build(
             role="draft",
             notes=notes,
             candidates=BASE_CANDIDATES,
+            sources=source_refs,
         )
         generate(
             BASE,
@@ -485,7 +542,14 @@ def build(
         )
     else:
         # No hair option: the drawn base is final (no bald step).
-        generate(BASE, base_draft, layer_id=base.id, notes=notes, candidates=BASE_CANDIDATES)
+        generate(
+            BASE,
+            base_draft,
+            layer_id=base.id,
+            notes=notes,
+            candidates=BASE_CANDIDATES,
+            sources=source_refs,
+        )
     # The bald base has no hair to probe: an empty hair region keeps the CPU steps uniform.
     add("hair-region", "region_layer", [BASE], params={"empty": True}, output_role="hair_region")
     part_layers = [layer for layer in plan.layers if layer.role.startswith("part_")]
@@ -495,11 +559,12 @@ def build(
         for layer in part_layers
         if layer.role == "part_eyes" and not is_region(layer)
     }
-    probes = dict(PROBES)
+    # The cutout always needs the skin/body region, even when it is not a customer choice.
+    probes = {"skin": region_probe("skin")}
     for layer in part_layers:
         kind = layer.role.removeprefix("part_")
-        if is_garment(kind) and kind not in probes:
-            probes[kind] = garment_probe(layer.label)
+        if kind != "hair":
+            probes[kind] = region_probe(layer.label)
     for region, prompt in probes.items():
         if region == "hair" or (region != "skin" and region not in kinds):
             continue
@@ -556,7 +621,7 @@ def build(
             ]
         else:
             styles = [o for o in layer.options if o.derivation in {"master", "generate"}][
-                :MAX_STYLES
+                : style_cap(kind)
             ]
             colors = [o for o in layer.options if o.derivation == "recolor" and o.color_hex][
                 :MAX_COLORS
@@ -591,9 +656,9 @@ def build(
                 master = (
                     layer.id + "-master" if style.derivation == "master" else normalized + "-master"
                 )
+                # Gemini's (reviewed, possibly repaired) draft is the edit text; the plan
+                # option concept is only its input, never substituted afterwards.
                 draft = drafts[master]
-                if style.prompt_intent:
-                    draft = draft.model_copy(update={"prompt": style.prompt_intent})
                 generate(master, draft, layer_id=layer.id, option_key=style.key, part=kind)
                 masks: list[str] = []
                 extra: dict[str, Any] = {}
@@ -603,7 +668,7 @@ def build(
                     probe = normalized + "-probe"
                     generate(
                         probe,
-                        TaskPromptDraftV1(task_key=probe, prompt=PROBES["hair"]),
+                        TaskPromptDraftV1(task_key=probe, prompt=region_probe("hair")),
                         layer_id=layer.id,
                         option_key=style.key,
                         part="hair",
@@ -639,6 +704,23 @@ def build(
                         **extra,
                     },
                 )
+            review: dict[str, Any] = {}
+            if parent.endswith("-extract"):
+                # Gemini judges the cut option on the base; a defect redraws the option.
+                followers = [parent]
+                if kind == "hair":
+                    followers = [normalized + "-probe", normalized + "-mask", parent]
+                review = {
+                    "max_attempts": 3,
+                    "params": {
+                        "part_review_of": parent,
+                        "part_kind": kind,
+                        "layer_label": layer.label,
+                        "option_intent": style.prompt_intent or style.label,
+                        "regenerate_task_key": master,
+                        "regenerate_also": followers,
+                    },
+                }
             add(
                 normalized,
                 "normalize",
@@ -647,6 +729,7 @@ def build(
                 option_key=style.key,
                 output_role="asset",
                 output_box=box,
+                **review,
             )
             style_assets[style.key] = normalized
             assets.append(normalized)

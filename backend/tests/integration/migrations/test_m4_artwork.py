@@ -4,7 +4,6 @@ from uuid import uuid4
 
 import pytest
 from alembic import command
-from conftest import migration_config
 from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError
 
@@ -15,6 +14,7 @@ from app.models import (
     Base,
     SupplierSyncRun,
 )
+from tests.conftest import migration_config
 
 pytestmark = pytest.mark.database
 

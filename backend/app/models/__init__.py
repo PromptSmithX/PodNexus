@@ -182,6 +182,11 @@ class MarketProduct(Entity, Base):
     vendor: Mapped[str | None] = mapped_column(Text)
     source_product_type: Mapped[str | None] = mapped_column(Text)
     tags: Mapped[list[str] | None] = mapped_column(JSONB)
+    thumbnail_url: Mapped[str | None] = mapped_column(Text)
+    product_tags: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    personalization_kind: Mapped[str] = mapped_column(Text, default="none", server_default="none")
+    has_photo_upload: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    is_prompt_eligible: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -263,6 +268,7 @@ class ProductVariant(Entity, Base):
     compare_at_price: Mapped[Decimal | None] = mapped_column(Numeric(20, 6))
     currency: Mapped[str | None] = mapped_column(String(3))
     available: Mapped[bool | None] = mapped_column(Boolean)
+    is_best_seller: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     evidence_ids: Mapped[list[str]] = mapped_column(JSONB, default=list)
 
 
@@ -389,6 +395,58 @@ class PersonalizationConfig(Entity, Base):
     evidence_ids: Mapped[list[str]] = mapped_column(JSONB, default=list)
     captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     content_hash: Mapped[str] = mapped_column(String(64))
+
+
+class PersonalizationField(Entity, Base):
+    __tablename__ = "personalization_fields"
+    __table_args__ = (UniqueConstraint("product_id", "field_key"),)
+    product_id: Mapped[UUID] = mapped_column(
+        ForeignKey("market_products.id", ondelete="CASCADE"), index=True
+    )
+    field_key: Mapped[str] = mapped_column(Text)
+    label: Mapped[str] = mapped_column(Text)
+    field_type: Mapped[str] = mapped_column(Text)
+    parent_option_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey(
+            "personalization_options.id",
+            ondelete="SET NULL",
+            use_alter=True,
+            name="fk_personalization_field_parent_option",
+        )
+    )
+    is_repeatable: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    repeat_min: Mapped[int | None] = mapped_column(Integer)
+    repeat_max: Mapped[int | None] = mapped_column(Integer)
+    repeat_by_field_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("personalization_fields.id", ondelete="SET NULL")
+    )
+    required: Mapped[bool | None] = mapped_column(Boolean)
+    max_length: Mapped[int | None] = mapped_column(Integer)
+    default_value: Mapped[str | None] = mapped_column(Text)
+    placeholder: Mapped[str | None] = mapped_column(Text)
+    display_order: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+
+class PersonalizationOption(Entity, Base):
+    __tablename__ = "personalization_options"
+    __table_args__ = (UniqueConstraint("field_id", "option_key"),)
+    field_id: Mapped[UUID] = mapped_column(
+        ForeignKey("personalization_fields.id", ondelete="CASCADE"), index=True
+    )
+    option_key: Mapped[str] = mapped_column(Text)
+    label: Mapped[str] = mapped_column(Text)
+    image_url: Mapped[str | None] = mapped_column(Text)
+    color_hex: Mapped[str | None] = mapped_column(Text)
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    display_order: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
 
 
 class CrawlJob(Entity, Base):

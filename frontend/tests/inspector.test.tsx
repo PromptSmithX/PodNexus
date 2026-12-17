@@ -269,6 +269,26 @@ describe("product inspector", () => {
       screen.getByRole("link", { name: "Ảnh gốc tại nguồn ↗" }),
     ).toHaveAttribute("href", "https://images.example/image.jpg");
   });
+  it("renders CDN thumbnail_url when hero_image is null", async () => {
+    mockApi({
+      [root]: () =>
+        respond({
+          ...product,
+          thumbnail_url: "https://cdn.example/ornament-thumb.jpg",
+        }),
+    });
+    mount(<Inspector id={productId} />);
+    await screen.findByRole("heading", { name: product.title! });
+    const imgs = document.querySelectorAll("img");
+    expect(imgs.length).toBeGreaterThanOrEqual(2);
+    expect(imgs[0]).toHaveAttribute(
+      "src",
+      "https://cdn.example/ornament-thumb.jpg",
+    );
+    expect(
+      screen.getByRole("link", { name: "Xem ảnh tại nguồn ↗" }),
+    ).toHaveAttribute("href", "https://cdn.example/ornament-thumb.jpg");
+  });
   it("charts only compatible history contexts with multiple timestamps", async () => {
     let compatible = false;
     mockApi({

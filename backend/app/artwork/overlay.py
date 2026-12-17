@@ -172,15 +172,71 @@ def _face_hull(skin_mask: bytes) -> Array:
 
 
 def _rgba(bgr: Array, keep: Array, sigma: float) -> bytes:
-    alpha = cv2.GaussianBlur(keep.astype(np.float32), (0, 0), sigma)
+    alpha = np.clip(cv2.GaussianBlur(keep.astype(np.float32), (0, 0), sigma), 0, 1)
+    rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB).astype(np.float32)
+    # Remove white halo on translucent edge pixels so black/white matte QA stays clean.
+    near_white_bg = (keep == 0) & (rgb.min(axis=2) > 235) & (alpha < 0.8)
+    alpha[near_white_bg] = 0.0
+    halo = (alpha > 0) & (alpha < 0.78) & (rgb.mean(axis=2) > 240)
+    if halo.any():
+        a = np.maximum(alpha[halo], 0.25)[..., None]
+        rgb[halo] = np.clip((rgb[halo] - 255.0 * (1.0 - a)) / a, 0.0, 255.0)
+    # Any remaining translucent pixel that is still pure near-white is edge halo, not pigment.
+    alpha[(alpha > 0) & (alpha < 0.785) & (rgb.mean(axis=2) > 244)] = 0.0
     return _png(
         Image.fromarray(
-            np.dstack(
-                [
-                    cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB),
-                    (np.clip(alpha, 0, 1) * 255).astype(np.uint8),
-                ]
-            )
+            np.dstack([np.clip(rgb, 0, 255).astype(np.uint8), (alpha * 255).astype(np.uint8)])
+        )
+    )
+
+
+def _box(image: Array, radius: int) -> Array:
+    return cv2.boxFilter(image, -1, (2 * radius + 1, 2 * radius + 1), borderType=cv2.BORDER_REFLECT)
+
+
+def guided_alpha(bgr: Array, keep: Array, radius: int | None = None, eps: float = 1e-4) -> Array:
+    """Soft alpha from a hard mask, following the image's own edges (guided filter).
+
+    Strands of hair and soft painted edges get partial alpha instead of a stair-stepped
+    cut. Pixels well inside the mask stay opaque; pixels away from it stay transparent.
+    """
+    h, w = keep.shape
+    r = radius or max(2, round(min(h, w) * 0.006))
+    guide = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY).astype(np.float32) / 255
+    p = keep.astype(np.float32)
+    mean_i, mean_p = _box(guide, r), _box(p, r)
+    var_i = _box(guide * guide, r) - mean_i * mean_i
+    cov_ip = _box(guide * p, r) - mean_i * mean_p
+    a = cov_ip / (var_i + eps)
+    b = mean_p - a * mean_i
+    q = np.clip(_box(a, r) * guide + _box(b, r), 0, 1)
+    inner = cv2.erode(keep, _kernel(2 * r + 1))
+    band = cv2.dilate(keep, _kernel(2 * r + 1))
+    alpha: Array = np.where(inner > 0, 1.0, np.where(band > 0, q, 0.0)).astype(np.float32)
+    return alpha
+
+
+def matte_rgba(
+    bgr: Array, keep: Array, background: tuple[int, int, int] = (255, 255, 255)
+) -> bytes:
+    """Soft-edged layer: guided-filter alpha, edge colours freed from the white backdrop.
+
+    Muse draws on a known white background, so an edge pixel is ``alpha * F + (1 - alpha) * B``
+    with B white; solving for F removes the pale halo a plain cut leaves around hair.
+    """
+    # Backdrop seen through a gap inside the part (between legs under a hem) is not pigment.
+    keep = keep * (1 - _enclosed_backdrop(bgr, (keep > 0) & (bgr.min(axis=2) > 238)))
+    alpha = guided_alpha(bgr, keep)
+    rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB).astype(np.float32)
+    back = np.array(background, np.float32)
+    edge = (alpha > 0.02) & (alpha < 0.98)
+    a = np.maximum(alpha[edge], 0.15)[..., None]
+    rgb[edge] = np.clip((rgb[edge] - back * (1 - a)) / a, 0, 255)
+    # Background showing through a gap is not pigment.
+    alpha[(alpha < 0.98) & (cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY) > 246)] = 0.0
+    return _png(
+        Image.fromarray(
+            np.dstack([rgb.astype(np.uint8), np.clip(alpha * 255, 0, 255).astype(np.uint8)])
         )
     )
 
@@ -292,9 +348,12 @@ def extract_overlay(
         head: Array = np.maximum(np.maximum(skin, hair), face).astype(np.uint8)
         m = m & (1 - cv2.dilate(head, _kernel(9)))
         if old_part_mask is not None:
-            # The new garment always covers the old one (its pixels come from the edit).
+            # The new garment covers the base's fitted underlayer where it is drawn. Where
+            # the edit shows only background, nothing is painted: the base underlayer stays
+            # visible instead of a white patch hiding it.
             old = _mask(old_part_mask, base.shape) & (1 - head)
-            m = m | (old & zone)
+            drawn = (cv2.cvtColor(warped, cv2.COLOR_BGR2GRAY) < 240).astype(np.uint8)
+            m = m | (old & zone & drawn)
     n, labels, stats, _ = cv2.connectedComponentsWithStats(m)
     keep = np.zeros_like(m)
     if n > 1:
@@ -322,7 +381,164 @@ def extract_overlay(
         mean_de_outside_mask=float(outside_de.mean()) if outside_de.size else 0.0,
         p95_de_outside_mask=float(np.percentile(outside_de, 95)) if outside_de.size else 0.0,
     )
-    return _rgba(warped, keep, 1.2), metrics
+    return matte_rgba(warped, keep), metrics
+
+
+def _enclosed_backdrop(bgr: Array, candidates: Array, min_area: float = 1e-4) -> Array:
+    """Backdrop seen through a gap (between two people, under an arm), not reachable from
+    the corners. Muse's backdrop is flat pure white; white pigment always carries shading,
+    so only near-255, texture-free areas count."""
+    out = np.zeros(candidates.shape, np.uint8)
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(candidates.astype(np.uint8))
+    floor = max(16, int(min_area * candidates.size))
+    for i in range(1, n):
+        if stats[i, cv2.CC_STAT_AREA] < floor:
+            continue
+        pixels = bgr[labels == i].astype(np.float32)
+        if pixels.mean() >= 252 and float(pixels.std(axis=0).max()) < 4.0:
+            out[labels == i] = 1
+    return out
+
+
+def cutout_silhouette(png: bytes, min_piece: float = 0.005) -> tuple[bytes, dict[str, Any]]:
+    """Print file for a blank cut along the design: the white backdrop around the art
+    becomes transparent (the cutter follows the alpha outline).
+
+    Negative space enclosed by the art stays: the cutter never cuts it out, so it prints
+    as drawn. Loose specks smaller than ``min_piece`` of the art are dropped (they would
+    be cut off as separate scraps); larger separate pieces are kept and counted for QA.
+    """
+    bgr = _bgr(png)
+    h, w = bgr.shape[:2]
+    flood = (bgr.min(axis=2) > DEFAULTS["background_min_channel"]).astype(np.uint8) * 255
+    border = [(x, y) for x in range(0, w, max(1, w // 64)) for y in (0, h - 1)] + [
+        (x, y) for y in range(0, h, max(1, h // 64)) for x in (0, w - 1)
+    ]
+    for x, y in border:
+        if flood[y, x] == 255:
+            cv2.floodFill(flood, None, (x, y), 128)
+    keep = (flood != 128).astype(np.uint8)
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(keep)
+    areas = stats[1:, cv2.CC_STAT_AREA] if n > 1 else np.zeros(0, np.int64)
+    total = int(areas.sum())
+    pieces = [i + 1 for i, area in enumerate(areas) if total and area >= min_piece * total]
+    specks = len(areas) - len(pieces)
+    keep = np.isin(labels, pieces).astype(np.uint8)
+    alpha = guided_alpha(bgr, keep)
+    alpha[keep == 0] = 0.0
+    rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB).astype(np.float32)
+    edge = (alpha > 0.02) & (alpha < 0.98)
+    a = np.maximum(alpha[edge], 0.15)[..., None]
+    # Edge pixels are art blended with the white backdrop: un-mix so no pale halo remains.
+    rgb[edge] = np.clip((rgb[edge] - 255.0 * (1 - a)) / a, 0, 255)
+    out = _png(
+        Image.fromarray(
+            np.dstack([rgb.astype(np.uint8), np.clip(alpha * 255, 0, 255).astype(np.uint8)])
+        )
+    )
+    return out, {
+        "pieces": len(pieces),
+        "specks_dropped": specks,
+        "coverage": round(float(keep.mean()), 4),
+    }
+
+
+# Shares of the canvas side: a thin even white rim like printed acrylic, and a hanging tab
+# about 9% wide with a ~3.5% hole, the proportions of a real ornament or keychain.
+CUT_RIM = 0.012
+TAB_RADIUS = 0.045
+HOLE_RADIUS = 0.42  # of the tab radius
+CUT_MARGIN = 0.01
+
+
+def _disk(shape: tuple[int, int], cx: float, cy: float, r: float) -> Array:
+    yy, xx = np.ogrid[: shape[0], : shape[1]]
+    return ((xx - cx) ** 2 + (yy - cy) ** 2 <= r * r).astype(np.uint8)
+
+
+def finish_cut_shape(png: bytes, *, hanging: bool) -> tuple[bytes, dict[str, Any]]:
+    """The cut outline of a shaped blank, made by code so it is always clean: an even white
+    rim around the art and, for hanging items, one round tab with a hole at the top centre,
+    merged into the outline with a smooth fillet. The art is scaled down when it has no
+    room for them."""
+    image = Image.open(io.BytesIO(png)).convert("RGBA")
+    rgba = np.array(image)
+    h, w = rgba.shape[:2]
+    side = max(h, w)
+    rim = max(2, round(CUT_RIM * side))
+    radius = max(6, round(TAB_RADIUS * side)) if hanging else 0
+    margin = max(2, round(CUT_MARGIN * side))
+    solid = rgba[:, :, 3] > 127
+    if not solid.any():
+        return png, {"finished": False}
+    ys, xs = np.nonzero(solid)
+    x0, x1, y0, y1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
+    top_room = margin + rim + (round(1.45 * radius) if hanging else 0)
+    room_w = w - 2 * (margin + rim)
+    room_h = h - top_room - margin - rim
+    scale = min(1.0, room_w / (x1 - x0), room_h / (y1 - y0))
+    moved: tuple[float, float, float] = (1.0, 0.0, 0.0)
+    if scale < 1.0 or y0 < top_room or x0 < margin + rim or x1 > w - margin - rim:
+        # Re-place the art inside the free area (scaled down when needed).
+        art = image.crop((int(x0), int(y0), int(x1), int(y1)))
+        size = (max(1, round(art.width * scale)), max(1, round(art.height * scale)))
+        art = art.resize(size, Image.Resampling.LANCZOS)
+        canvas = Image.new("RGBA", (w, h))
+        left = (w - size[0]) // 2
+        top = top_room + max(0, (room_h - size[1]) // 2)
+        canvas.alpha_composite(art, (left, top))
+        # Where a point of the input lands: p * scale + offset (for measured text).
+        moved = (scale, left - float(x0) * scale, top - float(y0) * scale)
+        rgba = np.array(canvas)
+        solid = rgba[:, :, 3] > 127
+        ys, xs = np.nonzero(solid)
+        x0, x1, y0, y1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
+    shape = solid.astype(np.uint8)
+    details: dict[str, Any] = {
+        "finished": True,
+        "scale": round(scale, 3),
+        "rim_px": rim,
+        "transform": [round(v, 4) for v in moved],
+    }
+    hole = np.zeros_like(shape)
+    if hanging:
+        # The tab hangs at the art's horizontal centre of mass so the item hangs level; it
+        # sits on the highest point within a narrow band there.
+        centre = float(xs.mean())
+        reach = max(2, round(0.06 * (x1 - x0)))
+        band = range(int(centre) - reach, int(centre) + reach + 1)
+        tops = {x: int(np.argmax(solid[:, x])) for x in band if 0 <= x < w and solid[:, x].any()}
+        if tops:
+            highest = min(tops.values())
+            near = [x for x, y in tops.items() if y <= highest + 0.01 * side]
+            cx = float(min(near, key=lambda x: abs(x - centre)))
+            cy = float(tops[int(cx)]) - 0.55 * radius
+            tab = _disk(shape.shape, cx, cy, radius)
+            union = np.maximum(shape, tab)
+            # A smooth fillet where the tab meets the art, only around the tab.
+            closed = cv2.morphologyEx(
+                union,
+                cv2.MORPH_CLOSE,
+                cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (radius | 1,) * 2),
+            )
+            near_tab = _disk(shape.shape, cx, cy, 2.2 * radius)
+            shape = np.where(near_tab > 0, closed, union).astype(np.uint8)
+            hole = _disk(shape.shape, cx, cy - 0.12 * radius, HOLE_RADIUS * radius)
+            details.update(tab_center=[round(cx), round(cy)], tab_radius_px=radius)
+    outline = cv2.dilate(shape, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * rim + 1,) * 2))
+    outline = outline * (1 - hole)
+    # Anti-aliased edge: a light blur of the binary outline.
+    soft = cv2.GaussianBlur(outline.astype(np.float32), (0, 0), max(0.8, side / 2400))
+    soft = np.clip(np.maximum(soft, outline * (soft > 0.5)), 0, 1)
+    soft[hole > 0] = 0.0
+    backing = Image.fromarray(
+        np.dstack([np.full((h, w, 3), 255, np.uint8), (soft * 255).astype(np.uint8)])
+    )
+    art_layer = Image.fromarray(rgba)
+    art_arr = np.array(art_layer)
+    art_arr[:, :, 3] = (art_arr[:, :, 3] * (1 - hole)).astype(np.uint8)
+    backing.alpha_composite(Image.fromarray(art_arr))
+    return _png(backing), details
 
 
 def base_cutout(base_png: bytes, hair_mask: bytes, skin_mask: bytes | None = None) -> bytes:
@@ -333,6 +549,7 @@ def base_cutout(base_png: bytes, hair_mask: bytes, skin_mask: bytes | None = Non
         if flood[y, x] == 255:
             cv2.floodFill(flood, None, (x, y), 128)
     background = (flood == 128).astype(np.uint8)
+    background |= _enclosed_backdrop(base, flood == 255)
     removed: Array = cv2.dilate(_mask(hair_mask, base.shape), _kernel(5))
     if skin_mask is not None:
         # Very pale skin (e.g. a forehead) can touch the white background: never flood it.
@@ -360,11 +577,19 @@ def base_cutout(base_png: bytes, hair_mask: bytes, skin_mask: bytes | None = Non
     return _rgba(base, keep, 1.0)
 
 
-def recolor_lab(png: bytes, target_hex: str, *, detail: float = 0.35) -> bytes:
+def recolor_lab(
+    png: bytes,
+    target_hex: str,
+    *,
+    detail: float = 0.35,
+    protected_mask: bytes | None = None,
+) -> bytes:
     """Recolor a transparent part toward ``target_hex`` in Lab, keeping its shading."""
     image = _load(png).convert("RGBA")
     rgba = np.asarray(image).copy()
     alpha = rgba[..., 3] > 16
+    if protected_mask is not None:
+        alpha = alpha & (_mask(protected_mask, rgba.shape) == 0)
     if not alpha.any():
         return _png(image)
     try:

@@ -4,7 +4,7 @@ import json
 import re
 from collections.abc import Callable
 from decimal import Decimal
-from typing import TypeVar
+from typing import Any, TypeVar
 from urllib.parse import urlsplit
 
 from pydantic import JsonValue
@@ -29,6 +29,7 @@ from app.schemas.extraction import (
     ExtractedVariant,
     ImageMeta,
     MarketSignals,
+    PersonalizationField,
     PersonalizationSchema,
     SalesSignal,
 )
@@ -52,6 +53,27 @@ def _detect_static_provider(document: Document) -> tuple[str, str] | None:
 
 
 def personalization(document: Document, *, attach_evidence: bool = True) -> PersonalizationSchema:
+    upload = document.tree.css_first(
+        '.tee-field input[type="file"], [data-personalization] input[type="file"], [data-personalization-form] input[type="file"]'
+    )
+    upload_controls = [
+        node
+        for node in document.tree.css(
+            "main button, main label, [data-product-root] button, [data-product-root] label"
+        )
+        if re.search(r"(?:upload|select)\s+(?:your\s+)?photo\b", node.text(strip=True), re.I)
+    ]
+    if upload is not None or upload_controls:
+        return PersonalizationSchema(
+            has_personalization=True,
+            has_photo_upload=True,
+            is_prompt_eligible=False,
+            personalization_kind="photo_upload",
+            coverage=Coverage.PARTIAL,
+            fields=[
+                PersonalizationField(key="upload_photo", label_raw="Upload Photo", type="file")
+            ],
+        )
     raw = document.value("form")
     if raw:
         ids = (
@@ -187,6 +209,83 @@ def _variants_from_teeinblue(document: Document, currency: str | None) -> list[E
     return result
 
 
+def shopify_product(document: Document) -> dict[str, Any]:
+    """Read embedded Shopify product JSON without executing storefront scripts."""
+    decoder = json.JSONDecoder()
+    for script in document.tree.css("script"):
+        raw = script.text().strip()
+        candidates = [raw] if raw.startswith("{") else []
+        for match in re.finditer(r"(?:product|productData)\s*[:=]\s*(?=\{)", raw):
+            candidates.append(raw[match.end() :])
+        for candidate in candidates:
+            try:
+                data, _ = decoder.raw_decode(candidate)
+            except ValueError:
+                continue
+            if isinstance(data, dict):
+                product = data.get("product", data)
+                if isinstance(product, dict) and ("variants" in product or "tags" in product):
+                    return product
+    return {}
+
+
+def product_tags(document: Document, data: dict[str, Any]) -> list[str]:
+    raw = data.get("tags") or []
+    tags = raw.split(",") if isinstance(raw, str) else raw if isinstance(raw, list) else []
+    for script in document.tree.css("script"):
+        match = re.search(r'["\']tags["\']\s*:\s*(\[[^\]]*\])', script.text())
+        if match:
+            try:
+                tags.extend(json.loads(match.group(1)))
+            except ValueError:
+                pass
+    tags.extend(
+        node.text(strip=True) for node in document.tree.css("[data-product-tag], .product-tags a")
+    )
+    return list(dict.fromkeys(str(tag).strip() for tag in tags if str(tag).strip()))
+
+
+def shopify_variants(document: Document, currency: str | None) -> list[ExtractedVariant]:
+    data = shopify_product(document)
+    names = [str(o.get("name")) if isinstance(o, dict) else str(o) for o in data.get("options", [])]
+    result = []
+    for variant in data.get("variants") or []:
+        if not isinstance(variant, dict) or not variant.get("id"):
+            continue
+        options = {name: variant.get(f"option{i + 1}") for i, name in enumerate(names)}
+        size = next((str(v) for k, v in options.items() if k.lower() == "size" and v), None)
+        if size is None:
+            size = next(
+                (
+                    str(variant[f"option{i}"])
+                    for i in (1, 2, 3)
+                    if variant.get(f"option{i}") and _SIZE_RE.search(str(variant[f"option{i}"]))
+                ),
+                None,
+            )
+        result.append(
+            ExtractedVariant(
+                external_variant_id=str(variant["id"]),
+                variant_key=str(variant["id"]),
+                title=variant.get("title"),
+                sku=variant.get("sku"),
+                size=size,
+                options=options,
+                price=Decimal(str(variant["price"])) / 100
+                if variant.get("price") is not None
+                else None,
+                compare_at_price=Decimal(str(variant["compare_at_price"])) / 100
+                if variant.get("compare_at_price") is not None
+                else None,
+                currency=currency,
+                available=variant.get("available"),
+                is_best_seller=bool(variant.get("is_best_seller"))
+                or "best seller" in str(variant.get("title", "")).lower(),
+            )
+        )
+    return result
+
+
 def variants(
     document: Document, currency: str | None, locale: str | None
 ) -> list[ExtractedVariant]:
@@ -217,11 +316,17 @@ def variants(
                 price=parse_decimal(attrs.get("data-price"), locale),
                 compare_at_price=parse_decimal(attrs.get("data-compare-price"), locale),
                 currency=currency_code(attrs.get("data-currency")) or currency,
+                is_best_seller=attrs.get("data-best-seller") == "true"
+                or "best seller" in node.text().lower(),
                 available=available_raw == "true" if available_raw in {"true", "false"} else None,
                 evidence_ids=[evidence_id],
             )
         )
-    return result or _variants_from_teeinblue(document, currency)
+    return (
+        result
+        or shopify_variants(document, currency)
+        or _variants_from_teeinblue(document, currency)
+    )
 
 
 def extract(document: Document, requested_url: str) -> ExtractedProduct:
@@ -449,6 +554,14 @@ def extract(document: Document, requested_url: str) -> ExtractedProduct:
             ".social-proof-block[data-template-text]",
         )
     observed_variants = variants(document, currency, locale)
+    for variant in observed_variants:
+        if variant.size:
+            for node in document.tree.css(
+                ".tee-option--size label, .tee-option--size .tee-radio, [data-variant], .product-form__input label, option"
+            ):
+                text = " ".join(node.text(separator=" ", strip=True).split())
+                if variant.size.lower() in text.lower() and re.search(r"best\s*seller", text, re.I):
+                    variant.is_best_seller = True
     # Parse specs from the selected description; use full HTML description when JSON-LD/OG is shorter.
     use_raw_html = bool(
         description_raw
@@ -493,6 +606,37 @@ def extract(document: Document, requested_url: str) -> ExtractedProduct:
         )
         document.add_evidence("source_product_type", source_product_type, locator, method)
     images = gallery(document)
+    shopify = shopify_product(document)
+    tags = product_tags(document, shopify)
+    title = title or text_value(shopify.get("title"))
+    description_text = description_text or clean_text(shopify.get("description") or "")
+    thumbnail_raw = document.value("og_image") if "og_image" in document.registry.rules else None
+    thumbnail_url = (
+        images[0].source_url
+        if images
+        else normalize_url(thumbnail_raw, source_url)
+        if thumbnail_raw
+        else None
+    )
+    if not images:
+        raw_images = (
+            shopify.get("images") or data.get("image") or ([thumbnail_url] if thumbnail_url else [])
+        )
+        if isinstance(raw_images, str):
+            raw_images = [raw_images]
+        if not isinstance(raw_images, list):
+            raw_images = []
+        for i, raw_image in enumerate(raw_images):
+            raw_image = raw_image.get("src") if isinstance(raw_image, dict) else raw_image
+            if isinstance(raw_image, str):
+                images.append(
+                    ImageMeta(
+                        source_url=normalize_url(raw_image, source_url),
+                        position=i + 1,
+                        image_role=ImageRole.HERO if i == 0 else ImageRole.UNKNOWN,
+                    )
+                )
+        thumbnail_url = images[0].source_url if images else thumbnail_url
     schema = personalization(document)
     if schema.has_personalization:
         if document.value("form"):
@@ -553,6 +697,9 @@ def extract(document: Document, requested_url: str) -> ExtractedProduct:
         description_raw=description_raw,
         vendor=vendor,
         source_product_type=source_product_type,
+        tags=tags,
+        product_tags=tags,
+        thumbnail_url=thumbnail_url,
         market_context=market_context,
         variants=observed_variants,
         images=images,

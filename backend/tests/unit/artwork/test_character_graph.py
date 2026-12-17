@@ -105,7 +105,7 @@ def test_character_graph_probes_extraction_references_and_recolors():
                 assert task.params["probe_of"].endswith("-master")
             assert "Change ONLY" in task.prompt.prompt
             assert "reserved" not in task.prompt.prompt and "composition" not in task.prompt.prompt
-    assert "Give her a side braid" in tasks["hair-braid-master"].prompt.prompt
+    assert "Original SYNTHETIC character part" in tasks["hair-braid-master"].prompt.prompt
 
 
 def test_character_stack_repairs_boxes_and_keeps_noncharacters_unchanged():
@@ -135,7 +135,7 @@ def test_character_graph_is_lenient_with_too_many_options_and_wide_hair_zone():
     )
     graph = compile_task_graph(plan, prompts)  # no "cap exceeded" rejection
     extracts = [t for t in graph.tasks if t.operation == "extract_overlay" and t.layer_id == "hair"]
-    assert len(extracts) == 12
+    assert len(extracts) == 6  # owner cap: at most 6 drawn hairstyles
     zone = extracts[0].params["zone_box_normalized"]
     assert zone["y"] == 0 and zone["h"] >= 0.7 and zone["w"] >= 0.9
 
@@ -273,3 +273,47 @@ def test_hair_colours_drawn_as_separate_options_become_recolors():
     shapes = [o for o in out.options if o.derivation in {"master", "generate"}]
     assert len(shapes) == 10
     assert any(o.key == "pixie-black" and o.derivation == "recolor" for o in out.options)
+
+
+def test_part_edit_prompt_is_the_reviewed_gemini_draft_not_the_plan_concept():
+    plan = character_plan()
+    keys = generation_keys(plan)
+    prompts = PromptSetDraftV1(
+        prompts=[dict(task_key=k, prompt=f"repaired draft for {k}") for k in keys]
+    )
+    graph = compile_task_graph(plan, prompts, [])
+    braid = next(t for t in graph.tasks if t.params.get("edit_part") and "braid" in t.task_key)
+    assert "repaired draft for" in braid.prompt.prompt
+    assert "side braid" not in braid.prompt.prompt
+
+
+def test_drawn_options_are_trimmed_with_their_colours_and_reviewed():
+    from app.artwork.character_graph import trim_part_options
+
+    plan = character_plan()
+    hair = plan.layers[2]
+    option = type(hair.options[0])
+    styles = [
+        option(key=f"s{i}", label=f"S{i}", derivation="generate", prompt_intent="A style")
+        for i in range(8)
+    ]
+    colours = [
+        option(key="s1-red", label="S1 Red", derivation="recolor", color_hex="#aa0000"),
+        option(key="s7-red", label="S7 Red", derivation="recolor", color_hex="#aa0000"),
+    ]
+    layer = hair.model_copy(update={"options": [hair.options[0], *styles, *colours]})
+    trimmed = trim_part_options(layer)
+    keys = [o.key for o in trimmed.options]
+    assert "s1-red" in keys and "s7-red" not in keys and "s7" not in keys
+    assert len([o for o in trimmed.options if o.derivation != "recolor"]) == 6
+    plan.layers[2] = layer
+    keys = generation_keys(plan)
+    prompts = PromptSetDraftV1(
+        prompts=[dict(task_key=k, prompt="Original SYNTHETIC character part") for k in keys]
+    )
+    graph = compile_task_graph(plan, prompts)
+    normalizes = [
+        t for t in graph.tasks if t.operation == "normalize" and t.params.get("part_review_of")
+    ]
+    assert normalizes and all(t.max_attempts == 3 for t in normalizes)
+    assert all(t.params["regenerate_task_key"].endswith("-master") for t in normalizes)

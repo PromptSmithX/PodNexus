@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 
 from app.crawlers.base.context import ExtractionContext
 from app.crawlers.base.fetcher import Fetcher, HttpFetcher
@@ -21,6 +21,10 @@ def build_adapter(
     """Registry-compatible factory attaching PlaywrightBrowserRunner for dynamic personalization."""
     inner: object = getattr(fetcher, "inner", fetcher)
     before: Callable[[], None] | None = getattr(fetcher, "before", None)
+    pace: Callable[[str], Awaitable[None]] | None = getattr(fetcher, "pace", None)
+    on_rate_limit: Callable[[str, str | None], None] | None = getattr(
+        fetcher, "on_rate_limit", None
+    )
     runner: PlaywrightBrowserRunner | None = None
 
     if isinstance(inner, FixtureFetcher):
@@ -39,6 +43,8 @@ def build_adapter(
             guard=inner.guard,
             transport=inner.transport,
             before_request=before,
+            pace=pace,
+            on_rate_limit=on_rate_limit,
         )
 
     return Adapter(

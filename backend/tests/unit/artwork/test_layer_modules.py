@@ -95,3 +95,13 @@ def test_fit_to_guide_moves_drawn_slots_onto_the_photo_boxes():
     x, y, w, h = want[0]
     assert meta["slots"] == 1
     assert tuple(image[y + h // 2, x + w // 2]) == processors.GUIDE_GREY
+
+
+def test_a_swapped_subject_is_not_a_character_with_parts():
+    pet = PersonalizationProfileV1(
+        subject="drawn_character", stacked_parts=True, swapped_subject=True, text_fields=True
+    )
+    assert plan.modules_for(pet) == ["subject_choice", "text"]
+    system = plan.compose(plan.modules_for(pet))
+    assert "MODULE swappable subject" in system and "MODULE stacked parts" not in system
+    assert "dog or cat breed" in system  # real kinds follow the source list

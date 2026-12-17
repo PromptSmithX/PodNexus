@@ -7,7 +7,7 @@ rights checks keep that boundary.
 
 import asyncio
 import functools
-import random
+import time
 from collections.abc import Awaitable, Callable, Iterable
 from typing import Any
 from uuid import UUID
@@ -17,7 +17,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.settings import Settings
+from app.crawlers.base.errors import FetchError
 from app.crawlers.base.fetcher import HttpFetcher
+from app.crawlers.base.pacing import CooldownDeferred, PacingController, host_from_url
 from app.jobs.service import source_policy
 from app.models import MarketProduct, PersonalizationConfig, ProductImage, Source
 from app.schemas.enums import DataOrigin, DownloadStatus, ImageRole
@@ -60,7 +62,9 @@ async def ensure_product_images(
     fetch: Callable[..., Awaitable[Any]] = fetch_and_store_image,
 ) -> dict[str, int]:
     counts = {"downloaded": 0, "failed": 0, "skipped": 0}
-    first = True
+    base_now = time.time()
+    elapsed = 0.0
+    pacing = PacingController(store, settings, clock=lambda: base_now + elapsed)
     for product_id in product_ids:
         with sessions() as session, session.begin():
             product = session.get(MarketProduct, product_id)
@@ -68,6 +72,7 @@ async def ensure_product_images(
                 continue
             source = session.get(Source, product.source_id)
             assert source is not None
+            source_id = source.id
             policy = source_policy(source)
             config = session.scalars(
                 select(PersonalizationConfig)
@@ -81,6 +86,20 @@ async def ensure_product_images(
                     select(ProductImage).where(ProductImage.product_id == product_id)
                 )
             }
+            if (
+                product.thumbnail_url
+                and product.thumbnail_url.startswith("https://")
+                and product.thumbnail_url not in existing
+            ):
+                hero = ProductImage(
+                    product_id=product_id,
+                    source_url=product.thumbnail_url,
+                    position=0,
+                    alt_text=product.title,
+                    image_role=ImageRole.HERO,
+                )
+                session.add(hero)
+                existing[product.thumbnail_url] = hero
             for url, key, label in option_thumbnails(config.schema if config else {}):
                 if url not in existing:
                     row = ProductImage(
@@ -94,10 +113,19 @@ async def ensure_product_images(
                     session.add(row)
                     existing[url] = row
             session.flush()
-            photos = sorted(
+            ranked = sorted(
                 (i for i in existing.values() if i.image_role != ImageRole.CUSTOMIZATION_EXAMPLE),
                 key=lambda i: (i.image_role != ImageRole.HERO, i.position or 0),
-            )[:PRODUCT_IMAGES]
+            )
+            # One photo served at several sizes (?width=400/800) counts once.
+            photos = []
+            seen_urls: set[str] = set()
+            for item in ranked:
+                url_key = item.source_url.split("?")[0]
+                if url_key not in seen_urls:
+                    seen_urls.add(url_key)
+                    photos.append(item)
+            photos = photos[:PRODUCT_IMAGES]
             thumbs = [
                 i for i in existing.values() if i.image_role == ImageRole.CUSTOMIZATION_EXAMPLE
             ][:THUMBNAILS_PER_PRODUCT]
@@ -107,10 +135,19 @@ async def ensure_product_images(
                 if i.download_status != DownloadStatus.DOWNLOADED
             ]
         fetcher = HttpFetcher(settings, functools.partial(lambda p: p, policy))
+        rps = policy.rate_limit.requests_per_second if policy.rate_limit else 0.5
         for image_id, url in todo:
-            if not first:
-                await sleep(random.uniform(*DELAY_RANGE))
-            first = False
+            host = host_from_url(url)
+            try:
+                wait = pacing.reserve_slot(
+                    source_id, mode="live", requests_per_second=rps, host=host
+                )
+            except CooldownDeferred:
+                counts["skipped"] += 1
+                continue
+            if wait > 0:
+                await sleep(wait)
+                elapsed += wait
             try:
                 result = await fetch(
                     url,
@@ -120,6 +157,11 @@ async def ensure_product_images(
                     settings=settings,
                     data_origin=DataOrigin.AUTHORIZED_LIVE,
                 )
+            except FetchError as exc:
+                if exc.code == "rate_limited":
+                    pacing.record_rate_limit(source_id, exc.retry_after, host=host)
+                log.warning("image_fetch_error", error=type(exc).__name__, code=exc.code)
+                result = None
             except Exception as exc:  # a missing photo must never stop a run
                 log.warning("image_fetch_error", error=type(exc).__name__)
                 result = None
@@ -134,6 +176,8 @@ async def ensure_product_images(
                     continue
                 row.download_status = result.download_status
                 if result.download_status == DownloadStatus.DOWNLOADED:
+                    if host:
+                        pacing.record_success(source_id, hosts=[host])
                     row.storage_key = result.storage_key
                     row.thumbnail_ref = result.thumbnail_ref
                     row.mime_type = result.mime_type
@@ -143,6 +187,10 @@ async def ensure_product_images(
                     row.height = result.height
                     counts["downloaded"] += 1
                 else:
+                    if result.error_code == "rate_limited":
+                        pacing.record_rate_limit(
+                            source_id, getattr(result, "retry_after", None), host=host
+                        )
                     row.metadata_json = {
                         **(row.metadata_json or {}),
                         "download_error": result.error_code,

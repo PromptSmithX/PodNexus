@@ -93,7 +93,9 @@ def start_run(
         sync.request_sync(session, supplier.id, trigger="run", workflow_run_id=run.id)
     else:
         supplier = sync.ensure_printify_supplier(session)
-        sync.request_sync(session, supplier.id, trigger="run", workflow_run_id=run.id)
+        # Same freshness rule as the scheduler: reuse a catalog synced recently.
+        if sync.sync_freshness(session, supplier.id, settings)["stale"]:
+            sync.request_sync(session, supplier.id, trigger="run", workflow_run_id=run.id)
     return run
 
 

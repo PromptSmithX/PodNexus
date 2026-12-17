@@ -1527,6 +1527,77 @@
             }
           },
           {
+            "name": "has_photo_upload",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Has Photo Upload"
+            }
+          },
+          {
+            "name": "is_prompt_eligible",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Is Prompt Eligible"
+            }
+          },
+          {
+            "name": "personalization_kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "choices_and_text",
+                    "text_only",
+                    "choices_only",
+                    "photo_upload",
+                    "none"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Personalization Kind"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tag"
+            }
+          },
+          {
             "name": "extraction_status",
             "in": "query",
             "required": false,
@@ -6997,6 +7068,178 @@
         }
       }
     },
+    "/api/v1/ideas/{id}/artwork-stack": {
+      "get": {
+        "tags": [
+          "artwork"
+        ],
+        "summary": "Get Artwork Stack",
+        "description": "Everything the browser needs to stack the layers itself, like a storefront preview.",
+        "operationId": "get_artwork_stack_api_v1_ideas__id__artwork_stack_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtworkStackV1"
+                }
+              }
+            }
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtworkErrorV1"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/artwork-fonts/{font_id}": {
+      "get": {
+        "tags": [
+          "artwork"
+        ],
+        "summary": "Get Artwork Font",
+        "operationId": "get_artwork_font_api_v1_artwork_fonts__font_id__get",
+        "parameters": [
+          {
+            "name": "font_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Font Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "font/ttf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtworkErrorV1"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ideas/{id}/artwork-mockup": {
+      "post": {
+        "tags": [
+          "artwork"
+        ],
+        "summary": "Post Artwork Mockup",
+        "description": "The product mockup for these choices, rendered exactly like the packaged mockups.",
+        "operationId": "post_artwork_mockup_api_v1_ideas__id__artwork_mockup_post",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArtworkPreviewV1"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtworkErrorV1"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/ideas/{id}/artwork-preview": {
       "post": {
         "tags": [
@@ -8006,6 +8249,16 @@
           "mockup": {
             "$ref": "#/components/schemas/MockupSpecV1"
           },
+          "product_mockup": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductMockupSpecV1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "package_grade": {
             "type": "string",
             "enum": [
@@ -8035,6 +8288,29 @@
               }
             ],
             "title": "Planner Model"
+          },
+          "print_method": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "flat_print",
+                  "all_over_print",
+                  "wrap_print",
+                  "shaped_cutout",
+                  "mono_engraving"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Print Method"
+          },
+          "hanging_hole": {
+            "type": "boolean",
+            "title": "Hanging Hole",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -8149,6 +8425,119 @@
         "additionalProperties": false,
         "type": "object",
         "title": "ArtworkRetryV1"
+      },
+      "ArtworkStackLayerV1": {
+        "properties": {
+          "spec": {
+            "$ref": "#/components/schemas/LayerSpecV1"
+          },
+          "asset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Id"
+          },
+          "option_asset_ids": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Option Asset Ids"
+          },
+          "sample_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Text"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "spec"
+        ],
+        "title": "ArtworkStackLayerV1",
+        "description": "One layer as the live preview stacks it (text: the layout placed on the art)."
+      },
+      "ArtworkStackMockupV1": {
+        "properties": {
+          "template": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Template"
+          },
+          "files": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Files"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "template",
+          "files"
+        ],
+        "title": "ArtworkStackMockupV1",
+        "description": "The layer-stack mockup: template.json plus the asset id of each template file."
+      },
+      "ArtworkStackV1": {
+        "properties": {
+          "plan_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Plan Id"
+          },
+          "canvas": {
+            "$ref": "#/components/schemas/Canvas"
+          },
+          "layers": {
+            "items": {
+              "$ref": "#/components/schemas/ArtworkStackLayerV1"
+            },
+            "type": "array",
+            "title": "Layers"
+          },
+          "fonts": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Fonts"
+          },
+          "mockup": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ArtworkStackMockupV1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "plan_id",
+          "canvas",
+          "layers"
+        ],
+        "title": "ArtworkStackV1"
       },
       "ArtworkTaskViewV1": {
         "properties": {
@@ -10842,6 +11231,11 @@
             ],
             "title": "Available"
           },
+          "is_best_seller": {
+            "type": "boolean",
+            "title": "Is Best Seller",
+            "default": false
+          },
           "evidence_ids": {
             "items": {
               "type": "string",
@@ -13171,6 +13565,116 @@
             ],
             "title": "Curve Radius"
           },
+          "max_font_px": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Font Px"
+          },
+          "rotation": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 45.0,
+                "minimum": -45.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rotation"
+          },
+          "curve": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": -1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Curve"
+          },
+          "warp": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TextWarpV1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "max_lines": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 3.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Lines"
+          },
+          "letter_spacing": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 0.5,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Letter Spacing"
+          },
+          "letter_weight": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 0.1,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Letter Weight"
+          },
+          "sample_text": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Text"
+          },
+          "presets": {
+            "items": {
+              "type": "string",
+              "maxLength": 64,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 12,
+            "title": "Presets"
+          },
           "role": {
             "type": "string",
             "title": "Role"
@@ -13433,6 +13937,138 @@
               }
             ],
             "title": "Align"
+          },
+          "textTransform": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "upper",
+                  "lower"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Texttransform"
+          },
+          "maxFontPx": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxfontpx"
+          },
+          "rotation": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 45.0,
+                "minimum": -45.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rotation"
+          },
+          "curve": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": -1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Curve"
+          },
+          "warp": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TextWarpV1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxLines": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 3.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxlines"
+          },
+          "letterSpacing": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 0.5,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Letterspacing"
+          },
+          "letterWeight": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 0.1,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Letterweight"
+          },
+          "sampleText": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sampletext"
+          },
+          "presets": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "minLength": 1
+                },
+                "type": "array",
+                "maxItems": 12
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Presets"
           }
         },
         "additionalProperties": false,
@@ -14156,6 +14792,43 @@
         ],
         "title": "Material"
       },
+      "MockupBoxV1": {
+        "properties": {
+          "x": {
+            "type": "integer",
+            "maximum": 1000.0,
+            "minimum": 0.0,
+            "title": "X"
+          },
+          "y": {
+            "type": "integer",
+            "maximum": 1000.0,
+            "minimum": 0.0,
+            "title": "Y"
+          },
+          "w": {
+            "type": "integer",
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "W"
+          },
+          "h": {
+            "type": "integer",
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "H"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "x",
+          "y",
+          "w",
+          "h"
+        ],
+        "title": "MockupBoxV1"
+      },
       "MockupSpecV1": {
         "properties": {
           "strategy": {
@@ -14271,6 +14944,227 @@
           "connection"
         ],
         "title": "MuseStatus"
+      },
+      "NormalizedPersonalizationField": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "field_key": {
+            "type": "string",
+            "title": "Field Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "field_type": {
+            "type": "string",
+            "title": "Field Type"
+          },
+          "parent_option_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Option Id"
+          },
+          "parent_option_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Option Label"
+          },
+          "repeat_by_field_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repeat By Field Id"
+          },
+          "is_repeatable": {
+            "type": "boolean",
+            "title": "Is Repeatable"
+          },
+          "repeat_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repeat Min"
+          },
+          "repeat_max": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repeat Max"
+          },
+          "required": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Required"
+          },
+          "max_length": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Length"
+          },
+          "default_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Value"
+          },
+          "placeholder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Placeholder"
+          },
+          "display_order": {
+            "type": "integer",
+            "title": "Display Order"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/NormalizedPersonalizationOption"
+            },
+            "type": "array",
+            "title": "Options"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "field_key",
+          "label",
+          "field_type",
+          "parent_option_id",
+          "repeat_by_field_id",
+          "is_repeatable",
+          "repeat_min",
+          "repeat_max",
+          "required",
+          "max_length",
+          "default_value",
+          "placeholder",
+          "display_order"
+        ],
+        "title": "NormalizedPersonalizationField"
+      },
+      "NormalizedPersonalizationOption": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "field_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Field Id"
+          },
+          "option_key": {
+            "type": "string",
+            "title": "Option Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "image_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Url"
+          },
+          "color_hex": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color Hex"
+          },
+          "is_default": {
+            "type": "boolean",
+            "title": "Is Default"
+          },
+          "display_order": {
+            "type": "integer",
+            "title": "Display Order"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "field_id",
+          "option_key",
+          "label",
+          "image_url",
+          "color_hex",
+          "is_default",
+          "display_order"
+        ],
+        "title": "NormalizedPersonalizationOption"
       },
       "ObservationBasis": {
         "type": "string",
@@ -15856,6 +16750,77 @@
             },
             "type": "array",
             "title": "Evidence Ids"
+          },
+          "parent_field_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Field Key"
+          },
+          "parent_option_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Option Key"
+          },
+          "is_repeatable": {
+            "type": "boolean",
+            "title": "Is Repeatable",
+            "default": false
+          },
+          "repeat_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repeat Min"
+          },
+          "repeat_max": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repeat Max"
+          },
+          "repeat_by_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repeat By Key"
+          },
+          "placeholder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Placeholder"
           }
         },
         "additionalProperties": false,
@@ -15926,6 +16891,44 @@
               }
             ],
             "title": "Evidence Id"
+          },
+          "option_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Option Key"
+          },
+          "image_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Url"
+          },
+          "color_hex": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color Hex"
+          },
+          "is_default": {
+            "type": "boolean",
+            "title": "Is Default",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -15989,6 +16992,11 @@
           "stacked_parts": {
             "type": "boolean",
             "title": "Stacked Parts",
+            "default": false
+          },
+          "swapped_subject": {
+            "type": "boolean",
+            "title": "Swapped Subject",
             "default": false
           },
           "region_patterns": {
@@ -16098,6 +17106,28 @@
                 "type": "null"
               }
             ]
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/NormalizedPersonalizationField"
+            },
+            "type": "array",
+            "title": "Fields"
+          },
+          "has_photo_upload": {
+            "type": "boolean",
+            "title": "Has Photo Upload",
+            "default": false
+          },
+          "is_prompt_eligible": {
+            "type": "boolean",
+            "title": "Is Prompt Eligible",
+            "default": true
+          },
+          "personalization_kind": {
+            "type": "string",
+            "title": "Personalization Kind",
+            "default": "none"
           }
         },
         "additionalProperties": false,
@@ -16174,6 +17204,28 @@
             },
             "type": "array",
             "title": "Evidence Ids"
+          },
+          "has_photo_upload": {
+            "type": "boolean",
+            "title": "Has Photo Upload",
+            "default": false
+          },
+          "is_prompt_eligible": {
+            "type": "boolean",
+            "title": "Is Prompt Eligible",
+            "default": true
+          },
+          "personalization_kind": {
+            "type": "string",
+            "enum": [
+              "choices_and_text",
+              "text_only",
+              "choices_only",
+              "photo_upload",
+              "none"
+            ],
+            "title": "Personalization Kind",
+            "default": "none"
           }
         },
         "additionalProperties": false,
@@ -16742,6 +17794,39 @@
             ],
             "title": "Title"
           },
+          "thumbnail_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumbnail Url"
+          },
+          "product_tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Product Tags"
+          },
+          "personalization_kind": {
+            "type": "string",
+            "title": "Personalization Kind",
+            "default": "none"
+          },
+          "has_photo_upload": {
+            "type": "boolean",
+            "title": "Has Photo Upload",
+            "default": false
+          },
+          "is_prompt_eligible": {
+            "type": "boolean",
+            "title": "Is Prompt Eligible",
+            "default": true
+          },
           "hero_image": {
             "anyOf": [
               {
@@ -16961,6 +18046,13 @@
             },
             "type": "array",
             "title": "Diagnostics"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/NormalizedPersonalizationField"
+            },
+            "type": "array",
+            "title": "Fields"
           },
           "parser_version": {
             "anyOf": [
@@ -17238,6 +18330,39 @@
             ],
             "title": "Title"
           },
+          "thumbnail_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumbnail Url"
+          },
+          "product_tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Product Tags"
+          },
+          "personalization_kind": {
+            "type": "string",
+            "title": "Personalization Kind",
+            "default": "none"
+          },
+          "has_photo_upload": {
+            "type": "boolean",
+            "title": "Has Photo Upload",
+            "default": false
+          },
+          "is_prompt_eligible": {
+            "type": "boolean",
+            "title": "Is Prompt Eligible",
+            "default": true
+          },
           "hero_image": {
             "anyOf": [
               {
@@ -17349,6 +18474,132 @@
           "merge_conflict"
         ],
         "title": "ProductListItem"
+      },
+      "ProductMockupSpecV1": {
+        "properties": {
+          "usable": {
+            "type": "boolean",
+            "title": "Usable"
+          },
+          "photo_number": {
+            "type": "integer",
+            "maximum": 40.0,
+            "minimum": 1.0,
+            "title": "Photo Number",
+            "default": 1
+          },
+          "single_product": {
+            "type": "boolean",
+            "title": "Single Product",
+            "default": true
+          },
+          "box": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MockupBoxV1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "technique": {
+            "type": "string",
+            "enum": [
+              "printed",
+              "engraved",
+              "embroidered",
+              "embossed",
+              "other"
+            ],
+            "title": "Technique",
+            "default": "printed"
+          },
+          "color_hex": {
+            "type": "string",
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "title": "Color Hex",
+            "default": "#303030"
+          },
+          "shape": {
+            "type": "string",
+            "enum": [
+              "rectangle",
+              "rounded_rectangle",
+              "ellipse",
+              "contour"
+            ],
+            "title": "Shape",
+            "default": "rectangle"
+          },
+          "corner_radius": {
+            "type": "number",
+            "maximum": 0.5,
+            "minimum": 0.0,
+            "title": "Corner Radius",
+            "default": 0.12
+          },
+          "coverage": {
+            "type": "string",
+            "enum": [
+              "full_face",
+              "mark",
+              "outline"
+            ],
+            "title": "Coverage",
+            "default": "full_face"
+          },
+          "quad": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array",
+                "maxItems": 8,
+                "minItems": 8
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quad"
+          },
+          "hangs_from_hole": {
+            "type": "boolean",
+            "title": "Hangs From Hole",
+            "default": false
+          },
+          "edge_hex": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edge Hex"
+          },
+          "gloss": {
+            "type": "string",
+            "enum": [
+              "glossy",
+              "satin",
+              "matte"
+            ],
+            "title": "Gloss",
+            "default": "satin"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "usable"
+        ],
+        "title": "ProductMockupSpecV1",
+        "description": "Where the source product shows its own personalised design, for realistic mockups.\n\nWritten by Gemini from the crawled product photos; advisory (a plan never needs it).\nBox values are integers on a 0-1000 scale of the photo's width and height."
       },
       "ProductType": {
         "type": "string",
@@ -19769,11 +21020,15 @@
           "recolor",
           "mask",
           "photo_guide",
+          "source_reference",
           "fit_guide",
           "remove_bg",
+          "separate_layer",
           "align",
           "layout_only",
           "resolve_mockup",
+          "mockup_crop",
+          "mockup_compose",
           "compose",
           "inspect",
           "package"
@@ -19855,6 +21110,36 @@
           "width"
         ],
         "title": "TextStrokeV1"
+      },
+      "TextWarpV1": {
+        "properties": {
+          "top": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Top"
+          },
+          "bottom": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Bottom"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "top",
+          "bottom"
+        ],
+        "title": "TextWarpV1",
+        "description": "The shape lettering is bent into, so it hugs a round surface (a ball, a helmet).\n\nThe text's top and bottom edges follow ``edge(u) = slope * u + bend * u**2`` across\nits length (u from -1 at the start to 1 at the end), in units of the text's height\nand with y pointing down: both bends positive arch the text up (its ends sit lower),\ntop positive with bottom negative bulges it, unequal slopes taper it."
       },
       "ValidationCheckV1": {
         "properties": {

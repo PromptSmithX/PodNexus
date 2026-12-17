@@ -83,6 +83,18 @@ def word(text: str, value: str) -> bool:
     return bool(re.search(r"(?<!\w)" + re.escape(value) + r"s?(?!\w)", text.casefold()))
 
 
+CUT_TO_DESIGN = re.compile(
+    r"\b(custom[\s-]+shaped?|die[\s-]*cut|cut[\s-]+to[\s-]+shape|shaped\s+acrylic"
+    r"|cut\s+(?:along|around)\s+(?:the\s+)?(?:design|outline))\b",
+    re.I,
+)
+
+
+def cut_to_design(title: str | None, description: str | None) -> bool:
+    """True when the blank is cut along the uploaded design's outline (no fixed shape)."""
+    return bool(CUT_TO_DESIGN.search(f"{title or ''} {description or ''}"))
+
+
 def product_type(blueprint: PrintifyBlueprint) -> str | None:
     return classify_title(blueprint.title)
 
@@ -159,6 +171,11 @@ def map_variant(
     )
     if shape is None:
         shape = "circle" if word(option_text, "round") else None
+    # A blank cut along the design's own outline (die-cut acrylic, shaped wood...) has no
+    # fixed shape: the print file's transparent area defines the cut.
+    cut_to_shape = cut_to_design(blueprint.title, blueprint.description)
+    if cut_to_shape:
+        shape = Shape.CUSTOM.value
     dimensions, provenance = physical_size(variant, guide)
     placeholders = {p.position: p for p in variant.placeholders}
     if len(placeholders) != len(variant.placeholders):
@@ -187,7 +204,7 @@ def map_variant(
             "product_type": family,
             "material": material,
             "shape": shape,
-            "shape_mode": "fixed" if shape else "unknown",
+            "shape_mode": "custom" if cut_to_shape else "fixed" if shape else "unknown",
             "dimensions_mm": dimensions,
             "print": {
                 "technology": next(iter(methods)) if len(methods) == 1 else None,

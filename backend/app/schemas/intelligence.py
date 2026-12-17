@@ -83,6 +83,9 @@ class PersonalizationProfileV1(Contract):
     photo_kind: Literal["none", "face", "pet", "whole_photo"] = "none"
     # What buyers change.
     stacked_parts: bool = False  # parts of one drawn subject (hair, skin, clothes, patterns)
+    # The buyer swaps the whole drawn subject for another kind (a dog breed, an animal, a
+    # vehicle model, a whole character) while the scene around it stays.
+    swapped_subject: bool = False
     region_patterns: bool = False  # a pattern/colour per print area, no subject
     text_fields: bool = False
     design_choice: bool = False  # a choice that switches the whole design/layout

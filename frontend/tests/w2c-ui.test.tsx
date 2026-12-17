@@ -26,11 +26,15 @@ describe("W2C personalization tree", () => {
           version: 2,
           personalization: {
             schema_version: 1,
+            has_photo_upload: false,
+            is_prompt_eligible: true,
+            personalization_kind: "choices_and_text",
             has_personalization: true,
             has_live_preview: true,
             coverage: "complete_for_observed_scope",
             fields: [
               {
+                is_repeatable: false,
                 key: "people_count",
                 label_raw: "2",
                 parent_group: "people_count",
@@ -65,11 +69,15 @@ describe("W2C personalization tree", () => {
           version: 2,
           personalization: {
             schema_version: 1,
+            has_photo_upload: false,
+            is_prompt_eligible: true,
+            personalization_kind: "choices_and_text",
             has_personalization: true,
             has_live_preview: true,
             coverage: "complete_for_observed_scope",
             fields: [
               {
+                is_repeatable: false,
                 key: "people_count",
                 label_raw: "Choose Number Of People",
                 type: "image_radio",
@@ -78,18 +86,30 @@ describe("W2C personalization tree", () => {
                 options_status: "complete",
               },
               {
+                is_repeatable: false,
                 key: "person.type",
                 label_raw: "Member #1 Type",
                 type: "select",
                 repeat_by: "people_count",
                 index: 1,
                 options: [
-                  { value_raw: "human", label_raw: "Human", selected: true },
-                  { value_raw: "pet", label_raw: "Pet", selected: false },
+                  {
+                    value_raw: "human",
+                    label_raw: "Human",
+                    is_default: true,
+                    selected: true,
+                  },
+                  {
+                    value_raw: "pet",
+                    label_raw: "Pet",
+                    is_default: false,
+                    selected: false,
+                  },
                 ],
                 options_status: "complete",
               },
               {
+                is_repeatable: false,
                 key: "person.hair",
                 label_raw: "Hair Style #1",
                 type: "select",
@@ -100,6 +120,7 @@ describe("W2C personalization tree", () => {
                 options_status: "not_observed",
               },
               {
+                is_repeatable: false,
                 key: "person.breed",
                 label_raw: "Pet Breed #1",
                 type: "select",
@@ -110,6 +131,7 @@ describe("W2C personalization tree", () => {
                 options_status: "complete",
               },
               {
+                is_repeatable: false,
                 key: "person.name",
                 label_raw: "Enter Name #2",
                 type: "text",
@@ -122,7 +144,10 @@ describe("W2C personalization tree", () => {
                 observed_in_path: "people_count=2",
               },
             ],
-            observed_paths: ["people_count=2 -> Human", "people_count=2 -> Pet"],
+            observed_paths: [
+              "people_count=2 -> Human",
+              "people_count=2 -> Pet",
+            ],
             unexplored_paths: ["people_count=3..6"],
           },
         }}
@@ -137,8 +162,12 @@ describe("W2C personalization tree", () => {
       screen.getByText(/Đầy đủ trong phạm vi các nhánh đã quan sát/),
     ).toBeInTheDocument();
 
-    expect(screen.getByText(/Person #1 · Lặp theo: people_count/)).toBeInTheDocument();
-    expect(screen.getByText(/Person #2 · Lặp theo: people_count/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Person #1 · Lặp theo: people_count/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Person #2 · Lặp theo: people_count/),
+    ).toBeInTheDocument();
     expect(
       screen.getByText(/Nhánh điều kiện \(đã quan sát\): member_type: Human/),
     ).toBeInTheDocument();
@@ -149,11 +178,15 @@ describe("W2C personalization tree", () => {
     expect(screen.getAllByText("2 tùy chọn")).toHaveLength(2);
     expect(screen.getByText("Đã chọn")).toBeInTheDocument();
     expect(screen.getByText("Human (human)")).toBeInTheDocument();
-    expect(screen.getByText("không có lựa chọn (đã quan sát)")).toBeInTheDocument();
+    expect(
+      screen.getByText("không có lựa chọn (đã quan sát)"),
+    ).toBeInTheDocument();
     expect(screen.getAllByText("chưa quan sát").length).toBeGreaterThan(0);
     expect(screen.getByText("max_length: 12")).toBeInTheDocument();
     expect(screen.getByText("people_count=2 -> Human")).toBeInTheDocument();
-    expect(screen.getByText("people_count=3..6 — chưa quan sát")).toBeInTheDocument();
+    expect(
+      screen.getByText("people_count=3..6 — chưa quan sát"),
+    ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Enter Name #2" }));
     expect(onField).toHaveBeenCalledWith("personalization.fields[person.name]");
@@ -171,6 +204,9 @@ describe("W2C personalization tree", () => {
             ...personalization,
             personalization: {
               schema_version: 1,
+              has_photo_upload: false,
+              is_prompt_eligible: true,
+              personalization_kind: "choices_and_text",
               coverage,
               fields: [],
             },
@@ -216,15 +252,20 @@ describe("W2C evidence drawer", () => {
       .find((u) => u.pathname.endsWith("/evidence"));
     expect(req?.searchParams.get("field_path")).toBe("title");
 
-    fireEvent.keyDown(dialog, { key: "Escape", code: "Escape" });
+    fireEvent.keyDown(dialog, {
+      is_repeatable: false,
+      key: "Escape",
+      code: "Escape",
+    });
     await waitFor(() => {
       expect(
         screen.queryByRole("dialog", { name: "Bằng chứng trường dữ liệu" }),
       ).not.toBeInTheDocument();
     });
-    expect(
-      screen.getByRole("tab", { name: "Tổng quan" }),
-    ).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Tổng quan" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
   });
 
   it("closes when clicking the drawer close button", async () => {

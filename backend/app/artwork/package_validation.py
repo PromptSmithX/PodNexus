@@ -97,6 +97,16 @@ def validate_package_zip(data: bytes) -> PackageValidationV1:
                     strokes=layer.strokes or [],
                     align=layer.align,
                     fit=layer.fit,
+                    text_transform=layer.textTransform,
+                    max_font_px=layer.maxFontPx,
+                    rotation=layer.rotation,
+                    curve=layer.curve,
+                    warp=layer.warp,
+                    max_lines=layer.maxLines,
+                    letter_spacing=layer.letterSpacing,
+                    letter_weight=layer.letterWeight,
+                    sample_text=layer.sampleText or None,
+                    presets=layer.presets or [],
                 )
                 options: dict[str, bytes] = {}
                 asset = None
@@ -117,15 +127,25 @@ def validate_package_zip(data: bytes) -> PackageValidationV1:
                         raise ValueError("image layer requires one PNG")
                     asset = images[0].read_bytes()
                 elif layer.type == "text":
-                    if not (root / "fonts" / "LICENSE.txt").is_file() or not list(
-                        (root / "fonts").glob("*.woff2")
+                    fonts = root / "fonts"
+                    if not (fonts / "LICENSE.txt").is_file() or not (
+                        list(fonts.glob("*.woff2")) or list(fonts.glob("*.ttf"))
                     ):
                         raise ValueError("licensed font files missing")
                 layers.append(ComposeLayer(LayerSpecV1.model_validate(payload), asset, options))
             for mockup in manifest.mockups:
                 if not list((root / "mockups" / mockup.folder).glob("base.*")):
                     raise ValueError("mockup base missing")
-            recomposed = jpeg(compose(layers, manifest.canvas, **preview_inputs(layers)))
+            # Product mockups are optional flat JPEGs beside the manifest's licensed mockups.
+            for photo in sorted((root / "mockups").glob("*.jpg")):
+                with Image.open(photo) as mockup_image:
+                    mockup_image.verify()
+            inputs = preview_inputs(layers)
+            # The preview was rendered with the original layers' sample text.
+            for spec_layer, packaged in zip(layers, manifest.layers, strict=True):
+                if packaged.type == "text" and packaged.sampleText is not None:
+                    inputs["texts"][spec_layer.spec.id] = packaged.sampleText
+            recomposed = jpeg(compose(layers, manifest.canvas, **inputs))
             expected = np.asarray(Image.open(BytesIO(recomposed))).astype(float)
             actual = np.asarray(Image.open(root / "preview.jpg").convert("RGB")).astype(float)
             if expected.shape != actual.shape:

@@ -1049,6 +1049,63 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/ideas/{id}/artwork-stack": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Artwork Stack
+     * @description Everything the browser needs to stack the layers itself, like a storefront preview.
+     */
+    get: operations["get_artwork_stack_api_v1_ideas__id__artwork_stack_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/artwork-fonts/{font_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Artwork Font */
+    get: operations["get_artwork_font_api_v1_artwork_fonts__font_id__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/ideas/{id}/artwork-mockup": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Post Artwork Mockup
+     * @description The product mockup for these choices, rendered exactly like the packaged mockups.
+     */
+    post: operations["post_artwork_mockup_api_v1_ideas__id__artwork_mockup_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/ideas/{id}/artwork-preview": {
     parameters: {
       query?: never;
@@ -1373,6 +1430,7 @@ export interface components {
       /** Reserved Regions */
       reserved_regions?: components["schemas"]["ReservedRegionV1"][];
       mockup: components["schemas"]["MockupSpecV1"];
+      product_mockup?: components["schemas"]["ProductMockupSpecV1"] | null;
       /**
        * Package Grade
        * @enum {string}
@@ -1384,6 +1442,21 @@ export interface components {
       prompt_version: string;
       /** Planner Model */
       planner_model?: string | null;
+      /** Print Method */
+      print_method?:
+        | (
+            | "flat_print"
+            | "all_over_print"
+            | "wrap_print"
+            | "shaped_cutout"
+            | "mono_engraving"
+          )
+        | null;
+      /**
+       * Hanging Hole
+       * @default false
+       */
+      hanging_hole: boolean;
     };
     /** ArtworkPlanViewV1 */
     ArtworkPlanViewV1: {
@@ -1427,6 +1500,51 @@ export interface components {
        * @default false
        */
       confirm_ambiguous: boolean;
+    };
+    /**
+     * ArtworkStackLayerV1
+     * @description One layer as the live preview stacks it (text: the layout placed on the art).
+     */
+    ArtworkStackLayerV1: {
+      spec: components["schemas"]["LayerSpecV1"];
+      /** Asset Id */
+      asset_id?: string | null;
+      /** Option Asset Ids */
+      option_asset_ids?: {
+        [key: string]: string;
+      };
+      /** Sample Text */
+      sample_text?: string | null;
+    };
+    /**
+     * ArtworkStackMockupV1
+     * @description The layer-stack mockup: template.json plus the asset id of each template file.
+     */
+    ArtworkStackMockupV1: {
+      /** Template */
+      template: {
+        [key: string]: components["schemas"]["JsonValue"];
+      };
+      /** Files */
+      files: {
+        [key: string]: string;
+      };
+    };
+    /** ArtworkStackV1 */
+    ArtworkStackV1: {
+      /**
+       * Plan Id
+       * Format: uuid
+       */
+      plan_id: string;
+      canvas: components["schemas"]["Canvas"];
+      /** Layers */
+      layers: components["schemas"]["ArtworkStackLayerV1"][];
+      /** Fonts */
+      fonts?: {
+        [key: string]: string;
+      };
+      mockup?: components["schemas"]["ArtworkStackMockupV1"] | null;
     };
     /** ArtworkTaskViewV1 */
     ArtworkTaskViewV1: {
@@ -2368,6 +2486,11 @@ export interface components {
       currency?: string | null;
       /** Available */
       available?: boolean | null;
+      /**
+       * Is Best Seller
+       * @default false
+       */
+      is_best_seller: boolean;
       /** Evidence Ids */
       evidence_ids?: string[];
     };
@@ -3123,6 +3246,23 @@ export interface components {
       text_transform?: ("none" | "upper" | "lower") | null;
       /** Curve Radius */
       curve_radius?: number | null;
+      /** Max Font Px */
+      max_font_px?: number | null;
+      /** Rotation */
+      rotation?: number | null;
+      /** Curve */
+      curve?: number | null;
+      warp?: components["schemas"]["TextWarpV1"] | null;
+      /** Max Lines */
+      max_lines?: number | null;
+      /** Letter Spacing */
+      letter_spacing?: number | null;
+      /** Letter Weight */
+      letter_weight?: number | null;
+      /** Sample Text */
+      sample_text?: string | null;
+      /** Presets */
+      presets?: string[];
       /** Role */
       role: string;
     };
@@ -3181,6 +3321,25 @@ export interface components {
       strokes?: components["schemas"]["TextStrokeV1"][] | null;
       /** Align */
       align?: ("left" | "center" | "right") | null;
+      /** Texttransform */
+      textTransform?: ("none" | "upper" | "lower") | null;
+      /** Maxfontpx */
+      maxFontPx?: number | null;
+      /** Rotation */
+      rotation?: number | null;
+      /** Curve */
+      curve?: number | null;
+      warp?: components["schemas"]["TextWarpV1"] | null;
+      /** Maxlines */
+      maxLines?: number | null;
+      /** Letterspacing */
+      letterSpacing?: number | null;
+      /** Letterweight */
+      letterWeight?: number | null;
+      /** Sampletext */
+      sampleText?: string | null;
+      /** Presets */
+      presets?: string[] | null;
     };
     /** LayraManifestV0 */
     LayraManifestV0: {
@@ -3404,6 +3563,17 @@ export interface components {
      * @enum {string}
      */
     Material: "ceramic" | "acrylic" | "wood" | "fabric" | "unknown";
+    /** MockupBoxV1 */
+    MockupBoxV1: {
+      /** X */
+      x: number;
+      /** Y */
+      y: number;
+      /** W */
+      w: number;
+      /** H */
+      h: number;
+    };
     /** MockupSpecV1 */
     MockupSpecV1: {
       /**
@@ -3435,6 +3605,69 @@ export interface components {
       connection: "ready" | "needs_login" | "quota_limited" | "error";
       /** Message */
       message?: string | null;
+    };
+    /** NormalizedPersonalizationField */
+    NormalizedPersonalizationField: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Field Key */
+      field_key: string;
+      /** Label */
+      label: string;
+      /** Field Type */
+      field_type: string;
+      /** Parent Option Id */
+      parent_option_id: string | null;
+      /** Parent Option Label */
+      parent_option_label?: string | null;
+      /** Repeat By Field Id */
+      repeat_by_field_id: string | null;
+      /** Is Repeatable */
+      is_repeatable: boolean;
+      /** Repeat Min */
+      repeat_min: number | null;
+      /** Repeat Max */
+      repeat_max: number | null;
+      /** Required */
+      required: boolean | null;
+      /** Max Length */
+      max_length: number | null;
+      /** Default Value */
+      default_value: string | null;
+      /** Placeholder */
+      placeholder: string | null;
+      /** Display Order */
+      display_order: number;
+      /** Options */
+      options?: components["schemas"]["NormalizedPersonalizationOption"][];
+    };
+    /** NormalizedPersonalizationOption */
+    NormalizedPersonalizationOption: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Field Id
+       * Format: uuid
+       */
+      field_id: string;
+      /** Option Key */
+      option_key: string;
+      /** Label */
+      label: string;
+      /** Image Url */
+      image_url: string | null;
+      /** Color Hex */
+      color_hex: string | null;
+      /** Is Default */
+      is_default: boolean;
+      /** Display Order */
+      display_order: number;
     };
     /**
      * ObservationBasis
@@ -3947,6 +4180,23 @@ export interface components {
       observed_in_path?: string | null;
       /** Evidence Ids */
       evidence_ids?: string[];
+      /** Parent Field Key */
+      parent_field_key?: string | null;
+      /** Parent Option Key */
+      parent_option_key?: string | null;
+      /**
+       * Is Repeatable
+       * @default false
+       */
+      is_repeatable: boolean;
+      /** Repeat Min */
+      repeat_min?: number | null;
+      /** Repeat Max */
+      repeat_max?: number | null;
+      /** Repeat By Key */
+      repeat_by_key?: string | null;
+      /** Placeholder */
+      placeholder?: string | null;
     };
     /** PersonalizationOption */
     PersonalizationOption: {
@@ -3961,6 +4211,17 @@ export interface components {
       selected?: boolean | null;
       /** Evidence Id */
       evidence_id?: string | null;
+      /** Option Key */
+      option_key?: string | null;
+      /** Image Url */
+      image_url?: string | null;
+      /** Color Hex */
+      color_hex?: string | null;
+      /**
+       * Is Default
+       * @default false
+       */
+      is_default: boolean;
     };
     /**
      * PersonalizationProfileV1
@@ -4002,6 +4263,11 @@ export interface components {
        * @default false
        */
       stacked_parts: boolean;
+      /**
+       * Swapped Subject
+       * @default false
+       */
+      swapped_subject: boolean;
       /**
        * Region Patterns
        * @default false
@@ -4052,6 +4318,23 @@ export interface components {
       captured_at: string | null;
       data_origin: components["schemas"]["DataOrigin"];
       personalization: components["schemas"]["PersonalizationSchema"] | null;
+      /** Fields */
+      fields?: components["schemas"]["NormalizedPersonalizationField"][];
+      /**
+       * Has Photo Upload
+       * @default false
+       */
+      has_photo_upload: boolean;
+      /**
+       * Is Prompt Eligible
+       * @default true
+       */
+      is_prompt_eligible: boolean;
+      /**
+       * Personalization Kind
+       * @default none
+       */
+      personalization_kind: string;
     };
     /** PersonalizationSchema */
     PersonalizationSchema: {
@@ -4075,6 +4358,27 @@ export interface components {
       unexplored_paths?: string[];
       /** Evidence Ids */
       evidence_ids?: string[];
+      /**
+       * Has Photo Upload
+       * @default false
+       */
+      has_photo_upload: boolean;
+      /**
+       * Is Prompt Eligible
+       * @default true
+       */
+      is_prompt_eligible: boolean;
+      /**
+       * Personalization Kind
+       * @default none
+       * @enum {string}
+       */
+      personalization_kind:
+        | "choices_and_text"
+        | "text_only"
+        | "choices_only"
+        | "photo_upload"
+        | "none";
     };
     /** PhysicalHypothesisV1 */
     PhysicalHypothesisV1: {
@@ -4243,6 +4547,25 @@ export interface components {
       source_url: string;
       /** Title */
       title: string | null;
+      /** Thumbnail Url */
+      thumbnail_url?: string | null;
+      /** Product Tags */
+      product_tags?: string[];
+      /**
+       * Personalization Kind
+       * @default none
+       */
+      personalization_kind: string;
+      /**
+       * Has Photo Upload
+       * @default false
+       */
+      has_photo_upload: boolean;
+      /**
+       * Is Prompt Eligible
+       * @default true
+       */
+      is_prompt_eligible: boolean;
       hero_image: components["schemas"]["ImageMeta"] | null;
       /** Product Type */
       product_type: string | null;
@@ -4294,6 +4617,8 @@ export interface components {
       missing_fields: string[];
       /** Diagnostics */
       diagnostics: components["schemas"]["FieldDiagnostic"][];
+      /** Fields */
+      fields?: components["schemas"]["NormalizedPersonalizationField"][];
       /** Parser Version */
       parser_version: string | null;
       /** Selector Version */
@@ -4383,6 +4708,25 @@ export interface components {
       source_url: string;
       /** Title */
       title: string | null;
+      /** Thumbnail Url */
+      thumbnail_url?: string | null;
+      /** Product Tags */
+      product_tags?: string[];
+      /**
+       * Personalization Kind
+       * @default none
+       */
+      personalization_kind: string;
+      /**
+       * Has Photo Upload
+       * @default false
+       */
+      has_photo_upload: boolean;
+      /**
+       * Is Prompt Eligible
+       * @default true
+       */
+      is_prompt_eligible: boolean;
       hero_image: components["schemas"]["ImageMeta"] | null;
       /** Product Type */
       product_type: string | null;
@@ -4408,6 +4752,71 @@ export interface components {
       last_seen_at: string;
       /** Merge Conflict */
       merge_conflict: boolean;
+    };
+    /**
+     * ProductMockupSpecV1
+     * @description Where the source product shows its own personalised design, for realistic mockups.
+     *
+     *     Written by Gemini from the crawled product photos; advisory (a plan never needs it).
+     *     Box values are integers on a 0-1000 scale of the photo's width and height.
+     */
+    ProductMockupSpecV1: {
+      /** Usable */
+      usable: boolean;
+      /**
+       * Photo Number
+       * @default 1
+       */
+      photo_number: number;
+      /**
+       * Single Product
+       * @default true
+       */
+      single_product: boolean;
+      box?: components["schemas"]["MockupBoxV1"] | null;
+      /**
+       * Technique
+       * @default printed
+       * @enum {string}
+       */
+      technique: "printed" | "engraved" | "embroidered" | "embossed" | "other";
+      /**
+       * Color Hex
+       * @default #303030
+       */
+      color_hex: string;
+      /**
+       * Shape
+       * @default rectangle
+       * @enum {string}
+       */
+      shape: "rectangle" | "rounded_rectangle" | "ellipse" | "contour";
+      /**
+       * Corner Radius
+       * @default 0.12
+       */
+      corner_radius: number;
+      /**
+       * Coverage
+       * @default full_face
+       * @enum {string}
+       */
+      coverage: "full_face" | "mark" | "outline";
+      /** Quad */
+      quad?: number[] | null;
+      /**
+       * Hangs From Hole
+       * @default false
+       */
+      hangs_from_hole: boolean;
+      /** Edge Hex */
+      edge_hex?: string | null;
+      /**
+       * Gloss
+       * @default satin
+       * @enum {string}
+       */
+      gloss: "glossy" | "satin" | "matte";
     };
     /**
      * ProductType
@@ -5385,11 +5794,14 @@ export interface components {
       | "recolor"
       | "mask"
       | "photo_guide"
+      | "source_reference"
       | "fit_guide"
       | "remove_bg"
       | "align"
       | "layout_only"
       | "resolve_mockup"
+      | "mockup_crop"
+      | "mockup_compose"
       | "compose"
       | "inspect"
       | "package";
@@ -5431,6 +5843,21 @@ export interface components {
       color: string;
       /** Width */
       width: number;
+    };
+    /**
+     * TextWarpV1
+     * @description The shape lettering is bent into, so it hugs a round surface (a ball, a helmet).
+     *
+     *     The text's top and bottom edges follow ``edge(u) = slope * u + bend * u**2`` across
+     *     its length (u from -1 at the start to 1 at the end), in units of the text's height
+     *     and with y pointing down: both bends positive arch the text up (its ends sit lower),
+     *     top positive with bottom negative bulges it, unequal slopes taper it.
+     */
+    TextWarpV1: {
+      /** Top */
+      top: number[];
+      /** Bottom */
+      bottom: number[];
     };
     /** ValidationCheckV1 */
     ValidationCheckV1: {
@@ -6695,6 +7122,18 @@ export interface operations {
         material?: string | null;
         shape?: string | null;
         has_personalization?: ("true" | "false" | "unknown") | null;
+        has_photo_upload?: boolean | null;
+        is_prompt_eligible?: boolean | null;
+        personalization_kind?:
+          | (
+              | "choices_and_text"
+              | "text_only"
+              | "choices_only"
+              | "photo_upload"
+              | "none"
+            )
+          | null;
+        tag?: string | null;
         extraction_status?: components["schemas"]["ExtractionStatus"] | null;
         data_origin?: components["schemas"]["DataOrigin"] | null;
         currency?: string | null;
@@ -10169,6 +10608,130 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["QAReportViewV1"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ArtworkErrorV1"];
+        };
+      };
+    };
+  };
+  get_artwork_stack_api_v1_ideas__id__artwork_stack_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ArtworkStackV1"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ArtworkErrorV1"];
+        };
+      };
+    };
+  };
+  get_artwork_font_api_v1_artwork_fonts__font_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        font_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "font/ttf": string;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Not Implemented */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ArtworkErrorV1"];
+        };
+      };
+    };
+  };
+  post_artwork_mockup_api_v1_ideas__id__artwork_mockup_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ArtworkPreviewV1"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "image/jpeg": string;
         };
       };
       /** @description Validation Error */

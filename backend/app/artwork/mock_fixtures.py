@@ -3,6 +3,7 @@
 from typing import Any
 
 from app.ai.providers.mock import MockStructuredProvider
+from app.artwork.prompt_review import CRITERIA
 
 
 def layer_fixture(digest: str, schema: dict[str, Any]) -> dict[str, Any]:
@@ -54,6 +55,7 @@ def layer_fixture(digest: str, schema: dict[str, Any]) -> dict[str, Any]:
                 "type": "text",
                 "label": "Enter Name",
                 "role": "name",
+                "source_field": "name",
                 "framing": "box",
                 "box": {"x": 0.25, "y": 0.73, "w": 0.5, "h": 0.07},
                 "max_length": 12,
@@ -93,3 +95,43 @@ def register_fixtures(provider: MockStructuredProvider, task_keys: list[str] | N
         }
 
     provider.fixtures.setdefault("PromptSetDraftV1", prompts)
+
+    def review(digest: str, schema: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "example_patterns": ["SYNTHETIC example motif"],
+            "reviews": [
+                {
+                    "task_key": key,
+                    "checks": [
+                        {"criterion": name, "passed": True, "evidence": "n/a: synthetic"}
+                        for name in CRITERIA
+                    ],
+                    "issues": [],
+                }
+                for key in schema.get("x-task-keys", task_keys or [])
+            ],
+        }
+
+    provider.fixtures.setdefault("PromptReviewV1", review)
+    provider.fixtures.setdefault(
+        "OptionReviewV1",
+        lambda digest, schema: {"example_patterns": ["SYNTHETIC example motif"], "options": []},
+    )
+    provider.fixtures.setdefault(
+        "ProductMockupSurveyV1",
+        lambda digest, schema: {
+            "photos": [
+                {
+                    "usable": True,
+                    "photo_number": 1,
+                    "single_product": True,
+                    "x": 380,
+                    "y": 400,
+                    "w": 240,
+                    "h": 200,
+                    "technique": "engraved",
+                    "color_hex": "#5a3a22",
+                }
+            ]
+        },
+    )

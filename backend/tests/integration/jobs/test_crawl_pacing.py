@@ -1,17 +1,28 @@
-"""Live crawl pacing: random 3-8 s spacing and a source-wide cooldown after HTTP 429."""
+"""Live crawl pacing: random 3-8 s spacing, async wait outside HTTP timeout, and cooldown deferral."""
 
+import asyncio
 import json
 import random
 import time
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
+import httpx
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
 from app.core.settings import Settings
 from app.crawlers.base.access import RateLimit, SourcePolicy
+from app.crawlers.base.fetcher import HttpFetcher
+from app.crawlers.base.url_guard import UrlGuard
+from app.crawlers.pipeline.registry import register
+from app.jobs.service import create_run
 from app.jobs.worker import Worker
-from app.models import Source
+from app.models import CrawlJob, CrawlRun, Source
+from app.schemas.api import CrawlLimits, CrawlRunCreate
+from app.schemas.enums import JobState, RunState
+from tests.fakes.adapter import FakeAdapter
 
 
 @pytest.fixture
@@ -63,3 +74,99 @@ def test_cooldown_never_shortens_an_existing_wait(worker, db_session):
     worker.store.put(f"jobs/pacing/{source.id}.json", json.dumps({"next_at": far}).encode())
     worker._rate_limit_cooldown(source.id, None)
     assert json.loads(worker.store.get(f"jobs/pacing/{source.id}.json"))["next_at"] == far
+
+
+def test_rate_limit_defers_queued_jobs_and_short_pacing_never_triggers_http_timeout(
+    db_session, tmp_path, monkeypatch
+):
+    monkeypatch.setattr("app.jobs.service.get_settings", lambda: Settings(crawl_live_enabled=True))
+    register("pace-live.example", FakeAdapter)
+    source = Source(
+        domain="pace-live.example",
+        config={
+            "seed_collection_urls": [
+                "https://pace-live.example/c1",
+                "https://pace-live.example/c2",
+            ],
+            "allowed_hosts": ["pace-live.example"],
+        },
+        rate_limit={"requests_per_second": 10.0, "max_requests_per_run": 10},
+    )
+    db_session.add(source)
+    db_session.flush()
+    sessions = sessionmaker(
+        bind=db_session.bind, expire_on_commit=False, join_transaction_mode="create_savepoint"
+    )
+    run = create_run(
+        db_session,
+        CrawlRunCreate(
+            source_id=source.id,
+            mode="live",
+            levels=["discovery"],
+            limits=CrawlLimits(max_pages=1, max_products=1),
+        ),
+        actor="test",
+    )
+    # Force short pacing sleep (1.2s) > crawl_timeout_seconds (0.5s): pacing must run outside timeout!
+    settings = Settings(
+        crawl_live_enabled=True,
+        crawl_timeout_seconds=0.5,
+        crawl_min_delay_seconds=1.2,
+        crawl_max_delay_seconds=1.2,
+        crawl_rate_limit_cooldown_min_seconds=60.0,
+        crawl_rate_limit_cooldown_max_seconds=60.0,
+        crawl_defer_cooldown_threshold_seconds=15.0,
+        object_storage_path=tmp_path,
+    )
+    worker = Worker(sessions, settings=settings, rng=random.Random(1))
+
+    async def fake_dns(_host: str, _port: int) -> list[str]:
+        return ["93.184.216.34"]
+
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        if request.url.path == "/c2":
+            return httpx.Response(429, headers={"retry-after": "60"})
+        return httpx.Response(
+            200,
+            headers={"content-type": "application/json"},
+            content=json.dumps({"products": [], "next": None}).encode(),
+        )
+
+    worker.fetcher_factory = lambda _run, provider: HttpFetcher(
+        settings,
+        provider,
+        guard=UrlGuard(fake_dns),
+        transport=httpx.MockTransport(handler),
+    )
+
+    # /c1 succeeds (0s wait), /c2 waits 1.2s (> 0.5s HTTP timeout -> no timeout!) then hits 429.
+    processed = asyncio.run(worker.drain(run_id=run.id))
+    assert processed == 2
+    assert calls == ["/c1", "/c2"]
+    db_session.expire_all()
+    jobs = {
+        j.target_url: j
+        for j in db_session.scalars(select(CrawlJob).where(CrawlJob.run_id == run.id))
+    }
+    assert jobs["https://pace-live.example/c1"].state == JobState.SUCCEEDED
+    c2 = jobs["https://pace-live.example/c2"]
+    assert c2.state == JobState.RETRY_WAIT
+    assert c2.last_error["code"] == "rate_limited"
+    assert c2.available_at >= datetime.now(UTC)
+
+    # Simulate another queued job claimed while cooldown is active: it defers without burning attempt!
+    c2.state = JobState.QUEUED
+    c2.available_at = datetime(2020, 1, 1, tzinfo=UTC)
+    before_attempt = c2.attempt
+    db_session.flush()
+    processed2 = asyncio.run(worker.drain(run_id=run.id))
+    assert processed2 == 1
+    db_session.expire_all()
+    c2_after = db_session.get(CrawlJob, c2.id)
+    assert c2_after.state == JobState.RETRY_WAIT
+    assert c2_after.attempt == before_attempt
+    assert c2_after.last_error["code"] == "rate_limited"
+    assert db_session.get(CrawlRun, run.id).status == RunState.RUNNING

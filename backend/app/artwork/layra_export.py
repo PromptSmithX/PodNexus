@@ -6,6 +6,7 @@ import re
 import unicodedata
 from collections.abc import Callable
 from io import BytesIO
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit, urlunsplit
 from uuid import UUID
@@ -16,10 +17,12 @@ from sqlalchemy.orm import Session
 
 from app.artwork.composer import FONT_DIR, compose, jpeg, preview_inputs
 from app.artwork.contracts import LayraManifestV0
+from app.artwork.fonts_registry import APPROVED_FONTS
 from app.artwork.package_validation import PackageValidationV1, validate_package_zip
 from app.artwork.qa import RULES_VERSION, digest, load_layers
 from app.core.settings import Settings
 from app.models import (
+    ArtworkAsset,
     ArtworkPackage,
     ArtworkPlan,
     ArtworkQARun,
@@ -81,6 +84,69 @@ def build_zip(files: dict[str, bytes], product_code: str) -> bytes:
     return output.getvalue()
 
 
+def font_files(font_ids: list[str]) -> tuple[dict[str, bytes], str]:
+    """Font files (with license texts) for the fonts the text layers use, plus a rights note.
+
+    Geist ships its web fonts; the other approved fonts ship as TTF.
+    """
+    used = font_ids or [next(iter(APPROVED_FONTS))]
+    files: dict[str, bytes] = {}
+    for font_id in used:
+        entry = APPROVED_FONTS[font_id]
+        if font_id == "geist-regular":
+            for name in ("geist-latin.woff2", "geist-latin-ext.woff2"):
+                files[f"fonts/{name}"] = (FONT_DIR / name).read_bytes()
+        else:
+            ttf = Path(entry["ttf_path"])
+            files[f"fonts/{ttf.name}"] = ttf.read_bytes()
+        license_name = str(entry["license_file"])
+        files[f"fonts/{license_name}"] = (FONT_DIR / license_name).read_bytes()
+    files["fonts/LICENSE.txt"] = b"\n\n".join(
+        (FONT_DIR / str(APPROVED_FONTS[f]["license_file"])).read_bytes() for f in used
+    )
+    note = ", ".join(f"{APPROVED_FONTS[f]['family']}; {APPROVED_FONTS[f]['license']}" for f in used)
+    return files, note
+
+
+def _mockup_images(session: Session, store: ObjectStore, plan_id: UUID) -> dict[str, bytes]:
+    """Finished product mockups (JPEG) by unique file stem, newest asset per label."""
+    rows = session.scalars(
+        select(ArtworkAsset)
+        .where(
+            ArtworkAsset.plan_id == plan_id,
+            ArtworkAsset.role == "mockup",
+            ArtworkAsset.mime == "image/jpeg",
+            ArtworkAsset.stale.is_(False),
+        )
+        .order_by(ArtworkAsset.created_at, ArtworkAsset.id)
+    )
+    found: dict[str, bytes] = {}
+    for row in rows:
+        label = re.sub(r"[^a-z0-9]+", "-", str(row.provenance.get("label", "")).lower())
+        label = label.strip("-")[:40] or "mockup"
+        found[label] = store.get(row.storage_key)
+    return dict(sorted(found.items()))
+
+
+def _mockup_template(session: Session, store: ObjectStore, plan_id: UUID) -> dict[str, bytes]:
+    """The layer-stack mockup template files (base, mask, shade, light, template.json)."""
+    rows = session.scalars(
+        select(ArtworkAsset)
+        .where(
+            ArtworkAsset.plan_id == plan_id,
+            ArtworkAsset.role == "mockup_template",
+            ArtworkAsset.stale.is_(False),
+        )
+        .order_by(ArtworkAsset.created_at, ArtworkAsset.id)
+    )
+    found: dict[str, bytes] = {}
+    for row in rows:
+        name = str(row.provenance.get("template_file", ""))
+        if re.fullmatch(r"[a-z]+\.(jpg|png|json)", name):
+            found[name] = store.get(row.storage_key)
+    return dict(sorted(found.items())) if "template.json" in found else {}
+
+
 def export_package(
     sessions: Callable[[], Session], settings: Settings, store: ObjectStore, *, plan_id: UUID
 ) -> UUID:
@@ -94,12 +160,8 @@ def export_package(
         )
         assert idea is not None
         session.execute(select(ArtworkPlan).where(ArtworkPlan.id == plan_id).with_for_update())
-        export_key = digest([row.plan_hash, sorted(a.sha256 for a in assets), EXPORTER_VERSION])
-        existing = session.scalar(
-            select(ArtworkPackage).where(ArtworkPackage.export_key == export_key)
-        )
-        if existing:
-            return existing.id
+        mockups = _mockup_images(session, store, plan_id)
+        template = _mockup_template(session, store, plan_id)
         input_hash = digest([row.plan_hash, {str(a.id): a.sha256 for a in assets}, RULES_VERSION])
         qa = session.scalar(
             select(ArtworkQARun).where(
@@ -109,6 +171,22 @@ def export_package(
                 ArtworkQARun.status == "completed",
             )
         )
+        # The package grade depends on the QA verdict: a re-run QA yields a new package.
+        export_key = digest(
+            [
+                row.plan_hash,
+                sorted(a.sha256 for a in assets),
+                sorted(hashlib.sha256(data).hexdigest() for data in mockups.values()),
+                sorted(hashlib.sha256(data).hexdigest() for data in template.values()),
+                EXPORTER_VERSION,
+                str(qa.id) if qa is not None else None,
+            ]
+        )
+        existing = session.scalar(
+            select(ArtworkPackage).where(ArtworkPackage.export_key == export_key)
+        )
+        if existing:
+            return existing.id
         rights_complete = bool(assets) and all(
             a.rights.get("source") in {"generated", "processed", "licensed_font", "cpu"}
             for a in assets
@@ -154,6 +232,16 @@ def export_package(
                     color=spec.color,
                     strokes=spec.strokes,
                     align=spec.align,
+                    textTransform=spec.text_transform,
+                    maxFontPx=spec.max_font_px,
+                    rotation=spec.rotation,
+                    curve=spec.curve,
+                    warp=spec.warp,
+                    maxLines=spec.max_lines,
+                    letterSpacing=spec.letter_spacing,
+                    letterWeight=spec.letter_weight,
+                    sampleText=preview_inputs(layers)["texts"].get(spec.id),
+                    presets=spec.presets or None,
                 )
             else:
                 payload.update(
@@ -172,8 +260,20 @@ def export_package(
                     name = "mask" if spec.type == "photo" else spec.id
                     files[f"layers/{folder}/{name}.png"] = item.asset
             manifest_layers.append(payload)
-        for name in ("geist-latin.woff2", "geist-latin-ext.woff2", "LICENSE.txt"):
-            files[f"fonts/{name}"] = (FONT_DIR / name).read_bytes()
+        font_files_, font_note = font_files(
+            sorted(
+                {
+                    item.spec.font_id
+                    for item in layers
+                    if item.spec.type == "text" and item.spec.font_id
+                }
+            )
+        )
+        files.update(font_files_)
+        for name, data in mockups.items():
+            files[f"mockups/{name}.jpg"] = data
+        for name, data in template.items():
+            files[f"mockup-template/{name}"] = data
         sources = []
         tasks = list(
             session.scalars(
@@ -238,7 +338,7 @@ def export_package(
                     notes=f"{grade.upper()} candidate; qa_preview; no licensed mockup; waiting_layra_import",
                 ),
                 rights=dict(
-                    fonts="Geist; SIL OFL 1.1; see fonts/LICENSE.txt",
+                    fonts=f"{font_note}; see fonts/LICENSE.txt",
                     referenceImages="Own generated/processed production assets"
                     if rights_complete
                     else "Incomplete rights evidence; DRAFT",
@@ -279,6 +379,8 @@ def export_package(
                 package_grade=grade,
                 layra_status="waiting_layra_import",
                 blockers=["licensed_mockup_unavailable"],
+                # Realistic mockups: a source product photo with our layers composited on it.
+                mockups=sorted(f"mockups/{name}.jpg" for name in mockups),
                 manifest_sha256=checksums["manifest.json"],
                 checksums=checksums,
             )

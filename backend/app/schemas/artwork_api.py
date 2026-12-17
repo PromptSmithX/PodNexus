@@ -5,8 +5,10 @@ from pydantic import Field, JsonValue
 
 from app.artwork.contracts import (
     ArtworkPlanV1,
+    Canvas,
     GenerationPromptV1,
     Key,
+    LayerSpecV1,
     LayraManifestV0,
     LayraStatus,
     PackageStatus,
@@ -89,3 +91,27 @@ class ArtworkPreviewV1(Contract):
     choices: dict[Key, Key] = Field(default_factory=dict)
     texts: dict[Key, str] = Field(default_factory=dict)
     photo: Literal["portrait", "landscape", "none"] = "none"
+
+
+class ArtworkStackLayerV1(Contract):
+    """One layer as the live preview stacks it (text: the layout placed on the art)."""
+
+    spec: LayerSpecV1
+    asset_id: str | None = None
+    option_asset_ids: dict[str, str] = Field(default_factory=dict)
+    sample_text: str | None = None
+
+
+class ArtworkStackMockupV1(Contract):
+    """The layer-stack mockup: template.json plus the asset id of each template file."""
+
+    template: dict[str, JsonValue]
+    files: dict[str, str]
+
+
+class ArtworkStackV1(Contract):
+    plan_id: UUID
+    canvas: Canvas
+    layers: list[ArtworkStackLayerV1]
+    fonts: dict[str, str] = Field(default_factory=dict)
+    mockup: ArtworkStackMockupV1 | None = None

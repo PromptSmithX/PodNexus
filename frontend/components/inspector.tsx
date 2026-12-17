@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import * as Tabs from "@radix-ui/react-tabs";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -58,6 +59,9 @@ function Overview({
   const market = p.latest_market_snapshot;
   const rows = [
     ["title", "Tiêu đề", p.title],
+    ["personalization_kind", "Cá nhân hóa", p.personalization_kind],
+    ["has_photo_upload", "Upload Photo (Loại)", p.has_photo_upload],
+    ["is_prompt_eligible", "Hợp lệ tạo prompt", p.is_prompt_eligible],
     ["vendor", "Thương hiệu", p.vendor],
     ["source_product_type", "Loại gốc", p.source_product_type],
     ["external_product_id", "ID tại nguồn", p.external_product_id],
@@ -95,16 +99,16 @@ function Overview({
         </p>
         <p className="mt-3 text-sm">
           Tags:{" "}
-          {p.tags == null ? value(null) : p.tags.join(", ") || "Danh sách rỗng"}
+          {p.product_tags == null ? value(null) : p.product_tags.join(", ") || "Danh sách rỗng"}
         </p>
       </section>
       <section className="panel">
         <h2 className="section-title">Ảnh đại diện</h2>
         <div className="max-w-48">
-          <ImagePlaceholder image={p.hero_image} title={p.title} />
+          <ProductThumbnail product={p} size={400} />
         </div>
-        {p.hero_image && (
-          <ExternalLink href={p.hero_image.source_url}>
+        {(p.hero_image?.source_url ?? p.thumbnail_url) && (
+          <ExternalLink href={(p.hero_image?.source_url ?? p.thumbnail_url)!}>
             Xem ảnh tại nguồn
           </ExternalLink>
         )}
@@ -344,6 +348,27 @@ const tabs = [
   ["history", "Lịch sử thị trường"],
   ["evidence", "Bằng chứng"],
 ] as const;
+function ProductThumbnail({
+  product,
+  size,
+}: {
+  product: Schema<"ProductDetail">;
+  size: number;
+}) {
+  if (product.thumbnail_url && !product.hero_image?.storage_key) {
+    return (
+      <Image
+        src={product.thumbnail_url}
+        alt={product.title ?? "Ornament"}
+        width={size}
+        height={size}
+        unoptimized
+        className="aspect-square w-full rounded object-contain"
+      />
+    );
+  }
+  return <ImagePlaceholder image={product.hero_image} title={product.title} />;
+}
 export function Inspector({ id }: { id: string }) {
   const [tab, setTab] = useState("overview");
   const [field, setField] = useState("");
@@ -379,7 +404,7 @@ export function Inspector({ id }: { id: string }) {
       </Link>
       <header className="mb-7 flex flex-wrap items-start gap-6">
         <div className="w-36 shrink-0">
-          <ImagePlaceholder image={p.hero_image} title={p.title} />
+          <ProductThumbnail product={p} size={300} />
         </div>
         <div className="min-w-52 flex-1">
           <h1 className="text-2xl font-semibold" lang="en">

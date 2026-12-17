@@ -1,6 +1,7 @@
 """Persist one adapter result and follow-up work atomically."""
 
 from datetime import datetime
+from urllib.parse import urlsplit
 from uuid import UUID
 
 import structlog
@@ -122,6 +123,23 @@ def persist(
                         product_id=product.id,
                         budget=limits.deep_crawl_budget,
                     ),
+                    max_attempts=settings.crawl_max_attempts,
+                )
+        if run.status not in {RunState.CANCELED, RunState.BLOCKED}:
+            for linked_url in result.collection_urls:
+                if (
+                    urlsplit(payload.collection_url).path != "/collections"
+                    and "ornament" not in urlsplit(linked_url).path.lower()
+                ):
+                    continue
+                target = canonical_url(linked_url)
+                enqueue(
+                    session,
+                    run,
+                    JobType.DISCOVER_COLLECTION,
+                    target,
+                    DiscoverCollectionPayload(collection_url=target, visited_cursors=[target]),
+                    priority=10,
                     max_attempts=settings.crawl_max_attempts,
                 )
         session.flush()

@@ -10,15 +10,29 @@ from datetime import timedelta
 from typing import Any
 from uuid import UUID
 
+import numpy as np
 from PIL import Image, ImageDraw
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.artwork import overlay, processors
+from app.artwork import (
+    blank_review,
+    mockup,
+    overlay,
+    part_review,
+    processors,
+    text_placement,
+)
 from app.artwork.assets import save_asset
 from app.artwork.budget import QuotaExceeded, reserve_image, settle_image
-from app.artwork.contracts import ArtworkPlanV1, Box, TaskGraphV1, TaskSpecV1
+from app.artwork.contracts import (
+    ArtworkPlanV1,
+    Box,
+    TaskGraphV1,
+    TaskSpecV1,
+    cutout_layer_ids,
+)
 from app.core.settings import Settings
 from app.imagegen.provider import (
     HostProvider,
@@ -27,6 +41,7 @@ from app.imagegen.provider import (
     ProviderError,
     probe_capabilities,
 )
+from app.intelligence.vision import analysis_image
 from app.models import (
     AppSetting,
     ArtworkAsset,
@@ -36,6 +51,7 @@ from app.models import (
     ArtworkTask,
     ArtworkTaskAttempt,
     ImageGeneration,
+    ProductImage,
     WorkflowRun,
     utcnow,
 )
@@ -52,11 +68,15 @@ EXECUTION_OPS = {
     "recolor",
     "mask",
     "photo_guide",
+    "source_reference",
     "fit_guide",
     "remove_bg",
+    "separate_layer",
     "align",
     "layout_only",
     "resolve_mockup",
+    "mockup_crop",
+    "mockup_compose",
 }
 TERMINAL = {"succeeded", "failed", "blocked", "ambiguous", "canceled", "skipped"}
 
@@ -120,8 +140,26 @@ def _fail(
 
 
 AMBIGUOUS_AUTO_RETRIES = 1
+# Muse failures that are usually a passing connection problem, and how many draws in all.
+TRANSIENT_MUSE_CODES = frozenset({"provider_error", "bridge_unreachable"})
+TRANSIENT_MUSE_ATTEMPTS = 3
+# Final failures of one part option that drop only that option from the package.
+LOCAL_OPTION_FAILURES = frozenset(
+    {"align_failed", "overlay_empty", "overlay_too_large", "part_rejected"}
+)
 # CPU failures that mean the drawn image is unusable: redraw it once.
-REGENERATE_CODES = {"align_failed", "overlay_empty", "overlay_too_large", "guide_slots_missing"}
+REGENERATE_CODES = {
+    "align_failed",
+    "overlay_empty",
+    "overlay_too_large",
+    "guide_slots_missing",
+    "variant_sheet",
+    "part_rejected",
+    "blank_not_clean",
+    "separation_empty",
+    "separation_too_large",
+    "separation_mismatch",
+}
 MUSE_PENDING = ("queued", "submitting", "running")
 
 
@@ -149,36 +187,47 @@ def _parents(
     return result
 
 
-def _own_generated(
-    session: Session, asset: ArtworkAsset, plan_id: UUID, visited: set[UUID] | None = None
-) -> bool:
-    visited = set() if visited is None else visited
-    if asset.plan_id != plan_id or asset.stale or asset.id in visited:
-        return False
-    visited = visited | {asset.id}
-    task = session.get(ArtworkTask, asset.task_id)
-    if task is None or task.state != "succeeded":
-        return False
-    if task.operation == "generate":
-        generation = session.get(ImageGeneration, task.image_generation_id)
-        return (
-            generation is not None
-            and generation.status == "succeeded"
-            and generation.provider in {"muse", "mock"}
-            and asset.rights.get("source") == "generated"
-            and any(o.get("key") == asset.storage_key for o in generation.outputs)
-        )
-    if task.operation == "photo_guide":
-        # Our own geometric layout guide (white canvas, grey photo slots): no third-party
-        # content, so it may be a Muse reference.
-        return asset.rights.get("source") == "own_layout_guide"
-    if not asset.parent_asset_ids:
-        return False
-    for parent_id in asset.parent_asset_ids:
-        parent = session.get(ArtworkAsset, UUID(str(parent_id)))
-        if parent is None or not _own_generated(session, parent, plan_id, visited):
-            return False
-    return True
+def _engrave_color(plan: ArtworkPlanV1) -> str:
+    """Engrave colour: the first text layer's colour, else the darkest palette colour."""
+    for item in sorted(plan.layers, key=lambda x: x.order):
+        if item.type == "text" and item.color:
+            return item.color
+    return min(
+        plan.art_direction.palette,
+        key=lambda c: sum(int(c[i : i + 2], 16) * w for i, w in ((1, 3), (3, 6), (5, 1))),
+    )
+
+
+def _scene_image(store: ObjectStore, parents: list[ArtworkAsset], keys: list[str]) -> bytes:
+    """The scene before its subject is erased: [text-erase, master] (lettering erased at full
+    resolution) or [base] (nothing to erase)."""
+    from app.artwork.text_measure import merge_erased
+
+    if keys[0].endswith("-text-erase") and len(parents) > 1:
+        return merge_erased(store.get(parents[1].storage_key), store.get(parents[0].storage_key))
+    return store.get(parents[0].storage_key)
+
+
+def _empty_scene(
+    store: ObjectStore, parents: list[ArtworkAsset], keys: list[str], key_hex: str | None
+) -> bytes:
+    """[subject-erase, master separation, *scene]: the scene with the subject erase edit taken
+    only inside the master subject's (grown, feathered) separation, at full resolution."""
+    scene = _scene_image(store, parents[2:], keys[2:])
+    # The scene chain starts with the image Muse separated the master subject from.
+    layer_png, _details = processors.separate_layer(
+        store.get(parents[1].storage_key), store.get(parents[2].storage_key), key_hex
+    )
+    alpha = np.asarray(processors._load(layer_png).getchannel("A"))
+    height, width = alpha.shape
+    grow = max(2, round(0.02 * min(width, height)))
+    return processors.masked_merge(scene, store.get(parents[0].storage_key), alpha, grow)
+
+
+def _key_hex(tasks: dict[str, ArtworkTask], separate_key: str) -> str | None:
+    """The key colour the separation edit was asked to paint."""
+    params = tasks[separate_key].spec.get("params", {})
+    return str(params["key_hex"]) if params.get("key_hex") else None
 
 
 def _cpu(
@@ -232,12 +281,63 @@ def _cpu(
             )
             meta.update(details)
     elif spec.operation == "normalize":
+        verdict = (task.usage or {}).get("part_review")
+        if spec.params.get("part_review_of") and isinstance(verdict, dict):
+            meta["part_review"] = verdict
+            if not verdict.get("ok", True):
+                # A defect a buyer would see: redraw the option (bounded by max_attempts).
+                raise processors.ProcessorError("part_rejected")
+        if spec.input_task_keys[0].endswith("-subject-erase"):
+            # The empty scene: lettering erased, then the swappable subject erased.
+            data = _empty_scene(
+                store, parents, spec.input_task_keys, _key_hex(tasks, spec.input_task_keys[1])
+            )
+            meta["lettering_erased"] = len(parents) > 3
+            meta["subject_erased"] = True
+        elif len(parents) > 1 and tasks[spec.input_task_keys[0]].task_key.endswith("-text-erase"):
+            from app.artwork.text_measure import merge_erased
+
+            # Keep the drawing's full resolution; only the lettering comes from the edit.
+            data = merge_erased(store.get(parents[1].storage_key), data)
+            meta["lettering_erased"] = True
         data, details = processors.normalize(data, target, fit=str(spec.params.get("fit", "cover")))
         meta.update(details)
+        # Input pixel -> layer pixel as (scale, dx, dy), kept up to date by later steps.
+        crop = details.get("crop") or [0, 0]
+        to_layer = [float(details["scale"]), -float(crop[0]), -float(crop[1])]
+        if (
+            plan.print_method == "shaped_cutout"
+            and layer is not None
+            and layer.id in cutout_layer_ids(plan)
+        ):
+            # The blank is cut along the art: its white backdrop becomes transparent.
+            data, cut = overlay.cutout_silhouette(data)
+            # The cut outline itself (rim, hanging tab, hole) is code-made, never drawn.
+            data, finish = overlay.finish_cut_shape(data, hanging=plan.hanging_hole)
+            meta["cutout"] = cut | finish
+            a, bx, by = finish.get("transform") or (1.0, 0.0, 0.0)
+            to_layer = [to_layer[0] * a, to_layer[1] * a + bx, to_layer[2] * a + by]
+        meta["input_to_layer"] = [round(v, 4) for v in to_layer]
+        if plan.print_method == "mono_engraving" and layer and layer.type in {"image", "choice"}:
+            # One-colour production: every drawn layer becomes a single-colour mark.
+            engrave = _engrave_color(plan)
+            data = processors.mono_engrave(data, engrave)
+            meta["mono_engrave"] = engrave
+        if spec.params.get("detect_sheet"):
+            sheet = processors.detect_variant_sheet(data)
+            if sheet and task.attempt < spec.max_attempts:
+                # Muse drew a sheet of variants instead of one design: draw it again.
+                raise processors.ProcessorError("variant_sheet")
+            if sheet:
+                meta["variant_sheet_suspected"] = sheet
     elif spec.operation == "recolor":
         protected = Image.new("RGBA", (plan.canvas.width, plan.canvas.height))
         draw = ImageDraw.Draw(protected)
+        # Only a photo slot keeps its pixels. Text sits ON the art, so the art under a
+        # text box changes colour like the rest (protecting it left unrecoloured patches).
         for region in plan.reserved_regions:
+            if region.kind != "photo":
+                continue
             b = region.box
             draw.rectangle((b.x, b.y, b.x + b.w - 1, b.y + b.h - 1), fill=(255, 255, 255, 255))
         if spec.output_box:
@@ -247,9 +347,29 @@ def _cpu(
         if color is None and layer:
             color = next((o.color_hex for o in layer.options if o.key == spec.option_key), None)
         if spec.params.get("recolor_mode") == "lab":
-            data = overlay.recolor_lab(data, str(color))
+            data = overlay.recolor_lab(data, str(color), protected_mask=processors._png(protected))
         else:
-            data = processors.recolor(data, str(color), protected_mask=processors._png(protected))
+            # The option's master colour says which colour of the art the choice changes.
+            source_hex = (
+                next(
+                    (
+                        o.color_hex
+                        for o in layer.options
+                        if o.derivation != "recolor" and o.color_hex
+                    ),
+                    None,
+                )
+                if layer
+                else None
+            )
+            if source_hex:
+                data = processors.recolor_from(
+                    data, source_hex, str(color), protected_mask=processors._png(protected)
+                )
+            else:
+                data = processors.recolor(
+                    data, str(color), protected_mask=processors._png(protected)
+                )
     elif spec.operation == "mask":
         box = spec.output_box or (layer.box if layer else None)
         if box is None:
@@ -269,6 +389,50 @@ def _cpu(
                 if item.box is not None
             ],
         )
+    elif spec.operation == "source_reference":
+        source_image = session.get(ProductImage, UUID(str(spec.params.get("product_image_id"))))
+        if source_image is None or not source_image.storage_key:
+            raise processors.ProcessorError("source_image_missing")
+        # A resized copy of the crawled photo: a Muse reference only, never a layer.
+        data = analysis_image(store.get(source_image.storage_key)).data
+        meta["product_image_id"] = str(source_image.id)
+    elif spec.operation == "mockup_crop":
+        data, details = _mockup_crop(session, store, spec)
+        meta.update(details)
+    elif spec.operation == "mockup_compose":
+        outputs, template = _mockup_compose(session, store, task, spec, plan, parents)
+        for name, content in template.items():
+            save_asset(
+                session,
+                store,
+                task,
+                content,
+                parents=parents,
+                provenance={**meta, "template_file": name},
+                rights={"source": "source_reference", "use": "mockup_only"},
+                mime="application/json"
+                if name.endswith(".json")
+                else "image/jpeg"
+                if name.endswith(".jpg")
+                else "image/png",
+                role="mockup_template",
+            )
+        for label, rendered in outputs:
+            save_asset(
+                session,
+                store,
+                task,
+                rendered,
+                parents=parents,
+                provenance={**meta, "label": label},
+                rights={"source": "source_reference", "use": "mockup_only"},
+                mime="image/jpeg",
+            )
+        task.state = "succeeded"
+        task.blocked_reason = task.root_task_key = None
+        task.finished_at = utcnow()
+        _snapshot(session, task)
+        return
     elif spec.operation == "fit_guide":
         frame = spec.output_box or Box(x=0, y=0, w=plan.canvas.width, h=plan.canvas.height)
         data, details = overlay.fit_to_guide(
@@ -291,6 +455,15 @@ def _cpu(
             feather_px=int(str(spec.params.get("feather_px", 1))),
         )
         meta.update(details)
+    elif spec.operation == "separate_layer":
+        # Inputs: [separation, option image]; the master's option image is the scene start
+        # (the image Muse was given), every other option's is its own swap edit.
+        data, details = processors.separate_layer(
+            data, store.get(parents[1].storage_key), str(spec.params.get("key_hex") or "") or None
+        )
+        meta.update(details)
+        data, norm = processors.normalize(data, target, fit="cover")
+        meta.update(norm)
     elif spec.operation == "align":
         box = spec.output_box or (layer.box if layer else None)
         if box is None:
@@ -300,6 +473,22 @@ def _cpu(
     elif spec.operation == "layout_only":
         if layer is None:
             raise processors.ProcessorError("text_layer_missing")
+        placement = (task.usage or {}).get("text_placement")
+        if isinstance(placement, dict):
+            try:
+                layer = text_placement.apply_placement(
+                    layer, placement, plan.canvas.width, plan.canvas.height
+                )
+                # The measured box (and font) may be smaller than planned: the longest
+                # text the buyer may type still prints at a legible size.
+                from app.artwork.composer import fit_max_length
+
+                layer = fit_max_length(layer, plan.print.dpi)
+                meta["placement"] = "gemini"
+            except ValueError as exc:  # invalid answer: the plan's layout still renders
+                meta["placement"] = "plan:" + type(exc).__name__
+        else:
+            meta["placement"] = "plan:" + str((task.usage or {}).get("text_placement_reason"))
         data = json.dumps(
             processors.layout_text(layer), sort_keys=True, separators=(",", ":")
         ).encode()
@@ -323,6 +512,8 @@ def _cpu(
         rights=(
             {"source": "own_layout_guide"}
             if spec.operation == "photo_guide"
+            else {"source": "source_reference"}
+            if spec.operation in {"source_reference", "mockup_crop"}
             else {**(parents[0].rights if parents else {}), "source": "processed"}
         ),
         mime=mime,
@@ -331,6 +522,158 @@ def _cpu(
     task.blocked_reason = task.root_task_key = None
     task.finished_at = utcnow()
     _snapshot(session, task)
+
+
+def _mockup_photo(session: Session, store: ObjectStore, spec: TaskSpecV1) -> Any:
+    source_image = session.get(ProductImage, UUID(str(spec.params.get("product_image_id"))))
+    if source_image is None or not source_image.storage_key:
+        raise processors.ProcessorError("source_image_missing")
+    try:
+        return source_image, mockup.load_photo(store.get(source_image.storage_key))
+    except mockup.MockupError as exc:
+        raise processors.ProcessorError(str(exc)) from None
+
+
+def _mockup_crop(
+    session: Session, store: ObjectStore, spec: TaskSpecV1
+) -> tuple[bytes, dict[str, Any]]:
+    source_image, photo = _mockup_photo(session, store, spec)
+    height, width = photo.shape[:2]
+    box = spec.params.get("box")
+    if not isinstance(box, dict):
+        raise processors.ProcessorError("mockup_box_missing")
+    rect = mockup.box_to_px(box, width, height)
+    crop = mockup.crop_rect(rect, width, height, float(str(spec.params.get("margin", 0.35))))
+    data = mockup.encode_png(mockup.crop(photo, crop))
+    return data, {
+        "product_image_id": str(source_image.id),
+        "photo_size": [width, height],
+        "box_rect": list(rect),
+        "crop_rect": list(crop),
+    }
+
+
+def _mockup_compose(
+    session: Session,
+    store: ObjectStore,
+    task: ArtworkTask,
+    spec: TaskSpecV1,
+    plan: ArtworkPlanV1,
+    parents: list[ArtworkAsset],
+) -> tuple[list[tuple[str, bytes]], dict[str, bytes]]:
+    """Cleaned crop pasted back, a layer-stack template, then mockups (<= 6 images).
+
+    The template (base, print-area mask, shade, light) is what the live preview stacks;
+    each mockup is that stack with one set of choices in the design slot.
+    """
+    import re
+
+    from app.artwork.composer import compose, preview_inputs
+    from app.artwork.qa import load_layers
+
+    cleaned_asset, crop_asset = parents[0], parents[1]
+    details = crop_asset.provenance or {}
+    try:
+        crop = tuple(int(v) for v in details["crop_rect"])
+        box_rect = tuple(int(v) for v in details["box_rect"])
+        size = tuple(int(v) for v in details["photo_size"])
+        _image, photo = _mockup_photo(session, store, spec)
+        if (photo.shape[1], photo.shape[0]) != size or len(crop) != 4 or len(box_rect) != 4:
+            raise processors.ProcessorError("mockup_geometry_mismatch")
+        cleaned = mockup.load_photo(store.get(cleaned_asset.storage_key), max_side=9000)
+        base, _method = mockup.paste_back(photo, cleaned, crop)
+        quad_points = spec.params.get("quad")
+        shape = str(spec.params.get("shape") or "rectangle")
+        coverage = str(spec.params.get("coverage") or "full_face")
+        quad = mockup.quad_px(
+            [int(str(v)) for v in quad_points] if isinstance(quad_points, list) else None,
+            box_rect,
+            size[0],
+            size[1],
+        )
+        mask_override = None
+        if coverage == "full_face":
+            # Gemini's corners are approximate: trace the real face and fit its shape.
+            quad, mask_override, snap = mockup.snap_print_area(base, quad, shape)
+            task.usage = {**(task.usage or {}), "print_area": snap}
+        verdict = (task.usage or {}).get("blank_review")
+        clean = not isinstance(verdict, dict) or verdict.get("clean", True) is not False
+        if not clean and task.attempt < max(2, spec.max_attempts):
+            raise processors.ProcessorError("blank_not_clean")  # Muse draws the blank again
+        cx, cy, cw, ch = crop
+        hardware = [
+            (
+                round(cx + x * cw),
+                round(cy + y * ch),
+                max(1, round(w * cw)),
+                max(1, round(h * ch)),
+            )
+            for x, y, w, h in blank_review.hardware_boxes(verdict)
+        ]
+        template = mockup.build_template(
+            base,
+            quad,
+            shape,
+            float(str(spec.params.get("corner_radius") or 0.12)),
+            coverage,
+            str(spec.params.get("technique", "printed")),
+            str(spec.params.get("color_hex") or "") or None,
+            mask_override,
+            inset=mockup.PRINT_INSET if coverage == "full_face" else 0.0,
+            hardware=hardware,
+            edge_hex=str(spec.params.get("edge_hex") or "") or None,
+            gloss=str(spec.params.get("gloss") or "satin"),
+            # Still not clean after the redraws: paint the face as bare material; a blank
+            # Gemini judged clean keeps Muse's own surface (bevel, gloss, texture).
+            rebuild=True
+            if not clean
+            else False
+            if isinstance(verdict, dict) and verdict.get("reason") == "reviewed"
+            else None,
+        )
+        task.usage = {
+            **(task.usage or {}),
+            "mockup_template": {
+                k: template["spec"][k]
+                for k in ("substrate", "surface_rebuilt", "leftover_share", "inset")
+            }
+            | {"hardware_boxes": len(hardware)},
+        }
+    except (KeyError, TypeError, mockup.MockupError) as exc:
+        raise processors.ProcessorError("mockup_inputs_invalid") from exc
+    _row, _plan, _assets, layers = load_layers(session, store, task.plan_id)
+    inputs = preview_inputs(layers)
+    cases: list[tuple[str, dict[str, str]]] = [("default", inputs["choices"])]
+    # Vary the first choice that changes the design itself; background choices come last
+    # because on a real product photo the product's own surface replaces them.
+    choice_layers = sorted(
+        (item for item in layers if item.spec.type == "choice" and len(item.spec.options) > 1),
+        key=lambda item: ("background" in item.spec.role, item.spec.order),
+    )
+    if choice_layers:
+        first = choice_layers[0].spec
+        cases.extend(
+            (f"{first.id}-{option.key}", {**inputs["choices"], first.id: option.key})
+            for option in first.options
+            if option.key != inputs["choices"].get(first.id)
+        )
+    limit = int(str(spec.params.get("max_mockups", 6)))
+    results: list[tuple[str, bytes]] = []
+    for label, choices in cases[:limit]:
+        try:
+            artwork = compose(
+                layers, plan.canvas, choices=choices, texts=inputs["texts"], photo="none"
+            )
+            image = mockup.render_stack(base, template, artwork)
+        except (ValueError, KeyError):
+            continue  # one broken option never costs the other mockups
+        name = re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-")[:36] or "mockup"
+        if name in {existing for existing, _ in results}:
+            name = f"{name}-{len(results) + 1}"
+        results.append((name, image))
+    if not results:
+        raise processors.ProcessorError("mockup_compose_failed")
+    return results, mockup.template_files(base, template)
 
 
 # A multi-image generation waits this long (from submission) for the Gemini pick.
@@ -482,6 +825,14 @@ def _observe(session: Session, store: ObjectStore, task: ArtworkTask) -> None:
             task.image_generation_id = None
             task.available_at = utcnow() + timedelta(seconds=60 * task.attempt)
             _snapshot(session, task, code, retryable=True)
+        elif code in TRANSIENT_MUSE_CODES and task.attempt < TRANSIENT_MUSE_ATTEMPTS:
+            # Muse drops its connection now and then: wait a minute or two and draw again
+            # (bounded), instead of leaving the whole design waiting on one image.
+            task.state = "retry_wait"
+            task.blocked_reason = code
+            task.image_generation_id = None
+            task.available_at = utcnow() + timedelta(seconds=60 * task.attempt)
+            _snapshot(session, task, code, retryable=True)
         elif code in {"needs_login", "BLOCKED_MUSE_AUTH"}:
             task.state = "blocked"
             task.blocked_reason = "BLOCKED_MUSE_AUTH"
@@ -510,6 +861,9 @@ async def tick_plan(
     if image_provider_kind not in {"muse", "mock"}:
         raise ValueError("unknown image provider")
     await pick_candidates(sessions, settings, store, plan_id, vision)
+    await text_placement.place_pending_texts(sessions, settings, store, plan_id, vision)
+    await part_review.review_pending_parts(sessions, settings, store, plan_id, vision)
+    await blank_review.review_pending_blanks(sessions, settings, store, plan_id, vision)
     # Probe outside the transaction, only if a generation is ready for submission.
     with sessions() as session:
         probe_tasks = list(
@@ -603,16 +957,41 @@ async def tick_plan(
                         else "output_invalid",
                     )
                 continue
+            root = tasks.get(task.root_task_key or "")
+            if (
+                task.state == "blocked"
+                and root is not None
+                and root.blocked_reason in LOCAL_OPTION_FAILURES
+                and root.option_key is not None
+                and root.layer_id != task.layer_id
+            ):
+                # Blocked only by a part option that is now dropped: wait again (older
+                # runs blocked whole-plan steps on it).
+                task.state = "waiting_dependencies"
+                task.blocked_reason = task.root_task_key = None
             if task.state in TERMINAL:
                 continue
             if canceled:
                 task.state = "canceled"
                 continue
+            # One part option that failed for good is dropped from the package; it only
+            # blocks its own layer's tasks (e.g. its colours), never whole-plan steps such
+            # as text placement, the mockup or QA.
+            dropped = {
+                d
+                for d in spec.depends_on
+                if tasks[d].state in {"failed", "blocked"}
+                and tasks[d].blocked_reason in LOCAL_OPTION_FAILURES
+                and tasks[d].layer_id is not None
+                and tasks[d].option_key is not None
+                and tasks[d].layer_id != task.layer_id
+            }
             failed = next(
                 (
                     tasks[d]
                     for d in spec.depends_on
-                    if tasks[d].state in {"failed", "blocked", "canceled", "ambiguous", "skipped"}
+                    if d not in dropped
+                    and tasks[d].state in {"failed", "blocked", "canceled", "ambiguous", "skipped"}
                 ),
                 None,
             )
@@ -621,12 +1000,22 @@ async def tick_plan(
                 task.root_task_key = failed.root_task_key or failed.task_key
                 task.blocked_reason = failed.blocked_reason or "dependency_failed"
                 continue
-            if any(tasks[d].state != "succeeded" for d in spec.depends_on):
+            if any(tasks[d].state != "succeeded" for d in spec.depends_on if d not in dropped):
                 task.state = "waiting_dependencies"
                 continue
             if task.available_at > utcnow():
                 continue
             task.state = "queued"
+            if spec.params.get("place_text") and "text_placement" not in (task.usage or {}):
+                continue  # placed on the finished art first (next tick, outside the transaction)
+            if spec.params.get("part_review_of") and not part_review.verdict_current(
+                session, task, tasks
+            ):
+                continue  # Gemini judges the extracted option first (next tick)
+            if spec.params.get("blank_review_of") and not blank_review.verdict_current(
+                session, task, tasks
+            ):
+                continue  # Gemini checks the blank product first (next tick)
             if spec.operation == "generate":
                 if caps is None and probe_error is None:
                     # Dependencies may have completed during this tick. Probe
@@ -636,7 +1025,7 @@ async def tick_plan(
                     refs = _parents(session, task, spec.reference_task_keys, tasks)
                 except processors.ProcessorError:
                     task.state = "blocked"
-                    task.blocked_reason = "BLOCKED_RIGHTS"
+                    task.blocked_reason = "input_not_ready"
                     task.root_task_key = task.task_key
                     continue
                 # No capability gating: Muse decides. Only the host's 4-reference
@@ -645,10 +1034,6 @@ async def tick_plan(
                     task.state = "blocked"
                     task.blocked_reason = probe_error or "too_many_references"
                     task.root_task_key = task.task_key
-                    continue
-                if any(not _own_generated(session, a, plan_id) for a in refs):
-                    task.state = "blocked"
-                    task.blocked_reason = "BLOCKED_RIGHTS"
                     continue
                 allowed_refs = (
                     [str(spec.params["probe_of"])]
@@ -684,7 +1069,10 @@ async def tick_plan(
                     provider=image_provider_kind,
                     prompt=prompt,
                     mode="reference" if refs else "text",
-                    repeat=int(str(spec.params.get("candidates") or 1)),
+                    # Muse can drop several heavy jobs sent at once: cap per-submission copies.
+                    repeat=min(
+                        int(str(spec.params.get("candidates") or 1)), settings.muse_max_repeat
+                    ),
                     request_hash=task.request_hash,
                     data_origin=run.data_origin,
                     reference_key=json.dumps([a.storage_key for a in refs]) if refs else None,
@@ -707,7 +1095,7 @@ async def tick_plan(
                     if (
                         spec.params.get("regenerate_task_key")
                         and str(exc) in REGENERATE_CODES
-                        and task.attempt < 2
+                        and task.attempt < max(2, spec.max_attempts)
                     ):
                         task.state = "failed"
                         task.finished_at = utcnow()
@@ -752,7 +1140,14 @@ async def tick_plan(
                     )
         session.flush()
         execution = [t for t in tasks.values() if t.operation in EXECUTION_OPS]
-        counts = dict(Counter(t.state for t in execution))
+        # Advisory tasks (product mockups) never fail the package: a failed, blocked or
+        # ambiguous one counts as skipped and raises no blocker.
+        advisory = [t for t in execution if t.spec.get("params", {}).get("advisory")]
+        advisory_keys = {t.task_key for t in advisory}
+        counts = dict(Counter(t.state for t in execution if t.task_key not in advisory_keys))
+        for t in advisory:
+            state = "skipped" if t.state in {"failed", "blocked", "ambiguous"} else t.state
+            counts[state] = counts.get(state, 0) + 1
         # Local option failures are visible in QA and persisted task counters,
         # but do not stop the workflow from exporting other valid options.
         if any(layer.role == "base_character" for layer in plan.layers):
@@ -760,7 +1155,7 @@ async def tick_plan(
                 t
                 for t in execution
                 if t.state in {"failed", "blocked"}
-                and t.blocked_reason in {"align_failed", "overlay_empty", "overlay_too_large"}
+                and t.blocked_reason in LOCAL_OPTION_FAILURES
                 and t.layer_id is not None
                 and t.option_key is not None
             ]
@@ -772,14 +1167,18 @@ async def tick_plan(
             (
                 BlockerCode(str(t.blocked_reason))
                 for t in execution
-                if t.state == "blocked" and t.blocked_reason in BlockerCode._value2member_map_
+                if t.task_key not in advisory_keys
+                and t.state == "blocked"
+                and t.blocked_reason in BlockerCode._value2member_map_
             ),
             None,
         )
         return ExecutorTickResult(
             done=all(t.state in TERMINAL for t in execution),
             blocked=blocker,
-            ambiguous=any(t.state == "ambiguous" for t in execution),
+            ambiguous=any(
+                t.state == "ambiguous" for t in execution if t.task_key not in advisory_keys
+            ),
             counters=counts,
         )
 
@@ -830,7 +1229,11 @@ def retry_task(
         task.finished_at = task.started_at = task.lease_until = None
         task.lease_owner = None
         task.available_at = utcnow()
-        task.usage = {**task.usage, "retry_actor": actor}
+        # Redrawn layers change the art, so text is placed again on the new art.
+        task.usage = {
+            **{k: v for k, v in task.usage.items() if not k.startswith("text_placement")},
+            "retry_actor": actor,
+        }
     for asset in session.scalars(
         select(ArtworkAsset).where(ArtworkAsset.task_id.in_([tasks[k].id for k in invalid]))
     ):

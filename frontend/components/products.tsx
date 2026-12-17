@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import Image from "next/image";
 import { ProductFilters } from "./product-filters";
 import { useQuery } from "@tanstack/react-query";
 import { queries, type ProductQuery, type Schema } from "@/lib/api/queries";
@@ -32,6 +33,20 @@ export function productQuery(params: URLSearchParams): ProductQuery {
     source_id: params.get("source_id"),
     collection_id: params.get("collection_id"),
     q: params.get("q"),
+    tag: params.get("tag"),
+    has_photo_upload: params.has("has_photo_upload")
+      ? params.get("has_photo_upload") === "true"
+      : undefined,
+    is_prompt_eligible: params.has("is_prompt_eligible")
+      ? params.get("is_prompt_eligible") === "true"
+      : undefined,
+    personalization_kind: choice(params.get("personalization_kind"), [
+      "choices_and_text",
+      "text_only",
+      "choices_only",
+      "photo_upload",
+      "none",
+    ]),
     product_type: params.get("product_type"),
     material: params.get("material"),
     shape: params.get("shape"),
@@ -88,7 +103,15 @@ function ProductFacts({ product: p }: { product: Schema<"ProductListItem"> }) {
       <div className="flex flex-wrap gap-1">
         <Badge status={p.extraction_status} />
         <Badge status={p.personalization_coverage} />
+        {p.has_photo_upload ? (
+          <span className="badge badge-warn">Upload Photo (Loại)</span>
+        ) : p.is_prompt_eligible ? (
+          <span className="badge badge-ok">Hợp lệ tạo prompt</span>
+        ) : null}
       </div>
+      {!!p.product_tags?.length && (
+        <p className="text-xs text-neutral-600">{p.product_tags.join(" · ")}</p>
+      )}
       {p.merge_conflict && (
         <p className="text-xs text-red-800">
           Xung đột định danh · cần kiểm tra bằng chứng
@@ -111,7 +134,18 @@ export function ProductCard({
         href={`/products/${p.id}`}
         aria-label={`Xem ${p.title ?? "sản phẩm"}`}
       >
-        <ImagePlaceholder image={p.hero_image} title={p.title} />
+        {p.thumbnail_url ? (
+          <Image
+            src={p.thumbnail_url}
+            alt={p.title ?? "Ornament"}
+            width={400}
+            height={400}
+            unoptimized
+            className="aspect-square w-full object-contain"
+          />
+        ) : (
+          <ImagePlaceholder image={p.hero_image} title={p.title} />
+        )}
       </Link>
       <div className="flex items-center justify-between gap-1">
         <Badge status={p.data_origin} />

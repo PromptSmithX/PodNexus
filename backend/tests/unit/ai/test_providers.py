@@ -59,7 +59,7 @@ async def test_gemini_request_shape_and_usage():
     req = VisionRequest(
         **request()
         .model_copy(update={"response_json_schema": Response.model_json_schema()})
-        .model_dump(),
+        .model_dump(exclude={"images"}),
         images=[ProviderImage(data=b"image-bytes", mime="image/png")],
     )
     result = await provider.analyze(req)
@@ -83,6 +83,28 @@ async def test_gemini_request_shape_and_usage():
     assert result.parsed_json == {"observation": {"label": "result"}}
     assert result.usage.input_tokens == 14 and result.usage.output_tokens == 9
     assert result.latency_ms >= 0 and result.finish_reason == "STOP"
+
+
+async def test_gemini_structured_request_attaches_images():
+    fake, call = client(
+        SimpleNamespace(
+            text='{"label":"result"}',
+            prompt_feedback=None,
+            candidates=[SimpleNamespace(finish_reason=SimpleNamespace(value="STOP"))],
+            usage_metadata=SimpleNamespace(prompt_token_count=1, candidates_token_count=1),
+        )
+    )
+    provider = GeminiProvider(api_key="never-sent-test-key", model="test-model", client=fake)
+    req = request().model_copy(
+        update={"images": [ProviderImage(data=b"source-photo", mime="image/jpeg")]}
+    )
+    await provider.generate(req)
+    parts = call.call_args.kwargs["contents"][0].parts
+    assert len(parts) == 2
+    assert parts[1].inline_data.data == b"source-photo"
+    assert parts[1].inline_data.mime_type == "image/jpeg"
+    await provider.generate(request())
+    assert len(call.call_args.kwargs["contents"][0].parts) == 1
 
 
 @pytest.mark.parametrize(
@@ -231,6 +253,19 @@ async def test_sdk_quota_retry_after_and_httpx2_mapping():
     quota = errors.ClientError(
         429, {"error": {"details": [{"@type": "type.googleapis.com/google.rpc.QuotaFailure"}]}}
     )
+    per_minute = errors.ClientError(
+        429,
+        {
+            "error": {
+                "details": [
+                    {
+                        "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+                        "violations": [{"quotaId": "GenerateRequestsPerMinutePerProjectPerModel"}],
+                    }
+                ]
+            }
+        },
+    )
     rate = errors.ClientError(
         429,
         {"error": {"message": "limited"}},
@@ -238,6 +273,7 @@ async def test_sdk_quota_retry_after_and_httpx2_mapping():
     )
     for error, code in [
         (quota, "quota"),
+        (per_minute, "rate_limited"),
         (rate, "rate_limited"),
         (httpx2.ConnectError("private host"), "network"),
         (httpx2.ReadTimeout("private host"), "timeout"),

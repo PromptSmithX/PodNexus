@@ -13,6 +13,7 @@ from app.artwork.assets import asset_view, task_view
 from app.artwork.composer import compose
 from app.artwork.contracts import ArtworkPlanV1, QAReportV1
 from app.artwork.executor import retry_task
+from app.artwork.fonts_registry import APPROVED_FONTS
 from app.artwork.qa import load_layers
 from app.core.settings import Settings, get_settings
 from app.db import get_session
@@ -31,6 +32,9 @@ from app.schemas.artwork_api import (
     ArtworkPlanViewV1,
     ArtworkPreviewV1,
     ArtworkRetryV1,
+    ArtworkStackLayerV1,
+    ArtworkStackMockupV1,
+    ArtworkStackV1,
     ArtworkTaskViewV1,
     QAReportViewV1,
 )
@@ -208,6 +212,131 @@ def get_artwork_qa(id: UUID, session: DB) -> QAReportViewV1 | JSONResponse:
         rules_version=qa.rules_version,
         report=QAReportV1.model_validate(qa.report),
     )
+
+
+@router.get("/ideas/{id}/artwork-stack", response_model=ArtworkStackV1, responses=STUB_ERRORS)
+def get_artwork_stack(id: UUID, session: DB, settings: Config) -> ArtworkStackV1 | JSONResponse:
+    """Everything the browser needs to stack the layers itself, like a storefront preview."""
+    import json
+
+    from app.artwork.composer import preview_inputs
+
+    plan = idea_plan(session, id)
+    if plan is None:
+        return _error("plan_missing")
+    store = LocalObjectStore(settings.object_storage_path)
+    try:
+        _row, plan_v1, _assets, layers = load_layers(session, store, plan.id)
+    except (ValueError, FileNotFoundError):
+        return _error("plan_missing")
+    samples = preview_inputs(layers)["texts"]
+    stack_layers = [
+        ArtworkStackLayerV1(
+            spec=item.spec,
+            asset_id=item.asset_ids.get("") if item.spec.type != "choice" else None,
+            option_asset_ids={k: v for k, v in item.asset_ids.items() if k},
+            sample_text=samples.get(item.spec.id),
+        )
+        for item in sorted(layers, key=lambda item: item.spec.order)
+    ]
+    fonts = {
+        item.spec.font_id: f"/api/v1/artwork-fonts/{item.spec.font_id}"
+        for item in layers
+        if item.spec.type == "text" and item.spec.font_id in APPROVED_FONTS
+    }
+    files: dict[str, str] = {}
+    template: dict[str, object] | None = None
+    for asset in session.scalars(
+        select(ArtworkAsset)
+        .where(
+            ArtworkAsset.plan_id == plan.id,
+            ArtworkAsset.role == "mockup_template",
+            ArtworkAsset.stale.is_(False),
+        )
+        .order_by(ArtworkAsset.created_at, ArtworkAsset.id)
+    ):
+        name = str(asset.provenance.get("template_file", ""))
+        if name == "template.json":
+            try:
+                template = json.loads(store.get(asset.storage_key))
+            except (ValueError, FileNotFoundError):
+                template = None
+        elif name:
+            files[name] = str(asset.id)
+    return ArtworkStackV1(
+        plan_id=plan.id,
+        canvas=plan_v1.canvas,
+        layers=stack_layers,
+        fonts=fonts,
+        mockup=ArtworkStackMockupV1.model_validate({"template": template, "files": files})
+        if template
+        else None,
+    )
+
+
+@router.get(
+    "/artwork-fonts/{font_id}",
+    response_class=Response,
+    responses={
+        **STUB_ERRORS,
+        200: {"content": {"font/ttf": {"schema": {"type": "string", "format": "binary"}}}},
+    },
+)
+def get_artwork_font(font_id: str) -> Response:
+    font = APPROVED_FONTS.get(font_id)
+    if font is None:
+        return _error("font_missing")
+    return Response(
+        font["ttf_path"].read_bytes(),
+        media_type="font/ttf",
+        headers={"Cache-Control": "max-age=86400", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@router.post(
+    "/ideas/{id}/artwork-mockup",
+    response_class=Response,
+    responses={
+        **STUB_ERRORS,
+        200: {"content": {"image/jpeg": {"schema": {"type": "string", "format": "binary"}}}},
+    },
+)
+def post_artwork_mockup(
+    id: UUID, body: ArtworkPreviewV1, session: DB, settings: Config
+) -> Response:
+    """The product mockup for these choices, rendered exactly like the packaged mockups."""
+    from app.artwork import mockup
+
+    plan = idea_plan(session, id)
+    if plan is None:
+        return artwork_error("plan_not_found", "Chưa có kế hoạch artwork.")
+    store = LocalObjectStore(settings.object_storage_path)
+    files = {
+        str(asset.provenance.get("template_file", "")): store.get(asset.storage_key)
+        for asset in session.scalars(
+            select(ArtworkAsset)
+            .where(
+                ArtworkAsset.plan_id == plan.id,
+                ArtworkAsset.role == "mockup_template",
+                ArtworkAsset.stale.is_(False),
+            )
+            .order_by(ArtworkAsset.created_at, ArtworkAsset.id)
+        )
+    }
+    try:
+        base, template = mockup.load_template(files)
+        _, parsed, _, layers = load_layers(session, store, plan.id)
+        artwork = compose(
+            layers, parsed.canvas, choices=body.choices, texts=body.texts, photo=body.photo
+        )
+        data = mockup.render_stack(base, template, artwork)
+    except mockup.MockupError:
+        return artwork_error("mockup_missing", "Chưa có mockup dạng lớp cho kế hoạch này.")
+    except (ValueError, OSError, KeyError):
+        return artwork_error(
+            "invalid_preview", "Lựa chọn, văn bản hoặc tài nguyên không hợp lệ.", 422
+        )
+    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 @router.post(

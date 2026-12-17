@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -29,6 +29,13 @@ from app.models import (
     SourceEvidence,
     utcnow,
 )
+from app.models import (
+    PersonalizationField as FieldRow,
+)
+from app.models import (
+    PersonalizationOption as OptionRow,
+)
+from app.personalization import clean_schema
 from app.schemas.api import DEFAULT_RETENTION_POLICY, RetentionPolicy
 from app.schemas.enums import Coverage, CrawlLevel, ExtractionStatus
 from app.schemas.extraction import (
@@ -36,6 +43,8 @@ from app.schemas.extraction import (
     EvidenceItem,
     ExtractedProduct,
     MarketSignals,
+    PersonalizationOption,
+    PersonalizationResult,
     PersonalizationSchema,
     context_key,
 )
@@ -272,6 +281,8 @@ class CatalogRepository:
         if data.captured_at is None:
             raise ValueError("discovery capture time is required")
         product, created = self.identity(run, data, data.captured_at)
+        if data.thumbnail_url and not product.thumbnail_url:
+            product.thumbnail_url = data.thumbnail_url
         statement = insert(ProductCollection).values(
             product_id=product.id,
             collection_id=collection.id,
@@ -421,6 +432,7 @@ class CatalogRepository:
                 "vendor",
                 "source_product_type",
                 "tags",
+                "thumbnail_url",
                 "published_at",
                 "has_personalization",
                 "parser_version",
@@ -428,6 +440,8 @@ class CatalogRepository:
             },
         )
         merge_non_null(product, values, product)
+        if data.product_tags or data.tags:
+            product.product_tags = list(dict.fromkeys(data.product_tags or data.tags or []))
         product.market_context = data.market_context.model_dump(mode="json")
         product.missing_fields = data.missing_fields
         for item in data.diagnostics:
@@ -548,6 +562,7 @@ class CatalogRepository:
         self.session.execute(
             select(MarketProduct.id).where(MarketProduct.id == product.id).with_for_update()
         )
+        schema = clean_schema(schema)
         payload = schema.model_dump(mode="json")
         self.validate_references(product, payload)
         latest = self.session.scalars(
@@ -607,6 +622,17 @@ class CatalogRepository:
                             )
             payload["fields"] = list(new_fields.values())
 
+        schema_cleaned = clean_schema(PersonalizationSchema.model_validate(payload))
+        payload = schema_cleaned.model_dump(mode="json")
+        product.has_photo_upload = schema_cleaned.has_photo_upload
+        product.is_prompt_eligible = schema_cleaned.is_prompt_eligible
+        product.personalization_kind = schema_cleaned.personalization_kind
+        if isinstance(schema, PersonalizationResult) and schema.product_tags:
+            merged_tags = list(dict.fromkeys([*(product.product_tags or []), *schema.product_tags]))
+            product.product_tags = merged_tags
+            product.tags = merged_tags
+        self.replace_personalization_tree(product, schema_cleaned)
+
         # Evidence UUIDs change per observation; version the observed content, not its provenance.
         def without_evidence(value: Any) -> Any:
             if isinstance(value, dict):
@@ -626,15 +652,91 @@ class CatalogRepository:
             product_id=product.id,
             version=latest.version + 1 if latest else 1,
             schema=payload,
-            coverage=schema.coverage,
+            coverage=schema_cleaned.coverage,
             captured_at=captured_at,
             content_hash=digest,
             evidence_ids=payload["evidence_ids"],
         )
-        merge_non_null(product, {"has_personalization": schema.has_personalization}, product)
+        merge_non_null(
+            product, {"has_personalization": schema_cleaned.has_personalization}, product
+        )
         self.session.add(config)
         self.session.flush()
         return config
+
+    def replace_personalization_tree(
+        self, product: MarketProduct, schema: PersonalizationSchema
+    ) -> None:
+        """Replace both normalized tables under the caller's product row lock."""
+        self.session.execute(delete(FieldRow).where(FieldRow.product_id == product.id))
+        rows: dict[str, FieldRow] = {}
+        options: dict[tuple[str, str], OptionRow] = {}
+        allowed = {
+            "repeater_count",
+            "choice",
+            "image_swatch",
+            "text",
+            "textarea",
+            "checkbox",
+            "file",
+            "select",
+            "radio",
+            "unknown",
+        }
+        for order, field in enumerate(schema.fields):
+            field_type = {
+                "image_choice": "image_swatch",
+                "color_swatch": "image_swatch",
+                "image_radio": "radio",
+            }.get(field.type, field.type)
+            row = FieldRow(
+                product_id=product.id,
+                field_key=field.key,
+                label=field.label_raw or field.key,
+                field_type=field_type if field_type in allowed else "unknown",
+                is_repeatable=field.is_repeatable,
+                repeat_min=field.repeat_min,
+                repeat_max=field.repeat_max,
+                required=field.required,
+                max_length=field.max_length,
+                default_value=str(field.default_value) if field.default_value is not None else None,
+                placeholder=field.placeholder,
+                display_order=order,
+            )
+            rows[field.key] = row
+            self.session.add(row)
+        self.session.flush()
+        for field in schema.fields:
+            for order, raw in enumerate(field.options or []):
+                option = (
+                    raw
+                    if isinstance(raw, PersonalizationOption)
+                    else PersonalizationOption(value_raw=raw, label_raw=str(raw))
+                )
+                key = option.option_key or str(option.value_raw)
+                if (field.key, key) in options:
+                    continue
+                row_option = OptionRow(
+                    field_id=rows[field.key].id,
+                    option_key=key,
+                    label=option.label_raw or str(option.value_raw),
+                    image_url=option.image_url,
+                    color_hex=option.color_hex,
+                    is_default=option.is_default,
+                    display_order=order,
+                )
+                self.session.add(row_option)
+                options[(field.key, key)] = row_option
+        self.session.flush()
+        for field in schema.fields:
+            row = rows[field.key]
+            parent = options.get((field.parent_field_key or "", field.parent_option_key or ""))
+            if parent and parent.field_id != row.id:
+                row.parent_option_id = parent.id
+            repeat = rows.get(field.repeat_by_key or "")
+            if repeat and repeat.id != row.id:
+                row.repeat_by_field_id = repeat.id
+        self.session.flush()
 
     def raw_document(
         self,

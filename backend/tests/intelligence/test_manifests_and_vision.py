@@ -320,6 +320,41 @@ def test_manifest_idempotent_sanitized_and_pinned(db_engine, tmp_path: Path, tra
         assert "<script>" not in serialized
 
 
+def test_manifest_prefers_downloaded_photos_over_larger_missing_ones(
+    db_engine, tmp_path: Path, track_products
+):
+    store = LocalObjectStore(tmp_path)
+    sessions, _ = _session_tracker(db_engine)
+    with sessions() as s:
+        product_id, _, _ = _seed_product(s, store, with_image=True, allowed_image=True)
+        track_products.append(product_id)
+        # Four bigger photos that were listed but never downloaded.
+        for n in range(4):
+            s.add(
+                ProductImage(
+                    id=uuid4(),
+                    product_id=product_id,
+                    source_url=f"https://cdn.pawfecthouse.com/big-{n}.png",
+                    position=10 + n,
+                    width=2048,
+                    height=2048,
+                    image_role=ImageRole.HERO,
+                    metadata_json={"outbound_ai_allowed": True},
+                    captured_at=datetime.now(UTC),
+                )
+            )
+        s.commit()
+        row = s.get(
+            AnalysisInputManifest,
+            build_manifest(s, product_id, policy_version="manifest.v1", store=store),
+        )
+        assert row is not None
+        dto = AnalysisInputManifestV1.model_validate(row.manifest)
+        # The downloaded hero keeps its slot and is the first, pinned image.
+        assert dto.images[0].content_key_hash is not None
+        assert dto.images[0].width == 1200
+
+
 def test_vision_no_txn_open_cache_hit_and_conflict(db_engine, tmp_path: Path, track_products):
     store = LocalObjectStore(tmp_path)
     sessions, state = _session_tracker(db_engine)

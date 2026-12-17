@@ -139,6 +139,7 @@ def add_task(
     layer="background",
     params=None,
     max_attempts=1,
+    role=None,
 ):
     sessions, _, _, (_, plan_id, _) = env
     with sessions.begin() as session:
@@ -147,7 +148,7 @@ def add_task(
             operation=operation,
             provider="muse" if operation == "generate" else "cpu",
             layer_id=layer,
-            output_role=key,
+            output_role=role or key,
             depends_on=list(depends),
             input_task_keys=list(inputs),
             reference_task_keys=list(refs),
@@ -187,7 +188,7 @@ async def tick(env):
 
 async def drain(env, provider=None):
     sessions, settings, store, (run_id, _, _) = env
-    for _ in range(25):
+    for _ in range(60):
         result = await tick(env)
         if result.done:
             return result
@@ -200,7 +201,13 @@ async def drain(env, provider=None):
             workflow_run_id=run_id,
             provider=provider,
         )
-    pytest.fail("DAG did not settle")
+    with sessions() as session:
+        stuck = [
+            (t.task_key, t.state, t.blocked_reason, t.attempt)
+            for t in session.scalars(select(ArtworkTask))
+            if t.state != "succeeded"
+        ]
+    pytest.fail(f"DAG did not settle {stuck}")
 
 
 @pytest.mark.parametrize("always_fail", [False, True])
@@ -210,7 +217,12 @@ async def test_character_retry_option_failure_qa_and_partial_export(
     from PIL import Image
 
     from app.artwork import overlay, processors
-    from app.artwork.contracts import ArtworkPlanV1, LayerSpecV1, PromptSetDraftV1
+    from app.artwork.contracts import (
+        ArtworkPlanV1,
+        LayerSpecV1,
+        PromptSetDraftV1,
+        ReservedRegionV1,
+    )
     from app.artwork.layra_export import export_package
     from app.artwork.package_validation import validate_package_zip
     from app.artwork.prompt_compiler import canonical_hash
@@ -243,6 +255,23 @@ async def test_character_retry_option_failure_qa_and_partial_export(
                     dict(key="braid", label="Braid", derivation="generate"),
                 ],
             ),
+            # Text is placed on the finished art: a dropped hair option must not block it.
+            LayerSpecV1(
+                id="name",
+                order=3,
+                type="text",
+                label="Enter Name",
+                framing="box",
+                box=dict(x=10, y=130, w=180, h=40),
+                max_length=12,
+                font_id="geist-regular",
+                color="#000000",
+                role="name",
+            ),
+        ]
+        plan.reserved_regions = [
+            *[r for r in plan.reserved_regions if r.kind != "text"],
+            ReservedRegionV1(id="name-zone", kind="text", box=dict(x=10, y=130, w=180, h=40)),
         ]
         row.plan = plan.model_dump(mode="json")
         row.plan_hash = canonical_hash(row.plan)
@@ -308,6 +337,8 @@ async def test_character_retry_option_failure_qa_and_partial_export(
         assert any(c["check_id"] == "overlay_metrics" for c in qa.report["checks"])
         failed = [c for c in qa.report["checks"] if c["check_id"] == "needs_review"]
         assert bool(failed) == always_fail
+        text = session.scalar(select(ArtworkTask).where(ArtworkTask.task_key == "name-text-layout"))
+        assert text.state == "succeeded"
         if always_fail:
             assert result.counters["needs_review"] == 2
             from io import BytesIO
@@ -649,22 +680,248 @@ async def test_run_and_day_caps(environment, daily, cap):
         )
 
 
-async def test_untrusted_reference_and_missing_asset_are_blocked(environment):
+async def test_stale_reference_asset_is_not_ready(environment):
     env = environment
     master_id = add_task(env, "master", "generate")
     await drain(env)
     add_task(env, "referenced", "generate", depends=["master"], refs=["master"], layer="frame")
     sessions = env[0]
     with sessions.begin() as session:
-        asset = session.scalars(select(ArtworkAsset).where(ArtworkAsset.task_id == master_id)).one()
-        asset.rights = {"source": "competitor"}
-    assert (await tick(env)).blocked == "BLOCKED_RIGHTS"
-    with sessions.begin() as session:
-        task = session.scalars(
-            select(ArtworkTask).where(ArtworkTask.task_key == "referenced")
-        ).one()
-        retry_task(session, task.plan_id, task.task_key, confirm_ambiguous=False, actor="fixture")
         session.scalars(
             select(ArtworkAsset).where(ArtworkAsset.task_id == master_id)
         ).one().stale = True
-    assert (await tick(env)).blocked == "BLOCKED_RIGHTS"
+    result = await tick(env)
+    assert result.blocked is None
+    with sessions() as session:
+        task = session.scalars(
+            select(ArtworkTask).where(ArtworkTask.task_key == "referenced")
+        ).one()
+        assert (task.state, task.blocked_reason) == ("blocked", "input_not_ready")
+
+
+async def test_source_reference_becomes_a_muse_reference_asset(environment):
+    import io
+
+    from PIL import Image
+
+    from app.models import MarketProduct, ProductImage, Source
+    from app.schemas.enums import DownloadStatus
+    from app.storage import content_key
+
+    env = environment
+    sessions, _, store, _ = env
+    buffer = io.BytesIO()
+    Image.new("RGB", (64, 48), (200, 30, 30)).save(buffer, "PNG")
+    key = content_key(buffer.getvalue())
+    store.put(key, buffer.getvalue())
+    with sessions.begin() as session:
+        source = Source(domain="source-ref.example", access_status="pending")
+        session.add(source)
+        session.flush()
+        product = MarketProduct(
+            source_id=source.id,
+            canonical_url="https://source-ref.example/p1",
+            source_url="https://source-ref.example/p1",
+            title="SYNTHETIC",
+            data_origin="fixture",
+        )
+        session.add(product)
+        session.flush()
+        image = ProductImage(
+            product_id=product.id,
+            source_url="https://source-ref.example/p1.png",
+            storage_key=key,
+            download_status=DownloadStatus.DOWNLOADED,
+        )
+        session.add(image)
+        session.flush()
+        image_id = str(image.id)
+    ref_id = add_task(
+        env,
+        "source-ref-1",
+        "source_reference",
+        params={"product_image_id": image_id},
+        role="source_reference",
+    )
+    add_task(
+        env,
+        "master",
+        "generate",
+        depends=["source-ref-1"],
+        refs=["source-ref-1"],
+        params={"source_reference": True},
+    )
+    await drain(env)
+    with sessions() as session:
+        asset = session.scalars(select(ArtworkAsset).where(ArtworkAsset.task_id == ref_id)).one()
+        assert asset.role == "source_reference"
+        assert asset.rights == {"source": "source_reference"}
+        generation = session.scalars(select(ImageGeneration)).one()
+        assert generation.mode == "reference"
+        assert json.loads(generation.reference_key) == [asset.storage_key]
+        assert session.get(ArtworkTask, ref_id).state == "succeeded"
+        from app.artwork.qa import load_layers
+
+        _, _, assets, _ = load_layers(session, store, env[3][1])
+        assert asset.id not in {a.id for a in assets}
+
+
+def _mockup_graph(env, *, image_id):
+    """Background choice + name text plan with a usable product mockup on one source photo."""
+    from app.artwork.contracts import ArtworkPlanV1, ProductMockupSpecV1, PromptSetDraftV1
+    from app.artwork.prompt_compiler import canonical_hash
+    from app.artwork.task_graph import compile_task_graph, generation_keys, persist_task_graph
+
+    sessions, _, _, (_, plan_id, _) = env
+    with sessions.begin() as session:
+        row = session.get(ArtworkPlan, plan_id)
+        plan = ArtworkPlanV1.model_validate(row.plan)
+        plan.layers = [item for item in plan.layers if item.id in {"background", "name"}]
+        for number, item in enumerate(plan.layers, start=1):
+            item.order = number
+            if item.type == "text":
+                item.font_id = "geist-regular"
+        name_box = next(item.box for item in plan.layers if item.id == "name")
+        plan.reserved_regions = [r for r in plan.reserved_regions if r.box.contains(name_box)]
+        plan.product_mockup = ProductMockupSpecV1(
+            usable=True,
+            photo_number=1,
+            box={"x": 350, "y": 350, "w": 300, "h": 250},
+            technique="engraved",
+            color_hex="#503020",
+        )
+        row.plan = plan.model_dump(mode="json")
+        row.plan_hash = canonical_hash(row.plan)
+        graph = compile_task_graph(
+            plan,
+            PromptSetDraftV1(
+                prompts=[
+                    dict(task_key=k, prompt="Original SYNTHETIC botanical shapes")
+                    for k in generation_keys(plan)
+                ]
+            ),
+            [image_id],
+        )
+        persist_task_graph(session, plan_id, graph)
+
+
+def _product_photo(env):
+    import io
+
+    import numpy as np
+    from PIL import Image
+
+    from app.models import MarketProduct, ProductImage, Source
+    from app.schemas.enums import DownloadStatus
+    from app.storage import content_key
+
+    sessions, _, store, _ = env
+    rng = np.random.default_rng(3)
+    pixels = np.clip(rng.normal((150, 110, 70), 8, (300, 400, 3)), 0, 255).astype("uint8")
+    buffer = io.BytesIO()
+    Image.fromarray(pixels).save(buffer, "PNG")
+    key = content_key(buffer.getvalue())
+    store.put(key, buffer.getvalue())
+    with sessions.begin() as session:
+        source = Source(domain="mockup.example", access_status="pending")
+        session.add(source)
+        session.flush()
+        product = MarketProduct(
+            source_id=source.id,
+            canonical_url="https://mockup.example/p1",
+            source_url="https://mockup.example/p1",
+            title="SYNTHETIC",
+            data_origin="fixture",
+        )
+        session.add(product)
+        session.flush()
+        image = ProductImage(
+            product_id=product.id,
+            source_url="https://mockup.example/p1.png",
+            storage_key=key,
+            download_status=DownloadStatus.DOWNLOADED,
+        )
+        session.add(image)
+        session.flush()
+        return str(image.id)
+
+
+async def test_mockup_pipeline_makes_jpegs_and_keeps_them_out_of_layers(environment):
+    from app.artwork.qa import load_layers
+
+    env = environment
+    sessions, _, store, (_, plan_id, _) = env
+    _mockup_graph(env, image_id=_product_photo(env))
+    result = await drain(env)
+    assert result.done and "failed" not in result.counters and result.blocked is None
+    with sessions() as session:
+        states = {t.task_key: t.state for t in session.scalars(select(ArtworkTask))}
+        assert (
+            states["mockup-compose"] == "succeeded" and states["export"] == "waiting_dependencies"
+        )
+        crop = session.scalars(
+            select(ArtworkAsset).where(ArtworkAsset.role == "mockup_source")
+        ).one()
+        assert crop.provenance["photo_size"] == [400, 300]
+        assert crop.provenance["crop_rect"][2] > crop.provenance["box_rect"][2]
+        shots = list(
+            session.scalars(
+                select(ArtworkAsset).where(
+                    ArtworkAsset.role == "mockup", ArtworkAsset.mime == "image/jpeg"
+                )
+            )
+        )
+        labels = {a.provenance["label"] for a in shots}
+        assert "default" in labels and len(shots) == 4  # default + 3 other background options
+        assert all(a.rights["use"] == "mockup_only" for a in shots)
+        _, _, assets, layers = load_layers(session, store, plan_id)
+        helper = {"mockup_source", "mockup_clean"}
+        assert not helper & {a.role for a in assets}
+        assert not {a.id for a in shots} & {a.id for a in assets}
+        assert len(layers) == 2
+
+
+async def test_failed_mockup_is_skipped_and_never_blocks_the_package(environment, monkeypatch):
+    from app.artwork import executor, processors
+
+    def refuse(*args):
+        raise processors.ProcessorError("mockup_inputs_invalid")
+
+    monkeypatch.setattr(executor, "_mockup_crop", refuse)
+    env = environment
+    sessions, *_ = env
+    _mockup_graph(env, image_id=_product_photo(env))
+    result = await drain(env)
+    assert result.done and result.blocked is None and not result.ambiguous
+    assert "failed" not in result.counters and "blocked" not in result.counters
+    assert result.counters["skipped"] == 3
+    with sessions() as session:
+        states = {t.task_key: t.state for t in session.scalars(select(ArtworkTask)).all()}
+        assert states["mockup-crop"] == "failed" and states["mockup-compose"] == "blocked"
+        assert states["compose-qa"] == "waiting_dependencies"  # unaffected by mockup tasks
+
+
+async def test_variant_sheet_is_drawn_again_then_accepted_with_a_flag(environment, monkeypatch):
+    from app.artwork import processors
+
+    env = environment
+    sessions, *_ = env
+    _mockup_graph(env, image_id=_product_photo(env))
+    monkeypatch.setattr(
+        processors, "detect_variant_sheet", lambda data: {"components": 4, "largest_share": 0.2}
+    )
+    result = await drain(env)
+    assert result.done
+    with sessions() as session:
+        master = session.scalar(select(ArtworkTask).where(ArtworkTask.task_key == "bg-master"))
+        normalize = session.scalar(
+            select(ArtworkTask).where(ArtworkTask.task_key == "bg-normalize")
+        )
+        assert master.attempt == 3 and normalize.attempt == 3
+        assert normalize.state == "succeeded"
+        flagged = session.scalars(
+            select(ArtworkAsset).where(
+                ArtworkAsset.task_id == normalize.id, ArtworkAsset.stale.is_(False)
+            )
+        ).one()
+        assert flagged.provenance["variant_sheet_suspected"]["components"] == 4

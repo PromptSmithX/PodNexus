@@ -242,3 +242,57 @@ async def test_live_mode_main_page_outside_allowlist_still_fails():
 
     with pytest.raises(PolicyBlocked):
         await runner.run("https://evil.example/products/live", noop)
+
+
+@pytest.mark.playwright
+async def test_live_mode_propagates_429_from_main_page_and_reports_subresource_429():
+    import httpx
+
+    from app.crawlers.base.errors import FetchError
+    from app.crawlers.base.url_guard import UrlGuard
+
+    async def fake_resolve(host: str, port: int) -> list[str]:
+        return ["93.184.216.34"]
+
+    def policy_provider() -> SourcePolicy:
+        return SourcePolicy(
+            allowed_hosts=["pawfecthouse.com"],
+            browser_asset_hosts=["sdk.teeinblue.com"],
+            rate_limit=RateLimit(requests_per_second=100.0, max_requests_per_run=100),
+        )
+
+    rate_limited_events: list[tuple[str, str | None]] = []
+
+    def main_429(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(429, headers={"retry-after": "45"})
+
+    runner = PlaywrightBrowserRunner(
+        settings=Settings(crawl_live_enabled=True),
+        policy_provider=policy_provider,
+        guard=UrlGuard(resolver=fake_resolve),
+        transport=httpx.MockTransport(main_429),
+        on_rate_limit=lambda u, ra: rate_limited_events.append((u, ra)),
+    )
+
+    async def noop(session):
+        return True
+
+    with pytest.raises(FetchError) as caught:
+        await runner.run("https://pawfecthouse.com/products/live", noop)
+    assert caught.value.code == "rate_limited"
+    assert caught.value.retry_after == "45"
+
+    def subresource_429(request: httpx.Request) -> httpx.Response:
+        if request.headers["host"] == "sdk.teeinblue.com":
+            return httpx.Response(429, headers={"retry-after": "90"})
+        return httpx.Response(200, headers={"content-type": "text/html"}, content=PAGE)
+
+    runner2 = PlaywrightBrowserRunner(
+        settings=Settings(crawl_live_enabled=True),
+        policy_provider=policy_provider,
+        guard=UrlGuard(resolver=fake_resolve),
+        transport=httpx.MockTransport(subresource_429),
+        on_rate_limit=lambda u, ra: rate_limited_events.append((u, ra)),
+    )
+    await runner2.run("https://pawfecthouse.com/products/live", noop)
+    assert rate_limited_events == [("https://sdk.teeinblue.com/app.js", "90")]

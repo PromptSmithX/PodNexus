@@ -23,9 +23,17 @@ from app.models import (
     Source,
     SourceEvidence,
 )
+from app.models import (
+    PersonalizationField as FieldRow,
+)
+from app.models import (
+    PersonalizationOption as OptionRow,
+)
 from app.schemas.api import (
     CollectionItem,
     ImageItem,
+    NormalizedPersonalizationField,
+    NormalizedPersonalizationOption,
     Page,
     PersonalizationResponse,
     ProductDetail,
@@ -127,6 +135,11 @@ def product_card(row: Any) -> ProductListItem:
                 "canonical_url",
                 "source_url",
                 "title",
+                "thumbnail_url",
+                "product_tags",
+                "personalization_kind",
+                "has_photo_upload",
+                "is_prompt_eligible",
                 "extraction_status",
                 "has_personalization",
                 "data_origin",
@@ -150,7 +163,14 @@ def list_products(
     session: Session, filters: dict[str, Any], sort: str, limit: int, cursor: str | None
 ) -> Page[ProductListItem]:
     statement, latest = product_statement()
-    for name in ("source_id", "extraction_status", "data_origin"):
+    for name in (
+        "source_id",
+        "extraction_status",
+        "data_origin",
+        "has_photo_upload",
+        "is_prompt_eligible",
+        "personalization_kind",
+    ):
         if filters.get(name) is not None:
             statement = statement.where(getattr(MarketProduct, name) == filters[name])
     for name in ("product_type", "material", "shape"):
@@ -177,6 +197,8 @@ def list_products(
                 MarketProduct.description_text.ilike(f"%{escaped}%", escape="\\"),
             )
         )
+    if filters.get("tag"):
+        statement = statement.where(MarketProduct.product_tags.contains([filters["tag"]]))
     if filters.get("has_personalization") is not None:
         value = {"true": True, "false": False, "unknown": None}[filters["has_personalization"]]
         statement = statement.where(MarketProduct.has_personalization.is_(value))
@@ -322,6 +344,7 @@ def detail(session: Session, identity: UUID) -> ProductDetail:
         collections=[collection_item(item) for item in collections],
         variants=[ExtractedVariant.model_validate(item) for item in variants],
         physical_spec=PhysicalSpec.model_validate(row[2]) if row[2] else None,
+        fields=normalized_fields(session, identity),
     )
 
 
@@ -397,6 +420,39 @@ def list_images(
     )
 
 
+def normalized_fields(session: Session, identity: UUID) -> list[NormalizedPersonalizationField]:
+    fields = list(
+        session.scalars(
+            select(FieldRow).where(FieldRow.product_id == identity).order_by(FieldRow.display_order)
+        )
+    )
+    if not fields:
+        return []
+    options = list(
+        session.scalars(
+            select(OptionRow)
+            .where(OptionRow.field_id.in_([f.id for f in fields]))
+            .order_by(OptionRow.display_order)
+        )
+    )
+    labels = {o.id: o.label for o in options}
+    return [
+        NormalizedPersonalizationField.model_validate(f).model_copy(
+            update={
+                "parent_option_label": labels.get(f.parent_option_id)
+                if f.parent_option_id
+                else None,
+                "options": [
+                    NormalizedPersonalizationOption.model_validate(o)
+                    for o in options
+                    if o.field_id == f.id
+                ],
+            }
+        )
+        for f in fields
+    ]
+
+
 def latest_personalization(session: Session, identity: UUID) -> PersonalizationResponse:
     product = require_product(session, identity)
     config = session.scalars(
@@ -423,6 +479,10 @@ def latest_personalization(session: Session, identity: UUID) -> PersonalizationR
         captured_at=config.captured_at if config else None,
         data_origin=product.data_origin,
         personalization=schema,
+        fields=normalized_fields(session, identity),
+        has_photo_upload=product.has_photo_upload,
+        is_prompt_eligible=product.is_prompt_eligible,
+        personalization_kind=product.personalization_kind,
     )
 
 

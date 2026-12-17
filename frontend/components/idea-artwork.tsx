@@ -8,6 +8,7 @@ import { Badge } from "./common";
 import { MutationError, QueryContent } from "./phase2-common";
 import { Button } from "./ui/button";
 import { ArtworkSandbox } from "./sandbox-artwork";
+import { ArtworkLivePreview } from "./artwork-live-preview";
 
 export function SupplierLinkBadge({ pin }: { pin: Schema<"SupplierPinV1"> }) {
   const [copied, setCopied] = useState("");
@@ -284,6 +285,13 @@ export function IdeaArtwork({
         </Button>
         <Button
           role="tab"
+          aria-selected={tab === "live"}
+          onClick={() => setTab("live")}
+        >
+          Xem trước
+        </Button>
+        <Button
+          role="tab"
           aria-selected={tab === "prompts"}
           onClick={() => setTab("prompts")}
         >
@@ -304,6 +312,7 @@ export function IdeaArtwork({
           Packages
         </Button>
       </div>
+      {tab === "live" && <ArtworkLivePreview id={id} />}
       {tab === "layers" && (
         <div className="grid gap-4 xl:grid-cols-3">
           <ArtworkSandbox id={id} plan={view.plan} />

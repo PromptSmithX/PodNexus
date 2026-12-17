@@ -56,9 +56,7 @@ async def test_pawfecthouse_live_teeinblue_e2e(
         processed = await worker.drain(run_id=run_id)
         assert processed > 0
 
-        jobs = list(
-            db_session.scalars(select(CrawlJob).where(CrawlJob.run_id == run_id)).all()
-        )
+        jobs = list(db_session.scalars(select(CrawlJob).where(CrawlJob.run_id == run_id)).all())
         pers_jobs = [j for j in jobs if j.job_type == JobType.EXTRACT_PERSONALIZATION]
         assert len(pers_jobs) == 4
         assert all(j.state == JobState.SUCCEEDED for j in pers_jobs)

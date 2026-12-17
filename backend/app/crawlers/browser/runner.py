@@ -103,6 +103,8 @@ class PlaywrightBrowserRunner:
         transport: httpx.AsyncBaseTransport | None = None,
         context_config: BrowserContextConfig | None = None,
         before_request: Callable[[], None] | None = None,
+        pace: Callable[[str], Awaitable[None]] | None = None,
+        on_rate_limit: Callable[[str, str | None], None] | None = None,
     ) -> None:
         self.fixture_fetcher = fixture_fetcher
         self.settings = settings
@@ -111,6 +113,8 @@ class PlaywrightBrowserRunner:
         self.transport = transport
         self.context_config = context_config or BrowserContextConfig()
         self.before_request = before_request
+        self.pace = pace
+        self.on_rate_limit = on_rate_limit
 
     async def run(
         self,
@@ -124,6 +128,8 @@ class PlaywrightBrowserRunner:
             raise PolicyBlocked("blocked path is not permitted in browser runner")
         if self.before_request is not None:
             self.before_request()
+        if self.fixture_fetcher is None and self.pace is not None:
+            await self.pace(url)
 
         live_fetcher: HttpFetcher | None = None
         asset_fetcher: HttpFetcher | None = None
@@ -245,6 +251,10 @@ class PlaywrightBrowserRunner:
                 await route.abort("blockedbyclient")
                 return
             except FetchError as exc:
+                if req_url == url:
+                    policy_failure = exc
+                elif exc.code == "rate_limited" and self.on_rate_limit is not None:
+                    self.on_rate_limit(req_url, exc.retry_after)
                 blocked_requests.append(BlockedRequest(method, req_url, exc.code))
                 await route.abort("failed")
                 return

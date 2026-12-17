@@ -31,6 +31,7 @@ class ImagePolicyResult:
     width: int | None = None
     height: int | None = None
     error_code: str | None = None
+    retry_after: str | None = None
 
 
 def sniff_mime(data: bytes) -> str | None:
@@ -110,6 +111,7 @@ async def fetch_and_store_image(
         return ImagePolicyResult(
             download_status=DownloadStatus.FAILED,
             error_code=exc.code,
+            retry_after=exc.retry_after,
         )
 
     raw_bytes = fetched.content

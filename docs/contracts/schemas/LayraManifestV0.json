@@ -147,6 +147,20 @@
           "default": null,
           "title": "Color"
         },
+        "curve": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": -1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Curve"
+        },
         "default": {
           "anyOf": [
             {
@@ -218,6 +232,47 @@
           "title": "Label",
           "type": "string"
         },
+        "letterSpacing": {
+          "anyOf": [
+            {
+              "maximum": 0.5,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Letterspacing"
+        },
+        "letterWeight": {
+          "anyOf": [
+            {
+              "maximum": 0.1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Letterweight"
+        },
+        "maxFontPx": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Maxfontpx"
+        },
         "maxLength": {
           "anyOf": [
             {
@@ -231,6 +286,65 @@
           ],
           "default": null,
           "title": "Maxlength"
+        },
+        "maxLines": {
+          "anyOf": [
+            {
+              "maximum": 3,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Maxlines"
+        },
+        "presets": {
+          "anyOf": [
+            {
+              "items": {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 12,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Presets"
+        },
+        "rotation": {
+          "anyOf": [
+            {
+              "maximum": 45,
+              "minimum": -45,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rotation"
+        },
+        "sampleText": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sampletext"
         },
         "strokes": {
           "anyOf": [
@@ -247,8 +361,36 @@
           "default": null,
           "title": "Strokes"
         },
+        "textTransform": {
+          "anyOf": [
+            {
+              "enum": [
+                "none",
+                "upper",
+                "lower"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Texttransform"
+        },
         "type": {
           "$ref": "#/$defs/LayerType"
+        },
+        "warp": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TextWarpV1"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -392,6 +534,36 @@
         "width"
       ],
       "title": "TextStrokeV1",
+      "type": "object"
+    },
+    "TextWarpV1": {
+      "additionalProperties": false,
+      "description": "The shape lettering is bent into, so it hugs a round surface (a ball, a helmet).\n\nThe text's top and bottom edges follow ``edge(u) = slope * u + bend * u**2`` across\nits length (u from -1 at the start to 1 at the end), in units of the text's height\nand with y pointing down: both bends positive arch the text up (its ends sit lower),\ntop positive with bottom negative bulges it, unequal slopes taper it.",
+      "properties": {
+        "bottom": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "title": "Bottom",
+          "type": "array"
+        },
+        "top": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "title": "Top",
+          "type": "array"
+        }
+      },
+      "required": [
+        "top",
+        "bottom"
+      ],
+      "title": "TextWarpV1",
       "type": "object"
     }
   },
