@@ -1,3 +1,4 @@
+import asyncio
 from pathlib import Path
 
 from app.crawlers.base.context import ExtractionContext
@@ -7,6 +8,7 @@ from app.crawlers.browser.runner import BrowserPageSession, BrowserRunner
 from app.crawlers.parsing.document import Document, load_registry
 from app.crawlers.parsing.urls import normalize_url
 from app.crawlers.sources.pawfecthouse.collection import discover
+from app.crawlers.sources.pawfecthouse.hybrid import resolve_labels
 from app.crawlers.sources.pawfecthouse.personalization import extract_dynamic_personalization
 from app.crawlers.sources.pawfecthouse.product import (
     _detect_static_provider,
@@ -17,7 +19,8 @@ from app.crawlers.sources.pawfecthouse.teeinblue import (
     extract_teeinblue_campaign_url,
     parse_teeinblue_campaign,
 )
-from app.schemas.enums import CrawlLevel, DataOrigin
+from app.personalization import clean_schema
+from app.schemas.enums import Coverage, CrawlLevel, DataOrigin
 from app.schemas.extraction import (
     DeepCrawlBudget,
     DiscoveryPage,
@@ -72,23 +75,48 @@ class Adapter:
                 campaign_result = await self.fetcher.fetch(
                     campaign_url, level=CrawlLevel.PERSONALIZATION, resource="page"
                 )
-                return parse_teeinblue_campaign(
+                schema_json = parse_teeinblue_campaign(
                     campaign_result.content,
                     campaign_url,
                     self.context,
                     campaign_result.fetched_at,
                 )
+                if self.browser_runner is not None and not schema_json.has_photo_upload:
+
+                    async def _hybrid(session: BrowserPageSession) -> PersonalizationResult:
+                        try:
+                            async with asyncio.timeout(budget.timeout_seconds):
+                                return await resolve_labels(
+                                    session, schema_json, budget, self.context
+                                )
+                        except TimeoutError:
+                            schema_json.coverage = Coverage.PARTIAL
+                            schema_json.unexplored_paths.append(
+                                "Hybrid label resolution time budget exhausted"
+                            )
+                            return schema_json
+
+                    return await self.browser_runner.run(
+                        normalize_url(product_url),
+                        _hybrid,
+                        timeout_ms=min(45_000.0, budget.timeout_seconds * 1000),
+                    )
+                return schema_json
 
         if self.browser_runner is not None:
             target = normalize_url(product_url)
 
             async def _run(session: BrowserPageSession) -> PersonalizationResult:
-                return await extract_dynamic_personalization(
+                observed = await extract_dynamic_personalization(
                     session,
                     self.context,
                     budget,
                     store=self.store,
                     capture_screenshot=self.capture_screenshot,
+                )
+                return PersonalizationResult.model_validate(
+                    clean_schema(observed).model_dump()
+                    | {"evidence": observed.evidence, "captured_at": observed.captured_at}
                 )
 
             return await self.browser_runner.run(

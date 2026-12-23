@@ -183,7 +183,10 @@ def test_missing_vs_zero_and_insufficient_evidence_threshold():
 
     # Missing personalization (None) vs False:
     missing_pers = _bundle(has_personalization=None)
-    assert _comp(compute_score(missing_pers, [missing_pers]), "personalization_relevance").value is None
+    assert (
+        _comp(compute_score(missing_pers, [missing_pers]), "personalization_relevance").value
+        is None
+    )
 
     # No demand evidence at all -> insufficient_evidence even if non-demand weights exist.
     no_demand = _bundle(

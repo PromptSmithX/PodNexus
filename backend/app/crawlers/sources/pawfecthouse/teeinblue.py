@@ -8,6 +8,7 @@ from pydantic import JsonValue
 
 from app.crawlers.base.context import ExtractionContext
 from app.crawlers.parsing.document import Document
+from app.personalization import clean_schema
 from app.schemas.enums import Coverage, EvidenceMethod
 from app.schemas.extraction import (
     EvidenceItem,
@@ -42,6 +43,28 @@ _IRREGULAR_SINGULARS = {
     "feet": "foot",
     "teeth": "tooth",
 }
+
+
+_IGNORED_TAG_PREFIXES = ("sku=", "rnd=", "designer=", "epm=", "custom=", "jmrv_")
+_IGNORED_TAGS = {"tib-product", "all", "us", "dup listing", "use_ornament_discounts"}
+
+
+def _extract_product_tags(raw: object) -> list[str]:
+    if isinstance(raw, str):
+        items = raw.split(",")
+    elif isinstance(raw, list):
+        items = [str(item) for item in raw]
+    else:
+        return []
+    result: list[str] = []
+    for item in items:
+        tag = item.strip()
+        lower = tag.lower()
+        if not tag or lower in _IGNORED_TAGS or lower.startswith(_IGNORED_TAG_PREFIXES):
+            continue
+        if tag not in result:
+            result.append(tag)
+    return result
 
 
 def _slugify(text: str) -> str:
@@ -144,11 +167,12 @@ def _is_skipped_layer(layer: dict[str, Any]) -> bool:
     if layer.get("visible") is False:
         return True
     if layer_type == "clipart" and (
-        layer.get("form_type") != "clipart" or not str(layer.get("form_label") or "").strip()
+        layer.get("form_type") not in {"clipart", "grouped_clipart"}
+        or not str(layer.get("form_label") or "").strip()
     ):
         # Fixed artwork (backgrounds, decorations): not a customer-facing field.
         return True
-    if layer_type == "additional-option":
+    if layer_type not in {"static-photo", "group", None}:
         label = str(layer.get("form_label") or "").strip()
         if not label or _DIVIDER_RE.fullmatch(label):
             return True
@@ -170,7 +194,15 @@ def _resolve_clipart_options(
     options: list[PersonalizationOption] = []
     dep_aliases: dict[str, JsonValue] = {}
 
-    if layer_type in ("clipart-category", "clipart"):
+    is_explicit_clipart = (
+        layer_type in ("clipart", "clipart-frame")
+        and layer.get("form_type") in ("clipart", None)
+        and bool(layer.get("clipart"))
+    )
+    if (
+        layer_type in ("clipart-category", "clipart", "clipart-frame")
+        and not layer.get("grouped_clipart")
+    ) or is_explicit_clipart:
         cat_id = layer.get("clipart")
         cc = cc_by_id.get(cat_id) if isinstance(cat_id, int) else None
         if cc is not None:
@@ -184,13 +216,13 @@ def _resolve_clipart_options(
                         value_raw=val,
                         label_raw=opt.get("name"),
                         position=idx,
-                        thumbnail_ref=_cdn_url(opt.get("thumbnail")),
+                        thumbnail_ref=_cdn_url(opt.get("thumbnail") or opt.get("url")),
                     )
                 )
                 for raw_ref in (opt.get("url"), opt.get("id"), opt.get("name")):
                     if raw_ref is not None:
                         dep_aliases[str(raw_ref)] = val
-    elif layer_type == "group-clipart-categories":
+    elif layer_type == "group-clipart-categories" or layer.get("grouped_clipart"):
         group_id = layer.get("grouped_clipart")
         children = children_by_parent.get(group_id, []) if isinstance(group_id, int) else []
         parent_cc = cc_by_id.get(group_id) if isinstance(group_id, int) else None
@@ -224,7 +256,7 @@ def _resolve_clipart_options(
                         value_raw=val,
                         label_raw=opt.get("name"),
                         position=idx,
-                        thumbnail_ref=_cdn_url(opt.get("thumbnail")),
+                        thumbnail_ref=_cdn_url(opt.get("thumbnail") or opt.get("url")),
                     )
                 )
                 for raw_ref in (opt.get("url"), opt.get("id"), opt.get("name")):
@@ -261,6 +293,7 @@ class _FieldAccumulator:
     index: int | None = None
     repeat_by: str | None = None
     parent_group: str | None = None
+    default_value: JsonValue = None
 
 
 def parse_teeinblue_campaign(
@@ -377,12 +410,17 @@ def parse_teeinblue_campaign(
                 json_path = f"artworks[{aw_idx}].data[{t_idx}].layers[{l_idx}]"
                 dep_aliases: dict[str, JsonValue] = {}
 
-                if layer_type in ("clipart-category", "clipart", "group-clipart-categories"):
+                if layer_type in (
+                    "clipart-category",
+                    "clipart",
+                    "clipart-frame",
+                    "group-clipart-categories",
+                ):
                     mapped_type, opts, opt_status, dep_aliases = _resolve_clipart_options(
                         layer, cc_by_id, children_by_parent
                     )
                     has_opts = True
-                elif layer_type == "text":
+                elif layer_type in ("text", "curve-text", "text-to-image"):
                     mapped_type = (
                         "textarea" if layer.get("form_input_type") == "textarea" else "text"
                     )
@@ -394,7 +432,9 @@ def parse_teeinblue_campaign(
                     opts = []
                     opt_status = "not_observed"
                     has_opts = False
-                elif layer_type == "additional-option":
+                elif layer_type == "additional-option" and (
+                    layer.get("options") or layer.get("additional_option") is None
+                ):
                     raw_opts = layer.get("options") or []
                     opts = [
                         PersonalizationOption(
@@ -407,7 +447,7 @@ def parse_teeinblue_campaign(
                     mapped_type = "select" if opts else "checkbox"
                     opt_status = "complete" if opts else "not_observed"
                     has_opts = bool(opts)
-                elif layer_type == "option":
+                elif layer_type in ("option", "additional-option"):
                     # Options live in a separate Teeinblue "additional option" resource that the
                     # campaign JSON does not include: the field is known, its options are not.
                     mapped_type = "select"
@@ -457,7 +497,9 @@ def parse_teeinblue_campaign(
                 if isinstance(max_len, int) and max_len > 0:
                     acc.max_length = max(acc.max_length or 0, max_len)
 
-                placeholder = layer.get("form_placeholder")
+                if acc.default_value is None:
+                    acc.default_value = layer.get("default_value", layer.get("text"))
+                placeholder = layer.get("form_placeholder") or layer.get("placeholder")
                 if placeholder and "placeholder" not in acc.constraints:
                     acc.constraints["placeholder"] = str(placeholder)
 
@@ -472,10 +514,16 @@ def parse_teeinblue_campaign(
                             label_raw=opt.label_raw,
                             position=len(acc.options_by_val),
                             thumbnail_ref=opt.thumbnail_ref,
+                            image_url=opt.thumbnail_ref,
                         )
 
                 if t_name and t_name not in acc.templates_seen:
                     acc.templates_seen.append(t_name)
+                if layer_type in ("curve-text", "text-to-image", "clipart-frame"):
+                    acc.constraints.setdefault("teeinblue_layer_type", layer_type)
+                ids = acc.constraints.setdefault("layer_ids", [])
+                if isinstance(ids, list) and layer.get("id") not in ids:
+                    ids.append(str(layer.get("id")))
                 acc.dependencies.append(layer.get("dependency"))
                 acc.json_paths.append(json_path)
 
@@ -542,7 +590,12 @@ def parse_teeinblue_campaign(
                         if ctrl_acc is not None and ctrl_acc.options_by_val
                         else set()
                     )
-                    if all_ctrl_vals and {str(v) for v in vals} >= all_ctrl_vals:
+                    if (
+                        all_ctrl_vals
+                        and ctrl_acc is not None
+                        and not ctrl_acc.inferred_options
+                        and {str(v) for v in vals} >= all_ctrl_vals
+                    ):
                         varies_by.append(ctrl_key)
                     else:
                         visible_when[ctrl_key] = vals
@@ -593,24 +646,28 @@ def parse_teeinblue_campaign(
                     visible_when=visible_when or None,
                     constraints=acc.constraints,
                     max_length=acc.max_length,
+                    default_value=acc.default_value,
                     observed_in_path=acc.json_paths[0],
                     evidence_ids=[ev.id],
                 )
             )
 
-    # Expand actual two-level groups after dependency aggregation, keeping simple
-    # category groups and their stable keys unchanged.
+    # Preserve every category's swatches beneath its own human-readable branch.
     expanded: list[PersonalizationField] = []
-    renamed: dict[str, str] = {}
     for field_item in fields:
         group_layer = next(
             (
                 layer
                 for aw in artworks
-                for template in aw.get("data") or []
-                for layer in template.get("layers") or []
+                for t in aw.get("data") or []
+                for layer in t.get("layers") or []
                 if isinstance(layer, dict)
-                and layer.get("type") == "group-clipart-categories"
+                and layer.get("grouped_clipart")
+                and not (
+                    layer.get("type") in ("clipart", "clipart-frame")
+                    and layer.get("form_type") in ("clipart", None)
+                    and layer.get("clipart")
+                )
                 and _canonical_field_key(layer, _layer_label(layer), cc_by_id) == field_item.key
             ),
             None,
@@ -618,97 +675,54 @@ def parse_teeinblue_campaign(
         group_id = group_layer.get("grouped_clipart") if group_layer else None
         children = children_by_parent.get(group_id, []) if isinstance(group_id, int) else []
         children = [child for child in children if child.get("options")]
-        if not children:
-            expanded.append(field_item)
+        if len(children) > 1 and len({str(c.get("name") or c["id"]) for c in children}) == 1:
+            merged: dict[str, PersonalizationOption] = {}
+            for child in children:
+                for opt in child["options"]:
+                    value = str(opt.get("name") or opt.get("id") or opt.get("url"))
+                    merged.setdefault(
+                        value,
+                        PersonalizationOption(
+                            value_raw=value,
+                            label_raw=str(opt.get("name") or value),
+                            position=len(merged),
+                            image_url=_cdn_url(opt.get("thumbnail") or opt.get("url")),
+                            thumbnail_ref=_cdn_url(opt.get("thumbnail") or opt.get("url")),
+                        ),
+                    )
+            expanded.append(
+                field_item.model_copy(
+                    update={"options": list(merged.values()), "options_status": "complete"}
+                )
+            )
             continue
-        variants = list(dict.fromkeys(str(c.get("name") or "Option") for c in children))
-        styles: list[PersonalizationOption] = []
-        names: dict[str, int] = {}
+        expanded.append(field_item)
         for child in children:
-            variant = str(child.get("name") or "")
-            for index, option in enumerate(child.get("options") or []):
-                name = str(option.get("name") or f"Style {index + 1}")
-                name = (
-                    re.sub(
-                        r"(?<![A-Za-z0-9])" + re.escape(variant) + r"(?![A-Za-z0-9])",
-                        "",
-                        name,
-                        flags=re.IGNORECASE,
-                    ).strip(" -_")
-                    or f"Style {index + 1}"
+            name = str(child.get("name") or child["id"])
+            options = [
+                PersonalizationOption(
+                    value_raw=str(opt.get("name") or opt.get("id") or opt.get("url")),
+                    label_raw=str(opt.get("name") or opt.get("id") or "Style"),
+                    position=i,
+                    image_url=_cdn_url(opt.get("thumbnail") or opt.get("url")),
+                    thumbnail_ref=_cdn_url(opt.get("thumbnail") or opt.get("url")),
                 )
-                canonical = _dedupe_key(name)
-                if canonical in names:
-                    continue
-                # Unrelated child naming conventions still share positional styles.
-                if child is not children[0] and index < len(styles):
-                    names[canonical] = index
-                    continue
-                if len(styles) >= 60:
-                    continue
-                names[canonical] = len(styles)
-                styles.append(
-                    PersonalizationOption(
-                        value_raw=name,
-                        label_raw=name,
-                        position=len(styles),
-                        thumbnail_ref=_cdn_url(option.get("thumbnail")),
-                    )
-                )
-        if len(variants) == 1:
-            expanded.append(field_item.model_copy(update={"options": styles}))
-            continue
-        variant_key = field_item.key + "_variant"
-        renamed[field_item.key] = variant_key
-        variant_options = [
-            PersonalizationOption(
-                value_raw=name,
-                label_raw=name,
-                position=i,
-                thumbnail_ref=_cdn_url(
-                    next(c for c in children if str(c.get("name") or "Option") == name).get(
-                        "thumbnail"
-                    )
-                ),
-            )
-            for i, name in enumerate(variants)
-        ]
-        expanded.append(
-            field_item.model_copy(
-                update={
-                    "key": variant_key,
-                    "label_raw": (field_item.label_raw or field_item.key) + " Variant",
-                    "options": variant_options,
-                }
-            )
-        )
-        visibility = field_item.visible_when if isinstance(field_item.visible_when, dict) else {}
-        expanded.append(
-            field_item.model_copy(
-                update={
-                    "key": field_item.key + "_style",
-                    "label_raw": (field_item.label_raw or field_item.key) + " Style",
-                    "options": styles,
-                    "visible_when": {**visibility, variant_key: variants},
-                }
-            )
-        )
-    fields = expanded
-    for field_item in fields:
-        if isinstance(field_item.visible_when, dict):
-            field_item.visible_when = {
-                renamed.get(key, key): condition_value
-                for key, condition_value in field_item.visible_when.items()
-            }
-        field_dependencies = field_item.constraints.get("varies_by")
-        if isinstance(field_dependencies, str):
-            field_item.constraints["varies_by"] = renamed.get(
-                field_dependencies, field_dependencies
-            )
-        elif isinstance(field_dependencies, list):
-            field_item.constraints["varies_by"] = [
-                renamed.get(key, key) if isinstance(key, str) else key for key in field_dependencies
+                for i, opt in enumerate(child["options"])
             ]
+            expanded.append(
+                field_item.model_copy(
+                    update={
+                        "key": field_item.key + "_" + _slugify(name),
+                        "label_raw": name + (f" #{field_item.index}" if field_item.index else ""),
+                        "options": options,
+                        "options_status": "complete",
+                        "parent_field_key": field_item.key,
+                        "parent_option_key": name,
+                        "visible_when": {field_item.key: [name]},
+                    }
+                )
+            )
+    fields = expanded
     has_personalization = len(fields) > 0
     root_ev = context.new_evidence(
         url=campaign_url,
@@ -732,8 +746,17 @@ def parse_teeinblue_campaign(
         else (Coverage.COMPLETE_FOR_OBSERVED_SCOPE if has_personalization else Coverage.FAILED)
     )
 
-    return PersonalizationResult(
+    product_tags = _extract_product_tags(payload.get("product_tags"))
+    result = PersonalizationResult(
         has_personalization=has_personalization,
+        has_photo_upload=any(
+            layer.get("type") == "photo"
+            and layer.get("customization_type") not in {"no_customization", "linked"}
+            for aw in artworks
+            for template in aw.get("data") or []
+            for layer in template.get("layers") or []
+            if isinstance(layer, dict)
+        ),
         has_live_preview=has_live_preview,
         coverage=coverage,
         fields=fields,
@@ -742,4 +765,19 @@ def parse_teeinblue_campaign(
         evidence_ids=[root_ev.id],
         evidence=evidence,
         captured_at=captured_at,
+        product_tags=product_tags,
     )
+
+    result = PersonalizationResult.model_validate(
+        clean_schema(result).model_dump()
+        | {"evidence": evidence, "captured_at": captured_at, "product_tags": product_tags}
+    )
+    result.unexplored_paths = [
+        path for path in result.unexplored_paths if "additional option" not in path
+    ]
+    result.unexplored_paths.extend(
+        f"{f.key}: option labels require rendered DOM"
+        for f in result.fields
+        if f.type == "select" and f.options_status != "complete"
+    )
+    return result

@@ -152,6 +152,13 @@ def products(
     material: str | None = None,
     shape: str | None = None,
     has_personalization: Literal["true", "false", "unknown"] | None = None,
+    has_photo_upload: bool | None = None,
+    is_prompt_eligible: bool | None = None,
+    personalization_kind: Literal[
+        "choices_and_text", "text_only", "choices_only", "photo_upload", "none"
+    ]
+    | None = None,
+    tag: str | None = None,
     extraction_status: ExtractionStatus | None = None,
     data_origin: DataOrigin | None = None,
     currency: str | None = None,
@@ -171,6 +178,10 @@ def products(
             "material": material,
             "shape": shape,
             "has_personalization": has_personalization,
+            "has_photo_upload": has_photo_upload,
+            "is_prompt_eligible": is_prompt_eligible,
+            "personalization_kind": personalization_kind,
+            "tag": tag,
             "extraction_status": extraction_status,
             "data_origin": data_origin,
             "currency": currency,

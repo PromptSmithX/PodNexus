@@ -67,8 +67,12 @@ class MockStructuredProvider:
         self.fixtures = fixtures or {}
 
     async def generate(self, request: StructuredRequest) -> StructuredResult:
-        digest = hashlib.sha256(request.model_dump_json().encode())
-        if isinstance(request, VisionRequest):
+        # Text requests ignore attached images, so their fixture keys stay stable.
+        vision = isinstance(request, VisionRequest)
+        digest = hashlib.sha256(
+            request.model_dump_json(exclude=None if vision else {"images"}).encode()
+        )
+        if vision:
             for image in request.images:
                 digest.update(image.mime.encode())
                 digest.update(image.data)

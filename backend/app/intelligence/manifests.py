@@ -194,8 +194,11 @@ def build_manifest(
             )
         )
     )
+    # Downloaded images first: a larger photo whose bytes were never fetched is useless to the
+    # vision model and would push a usable one out of the 4-photo budget.
     images.sort(
         key=lambda i: (
+            not (i.storage_key and image_allowed(i, source, product.data_origin)),
             i.image_role != ImageRole.HERO,
             -((i.width or 0) * (i.height or 0)),
             i.position or 0,
@@ -211,11 +214,12 @@ def build_manifest(
         is_thumb = image.image_role == ImageRole.CUSTOMIZATION_EXAMPLE
         if (is_thumb and thumbs >= 8) or (not is_thumb and photos >= 4):
             continue
-        # Content hash and the URL without a size query deduplicate variants.
-        key = image.sha256 or image.source_url.split("?")[0]
-        if key in seen:
+        # The same photo served at another size (?width=400) has other bytes: both the
+        # content hash and the URL without its query must be new.
+        keys = {image.source_url.split("?")[0], *([image.sha256] if image.sha256 else [])}
+        if keys & seen:
             continue
-        seen.add(key)
+        seen |= keys
         allowed = image_allowed(image, source, product.data_origin)
         digest = (
             hashlib.sha256(image.storage_key.encode()).hexdigest()
@@ -353,6 +357,9 @@ def build_manifest(
     bundle: dict[str, Any] = {
         "manifest": manifest.model_dump(mode="json"),
         "title": safe_title(product.title),
+        "product_tags": [
+            tag for tag in (safe_title(str(t)) for t in (product.product_tags or [])) if tag
+        ],
         "source_id": str(source.id),
         "source_domain": source.domain,
         "source_url": product.source_url,

@@ -23,6 +23,7 @@ def save_asset(
     provenance: dict[str, Any],
     rights: dict[str, Any],
     mime: str = "image/png",
+    role: str | None = None,
 ) -> ArtworkAsset:
     meta = processors.inspect_image(data) if mime.startswith("image/") else {}
     key = content_key(data)
@@ -32,7 +33,7 @@ def save_asset(
         task_id=task.id,
         layer_id=task.layer_id,
         option_key=task.option_key,
-        role=TaskSpecV1.model_validate(task.spec).output_role,
+        role=role or TaskSpecV1.model_validate(task.spec).output_role,
         storage_key=key,
         sha256=hashlib.sha256(data).hexdigest(),
         mime=mime,

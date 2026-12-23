@@ -21,6 +21,10 @@ export function ProductFilters({ query }: { query: ProductQuery }) {
     "collection_id",
     "shape",
     "has_personalization",
+    "has_photo_upload",
+    "is_prompt_eligible",
+    "personalization_kind",
+    "tag",
     "extraction_status",
     "currency",
   ];
@@ -86,6 +90,7 @@ export function ProductFilters({ query }: { query: ProductQuery }) {
           const data = new FormData(event.currentTarget);
           url.set({
             q: String(data.get("q") ?? ""),
+            tag: String(data.get("tag") ?? "").trim(),
             currency: String(data.get("currency") ?? "").toUpperCase(),
           });
         }}
@@ -208,6 +213,30 @@ export function ProductFilters({ query }: { query: ProductQuery }) {
               (v) => [v, label(v)] as const,
             ),
           )}
+          {filter("has_photo_upload", "Upload Photo (Loại)", [
+            ["true", "Có"],
+            ["false", "Không"],
+          ])}
+          {filter("is_prompt_eligible", "Hợp lệ tạo prompt", [
+            ["true", "Có"],
+            ["false", "Không"],
+          ])}
+          {filter("personalization_kind", "Kiểu cá nhân hóa", [
+            ["choices_and_text", "Tùy chọn và chữ"],
+            ["text_only", "Chữ"],
+            ["choices_only", "Tùy chọn"],
+            ["photo_upload", "Upload Photo"],
+            ["none", "Không"],
+          ])}
+          <label className="field">
+            <span>Tag</span>
+            <input
+              name="tag"
+              key={query.tag}
+              defaultValue={query.tag ?? ""}
+              placeholder="material, occasion, theme"
+            />
+          </label>
           {filter("has_personalization", "Cá nhân hóa", [
             ["true", "Có"],
             ["false", "Không"],

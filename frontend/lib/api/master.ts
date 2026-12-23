@@ -117,6 +117,34 @@ export const master = {
         signal,
       }),
     ),
+  mockup: (
+    id: string,
+    body: Schema<"ArtworkPreviewV1">,
+    signal?: AbortSignal,
+  ) =>
+    data(
+      client.POST("/api/v1/ideas/{id}/artwork-mockup", {
+        params: { path: { id } },
+        body,
+        parseAs: "blob",
+        signal,
+      }),
+    ),
+  stack: (id: string, signal?: AbortSignal) =>
+    data(
+      client.GET("/api/v1/ideas/{id}/artwork-stack", {
+        params: { path: { id } },
+        signal,
+      }),
+    ),
+  font: (font_id: string, signal?: AbortSignal) =>
+    data(
+      client.GET("/api/v1/artwork-fonts/{font_id}", {
+        params: { path: { font_id } },
+        parseAs: "arrayBuffer",
+        signal,
+      }),
+    ),
   asset: (asset_id: string, signal?: AbortSignal) =>
     data(
       client.GET("/api/v1/artwork-assets/{asset_id}/content", {

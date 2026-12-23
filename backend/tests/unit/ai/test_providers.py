@@ -59,7 +59,7 @@ async def test_gemini_request_shape_and_usage():
     req = VisionRequest(
         **request()
         .model_copy(update={"response_json_schema": Response.model_json_schema()})
-        .model_dump(),
+        .model_dump(exclude={"images"}),
         images=[ProviderImage(data=b"image-bytes", mime="image/png")],
     )
     result = await provider.analyze(req)
@@ -83,6 +83,28 @@ async def test_gemini_request_shape_and_usage():
     assert result.parsed_json == {"observation": {"label": "result"}}
     assert result.usage.input_tokens == 14 and result.usage.output_tokens == 9
     assert result.latency_ms >= 0 and result.finish_reason == "STOP"
+
+
+async def test_gemini_structured_request_attaches_images():
+    fake, call = client(
+        SimpleNamespace(
+            text='{"label":"result"}',
+            prompt_feedback=None,
+            candidates=[SimpleNamespace(finish_reason=SimpleNamespace(value="STOP"))],
+            usage_metadata=SimpleNamespace(prompt_token_count=1, candidates_token_count=1),
+        )
+    )
+    provider = GeminiProvider(api_key="never-sent-test-key", model="test-model", client=fake)
+    req = request().model_copy(
+        update={"images": [ProviderImage(data=b"source-photo", mime="image/jpeg")]}
+    )
+    await provider.generate(req)
+    parts = call.call_args.kwargs["contents"][0].parts
+    assert len(parts) == 2
+    assert parts[1].inline_data.data == b"source-photo"
+    assert parts[1].inline_data.mime_type == "image/jpeg"
+    await provider.generate(request())
+    assert len(call.call_args.kwargs["contents"][0].parts) == 1
 
 
 @pytest.mark.parametrize(
@@ -231,6 +253,19 @@ async def test_sdk_quota_retry_after_and_httpx2_mapping():
     quota = errors.ClientError(
         429, {"error": {"details": [{"@type": "type.googleapis.com/google.rpc.QuotaFailure"}]}}
     )
+    per_minute = errors.ClientError(
+        429,
+        {
+            "error": {
+                "details": [
+                    {
+                        "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+                        "violations": [{"quotaId": "GenerateRequestsPerMinutePerProjectPerModel"}],
+                    }
+                ]
+            }
+        },
+    )
     rate = errors.ClientError(
         429,
         {"error": {"message": "limited"}},
@@ -238,6 +273,7 @@ async def test_sdk_quota_retry_after_and_httpx2_mapping():
     )
     for error, code in [
         (quota, "quota"),
+        (per_minute, "rate_limited"),
         (rate, "rate_limited"),
         (httpx2.ConnectError("private host"), "network"),
         (httpx2.ReadTimeout("private host"), "timeout"),
@@ -285,3 +321,63 @@ async def test_repair_exactly_once_and_sanitized_diagnostics():
     with pytest.raises(AIProviderError) as caught:
         await validate_structured("bad", Result, repair=repair)
     assert repair.await_count == 1 and caught.value.code == "invalid_output"
+
+
+def _limited():
+    from typing import Annotated
+
+    from pydantic import Field
+
+    class Limited(BaseModel):
+        label: Annotated[str, Field(max_length=12)]
+        note: Annotated[str, Field(max_length=10)] | None = None
+        code: Annotated[str, Field(max_length=5)] = "x"
+
+    return Limited
+
+
+async def test_overlong_display_strings_are_trimmed_at_a_word_boundary():
+    Limited = _limited()
+    raw = json.dumps({"label": "Garden Party Blossoms", "note": "short note ok", "code": "ab"})
+    result = await validate_structured(raw, Limited)
+    assert result.label == "Garden" and result.note == "short"
+    # after a failed repair the same trimming still applies
+    calls = []
+
+    async def repair(text, errors):
+        calls.append(errors)
+        return text
+
+    result = await validate_structured(raw, Limited, repair=repair)
+    assert len(calls) == 1 and result.label == "Garden"
+    # one long word is cut hard
+    assert (await validate_structured('{"label": "Supercalifragilistic"}', Limited)).label == (
+        "Supercalifrag"[:12]
+    )
+
+
+async def test_other_validation_errors_still_fail_even_with_a_long_label():
+    Limited = _limited()
+    for raw in (
+        json.dumps({"label": "Garden Party Blossoms", "code": "far too long"}),
+        json.dumps({"label": "Garden Party Blossoms", "note": 5}),
+        json.dumps({}),
+    ):
+        with pytest.raises(AIProviderError):
+            await validate_structured(raw, Limited)
+
+
+async def test_gemini_503_moves_to_the_fallback_model():
+    ok = SimpleNamespace(
+        text='{"a": 1}',
+        prompt_feedback=None,
+        candidates=[SimpleNamespace(finish_reason=SimpleNamespace(value="STOP"))],
+        usage_metadata=SimpleNamespace(prompt_token_count=1, candidates_token_count=1),
+    )
+    fake, call = client()
+    call.side_effect = [errors.ServerError(503, {"error": {"message": "busy"}}), ok]
+    provider = GeminiProvider(api_key="test", model="main", client=fake, fallback_model="spare")
+    provider.sleep = AsyncMock()
+    result = await provider.generate(request())
+    assert result.model == "spare" and provider.sleep.await_count == 0
+    assert [c.kwargs["model"] for c in call.await_args_list] == ["main", "spare"]

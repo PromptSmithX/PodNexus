@@ -60,7 +60,7 @@ async def test_best_friends_matches_handoff_schema_and_evidence():
     fields = {f.key: f for f in result.fields}
     assert set(fields) == {"people_count", "quote", "person.skin_color", "person.name"}
 
-    assert fields["people_count"].type == "image_radio"
+    assert fields["people_count"].type == "repeater_count"
     assert fields["people_count"].label_raw == "Choose Number Of People"
     assert fields["people_count"].required is True
     assert [o.value_raw for o in fields["people_count"].options] == ["2", "3", "4", "5", "6"]
@@ -75,7 +75,12 @@ async def test_best_friends_matches_handoff_schema_and_evidence():
 
     assert fields["person.skin_color"].type == "color_swatch"
     assert fields["person.skin_color"].repeat_by == "people_count"
-    assert fields["person.skin_color"].index == 1
+    assert fields["person.skin_color"].is_repeatable
+    assert fields["person.skin_color"].index is None
+    assert (fields["person.skin_color"].repeat_min, fields["person.skin_color"].repeat_max) == (
+        2,
+        6,
+    )
     assert len(fields["person.skin_color"].options) == 4
 
     assert fields["person.name"].type == "text"

@@ -5,6 +5,7 @@ import io
 import json
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
@@ -47,7 +48,7 @@ from app.schemas.enums import (
     ObservationBasis,
     ProviderProfile,
 )
-from app.schemas.intelligence import AnalysisInputManifestV1, ProductAnalysisV1
+from app.schemas.intelligence import AnalysisInputManifestV1, ManifestImageV1, ProductAnalysisV1
 from app.storage import ObjectStore
 
 
@@ -163,6 +164,51 @@ def analysis_image(raw: bytes) -> ProviderImage:
     return ProviderImage(data=buffer.getvalue(), mime="image/png")
 
 
+@dataclass(frozen=True)
+class AnalysisImageRef:
+    item: ManifestImageV1
+    storage_key: str
+    digest: str | None
+
+
+def select_analysis_images(
+    session: Session,
+    row: AnalysisInputManifest,
+    source: Source,
+    manifest: AnalysisInputManifestV1 | None = None,
+) -> list[AnalysisImageRef]:
+    """Pinned manifest images that policy still allows; DB reads only, no object-store I/O."""
+    manifest = manifest or AnalysisInputManifestV1.model_validate(row.manifest)
+    refs = []
+    for item in manifest.images:
+        image = session.get(ProductImage, item.image_id)
+        if (
+            image is not None
+            and image_allowed(image, source, row.data_origin)
+            and image.storage_key
+            and hashlib.sha256(image.storage_key.encode()).hexdigest() == item.content_key_hash
+        ):
+            refs.append(AnalysisImageRef(item, image.storage_key, image.sha256))
+    return refs
+
+
+def load_analysis_images(
+    store: ObjectStore, refs: list[AnalysisImageRef]
+) -> tuple[list[tuple[AnalysisImageRef, ProviderImage]], bool]:
+    """Read, hash-check and resize the images. Returns (loaded, any_missing_or_invalid)."""
+    loaded: list[tuple[AnalysisImageRef, ProviderImage]] = []
+    missing = False
+    for ref in refs:
+        try:
+            raw = store.get(ref.storage_key)
+            if ref.digest and hashlib.sha256(raw).hexdigest() != ref.digest:
+                raise ValueError("image_hash_mismatch")
+            loaded.append((ref, analysis_image(raw)))
+        except (OSError, ValueError, UnidentifiedImageError, Image.DecompressionBombError):
+            missing = True
+    return loaded, missing
+
+
 async def analyze(
     sessions: Callable[[], Session],
     manifest_id: UUID,
@@ -198,16 +244,7 @@ async def analyze(
         # Capture DB metadata before closing. No object-store or provider I/O here.
         source = session.get(Source, session.get(MarketProduct, row.product_id).source_id)  # type: ignore[union-attr]
         assert source is not None
-        metadata = []
-        for item in manifest.images:
-            image = session.get(ProductImage, item.image_id)
-            if (
-                image is not None
-                and image_allowed(image, source, row.data_origin)
-                and image.storage_key
-            ):
-                if hashlib.sha256(image.storage_key.encode()).hexdigest() == item.content_key_hash:
-                    metadata.append((image.storage_key, image.sha256))
+        refs = select_analysis_images(session, row, source, manifest)
         session.expunge(row)
     store = store or store_factory()
     calls: list[tuple[UUID, StructuredResult | None]] = []
@@ -217,16 +254,8 @@ async def analyze(
     final_status = AnalysisStatus.SUCCEEDED
     try:
         bundle = load_bundle(row, store)
-        images = []
-        missing = False
-        for key, digest in metadata:
-            try:
-                raw = store.get(key)
-                if digest and hashlib.sha256(raw).hexdigest() != digest:
-                    raise ValueError("image_hash_mismatch")
-                images.append(analysis_image(raw))
-            except (OSError, ValueError, UnidentifiedImageError, Image.DecompressionBombError):
-                missing = True
+        loaded, missing = load_analysis_images(store, refs)
+        images = [image for _, image in loaded]
         if type(vision) is MockStructuredProvider:
             vision = with_fixtures(vision, bundle, manifest_id)
         request = VisionRequest(

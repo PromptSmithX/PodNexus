@@ -157,9 +157,7 @@ async def test_full_fixture_e2e_api_worker_export(
         assert "extract_personalization" in job_types
 
 
-def test_personalization_only_run_requires_known_products(
-    db_session: Session, monkeypatch
-) -> None:
+def test_personalization_only_run_requires_known_products(db_session: Session, monkeypatch) -> None:
     monkeypatch.setenv("APP_ENV", "development")
     monkeypatch.setenv("API_KEYS", "")
     monkeypatch.setenv("DEV_DEMO_ROLE", "admin")
@@ -250,5 +248,3 @@ async def test_pawfecthouse_live_fixture_e2e_discovery_and_detail(
         for job in failed_jobs:
             assert job["last_error"]["details"]["error_type"] == "FetchError"
             assert "FetchError:" in job["last_error"]["message"]
-
-

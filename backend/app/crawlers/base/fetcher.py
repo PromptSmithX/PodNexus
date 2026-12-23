@@ -3,7 +3,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Protocol
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import httpx
 
@@ -30,6 +30,11 @@ class Fetcher(Protocol):
     ) -> FetchResult: ...
 
 
+def _safe_error_url(url: str) -> str:
+    parts = urlsplit(url)
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
+
+
 class HttpFetcher:
     def __init__(
         self,
@@ -44,6 +49,23 @@ class HttpFetcher:
         self.gate = AccessGate(settings)
         self.guard = guard or UrlGuard()
         self.transport = transport
+
+    def _request_headers(self, url: str, host: str, resource: ResourceKind) -> dict[str, str]:
+        path = httpx.URL(url).path.lower()
+        if resource == "image":
+            # No AVIF: CDNs serve it when asked, and the image pipeline (sniffing, Gemini,
+            # Muse references) works with webp/png/jpeg only.
+            accept = "image/webp,image/png,image/jpeg;q=0.9,image/*;q=0.5"
+        elif path.endswith(".json") or host.startswith("api."):
+            accept = "application/json, text/plain, */*"
+        else:
+            accept = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8"
+        return {
+            "Host": host,
+            "Accept": accept,
+            "Accept-Language": "en-US,en;q=0.9",
+            "User-Agent": self.settings.crawl_user_agent,
+        }
 
     async def fetch(
         self, url: str, *, level: CrawlLevel = CrawlLevel.DETAIL, resource: ResourceKind = "page"
@@ -85,11 +107,7 @@ class HttpFetcher:
                     async with client.stream(
                         "GET",
                         pinned,
-                        headers={
-                            "Host": host,
-                            "Accept": "*/*",
-                            "User-Agent": self.settings.crawl_user_agent,
-                        },
+                        headers=self._request_headers(current, host, resource),
                         extensions={"sni_hostname": host},
                     ) as response:
                         status = response.status_code
@@ -97,7 +115,9 @@ class HttpFetcher:
                             location = response.headers.get("location")
                             if location is None or hop == self.settings.crawl_max_redirects:
                                 raise FetchError(
-                                    "redirect_limit_or_missing_location", status=status
+                                    "redirect_limit_or_missing_location",
+                                    status=status,
+                                    url=_safe_error_url(current),
                                 )
                             current = urljoin(current, location)
                             continue
@@ -107,15 +127,33 @@ class HttpFetcher:
                                 status=status,
                                 retryable=True,
                                 retry_after=response.headers.get("retry-after"),
+                                url=_safe_error_url(current),
                             )
                         if status in {401, 403}:
-                            raise FetchError("access_restricted", status=status)
+                            raise FetchError(
+                                "access_restricted",
+                                status=status,
+                                url=_safe_error_url(current),
+                            )
                         if status == 404:
-                            raise FetchError("not_found", status=status)
+                            raise FetchError(
+                                "not_found",
+                                status=status,
+                                url=_safe_error_url(current),
+                            )
                         if status >= 500:
-                            raise FetchError("upstream_error", status=status, retryable=True)
+                            raise FetchError(
+                                "upstream_error",
+                                status=status,
+                                retryable=True,
+                                url=_safe_error_url(current),
+                            )
                         if status >= 400:
-                            raise FetchError("http_error", status=status)
+                            raise FetchError(
+                                "http_error",
+                                status=status,
+                                url=_safe_error_url(current),
+                            )
                         length = response.headers.get("content-length")
                         if length is not None and length.isdigit() and int(length) > limit:
                             raise FetchError("response_too_large", status=status)

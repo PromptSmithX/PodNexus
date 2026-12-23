@@ -42,8 +42,10 @@ def discover(document: Document, collection_url: str) -> DiscoveryPage:
     page_currency_info = _page_currency(document)
     products: list[DiscoveredProduct] = []
     seen: set[str] = set()
-    for position, card in enumerate(document.nodes("product_cards"), 1):
-        raw_url = document.value("product_links", card)
+    is_page = urlsplit(current_url).path.startswith("/pages/")
+    cards = document.nodes("page_product_links") if is_page else document.nodes("product_cards")
+    for position, card in enumerate(cards, 1):
+        raw_url = card.attributes.get("href") if is_page else document.value("product_links", card)
         if not raw_url:
             document.note(
                 "products", "missing_product_url", f"Card at position {position} has no product URL"
@@ -118,7 +120,14 @@ def discover(document: Document, collection_url: str) -> DiscoveryPage:
     for node in document.nodes("collection_links"):
         raw = node.attributes.get("href")
         if raw:
-            url = normalize_url(raw, current_url)
+            linked_parts = urlsplit(normalize_url(raw, current_url))
+            if not re.fullmatch(r"/collections/[^/]+/?", linked_parts.path):
+                continue
+            if is_page and "ornament" not in linked_parts.path.lower():
+                continue
+            url = urlunsplit(
+                (linked_parts.scheme, linked_parts.netloc, linked_parts.path.rstrip("/"), "", "")
+            )
             if urlsplit(url).netloc == urlsplit(current_url).netloc and url not in collections:
                 collections.append(url)
     return DiscoveryPage(

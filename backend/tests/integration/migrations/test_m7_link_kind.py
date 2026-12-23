@@ -2,9 +2,9 @@
 
 import pytest
 from alembic import command
-from conftest import migration_config
 from sqlalchemy import text
 
+from tests.conftest import migration_config
 from tests.integration.migrations.test_m4_artwork import seed_phase2
 
 pytestmark = pytest.mark.database

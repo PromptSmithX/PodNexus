@@ -85,7 +85,9 @@ async def test_personalization_handler_persists_versions_and_evidence(db_session
         payload = ExtractPersonalizationPayload(
             product_url=target_url,
             product_id=product.id,
-            budget=DeepCrawlBudget(max_depth=3, max_interactions=15, max_branches=10, timeout_seconds=30),
+            budget=DeepCrawlBudget(
+                max_depth=3, max_interactions=15, max_branches=10, timeout_seconds=30
+            ),
         )
         job = CrawlJob(
             run_id=run.id,

@@ -20,6 +20,7 @@ class CandidateQuery(Contract):
     max_candidates: int = Field(ge=1, le=200)
     snapshot_cutoff: datetime | None
     policy_version: str = "manifest.v1"
+    skip_photo_upload: bool = True
 
 
 class MatchOutcome(Contract):

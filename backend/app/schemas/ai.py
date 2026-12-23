@@ -51,6 +51,7 @@ class StructuredRequest(Contract):
     untrusted_data_blocks: list[str]
     response_json_schema: dict[str, JsonValue]
     max_output_tokens: int = Field(ge=1)
+    images: list[ProviderImage] = Field(default_factory=list, max_length=12)
 
 
 class VisionRequest(StructuredRequest):

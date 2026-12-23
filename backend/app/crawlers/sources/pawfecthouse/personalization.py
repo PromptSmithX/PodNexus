@@ -13,6 +13,7 @@ from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from app.crawlers.base.context import ExtractionContext
 from app.crawlers.browser.runner import BrowserPageSession
+from app.personalization import clean_schema
 from app.schemas.enums import Coverage, EvidenceMethod
 from app.schemas.extraction import (
     DeepCrawlBudget,
@@ -694,7 +695,7 @@ async def extract_dynamic_personalization(
 
     coverage = Coverage.PARTIAL if budget_hit else Coverage.COMPLETE_FOR_OBSERVED_SCOPE
 
-    return PersonalizationResult(
+    result = PersonalizationResult(
         has_personalization=True,
         has_live_preview=has_live_preview,
         coverage=coverage,
@@ -704,4 +705,9 @@ async def extract_dynamic_personalization(
         evidence_ids=schema_evidence_ids,
         evidence=evidence_items,
         captured_at=session.captured_at,
+    )
+
+    return PersonalizationResult.model_validate(
+        clean_schema(result).model_dump()
+        | {"evidence": result.evidence, "captured_at": result.captured_at}
     )

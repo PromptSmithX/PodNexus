@@ -124,8 +124,12 @@ async def test_fanout_fanin_counters_and_visual_dependency(pg_sessions, tmp_path
         visuals = list(session.scalars(select(IdeaVisual).order_by(IdeaVisual.created_at)))
         assert len(visuals) == 2
         by_role = {v.role: v for v in visuals}
-        art_gen = session.get(ImageGeneration, by_role[VisualRole.CONCEPT_ARTWORK].image_generation_id)
-        mock_gen = session.get(ImageGeneration, by_role[VisualRole.PRODUCT_MOCKUP].image_generation_id)
+        art_gen = session.get(
+            ImageGeneration, by_role[VisualRole.CONCEPT_ARTWORK].image_generation_id
+        )
+        mock_gen = session.get(
+            ImageGeneration, by_role[VisualRole.PRODUCT_MOCKUP].image_generation_id
+        )
         assert art_gen is not None and mock_gen is not None
         assert art_gen.mode == "text"
         assert mock_gen.mode == "reference"
@@ -152,7 +156,9 @@ async def test_partial_success_on_terminal_branch_failure(pg_sessions, tmp_path:
             fail_manifest_ids={m2: AIProviderError("invalid_output", retryable=False)},
         ),
         suppliers=FakeSupplierMatchingService(match_map={m1: uuid4()}),
-        creative=FakeCreativeService(blank_revision_id=world["blank_revision_id"], ideas_per_match=1),
+        creative=FakeCreativeService(
+            blank_revision_id=world["blank_revision_id"], ideas_per_match=1
+        ),
         visuals=VisualServiceImpl(settings=settings, store=store),
     )
     await drain_workflow(pg_sessions, settings, store, registry=registry, run_id=run_id)
@@ -197,7 +203,10 @@ async def test_stage_retry_idempotency_no_duplicate_visuals(pg_sessions, tmp_pat
         rev_id = vis.idea_revision_id
         # Calling request_visuals again with same roles must return existing IDs without duplicates.
         ids_again = visuals_svc.request_visuals(
-            session, rev_id, roles=[VisualRole.CONCEPT_ARTWORK, VisualRole.PRODUCT_MOCKUP], run_id=run_id
+            session,
+            rev_id,
+            roles=[VisualRole.CONCEPT_ARTWORK, VisualRole.PRODUCT_MOCKUP],
+            run_id=run_id,
         )
         assert len(ids_again) == 2
         assert session.scalar(select(func.count()).select_from(ImageGeneration)) == 2
@@ -267,7 +276,9 @@ async def test_cancel_stops_new_external_calls(pg_sessions, tmp_path: Path):
     )
 
     # Run only select_candidates (1 tick), then cancel before enrich runs.
-    await process_next_workflow_job(pg_sessions, settings, store, "w1", registry=registry, run_id=run_id)
+    await process_next_workflow_job(
+        pg_sessions, settings, store, "w1", registry=registry, run_id=run_id
+    )
     with pg_sessions() as session, session.begin():
         canceled = cancel_run(session, run_id, reason="stop", actor="admin")
         assert canceled.status == WorkflowStatus.CANCELED
@@ -390,7 +401,9 @@ async def test_worker_round_robin_crawl_and_workflow(pg_sessions, tmp_path: Path
         assert finished_crawl.state != JobState.QUEUED
 
 
-async def test_image_worker_mock_row_never_calls_host_provider(pg_sessions, tmp_path: Path, monkeypatch):
+async def test_image_worker_mock_row_never_calls_host_provider(
+    pg_sessions, tmp_path: Path, monkeypatch
+):
     settings = Settings(
         object_storage_path=tmp_path / "objects",
         muse_provider="host",
@@ -594,9 +607,7 @@ async def test_workflow_tick_skips_live_when_disabled(pg_sessions, tmp_path: Pat
         )
         job_id = job.id
 
-    processed = await process_next_workflow_job(
-        pg_sessions, disabled_settings, store, "worker-1"
-    )
+    processed = await process_next_workflow_job(pg_sessions, disabled_settings, store, "worker-1")
     assert processed is False
     worker = Worker(pg_sessions, settings=disabled_settings, store=store)
     assert await worker.drain() == 0

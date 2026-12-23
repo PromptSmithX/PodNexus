@@ -74,6 +74,7 @@ const plan: Schema<"ArtworkPlanV1"> = {
   idea_revision_id: "revision",
   supplier: pin,
   canvas: { width: 100, height: 100 },
+  hanging_hole: false,
   print: { source: "SYNTHETIC" },
   art_direction: {
     style: "SYNTHETIC",

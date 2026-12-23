@@ -46,6 +46,7 @@ class Settings(BaseSettings):
     printify_max_concurrency: int = Field(2, ge=1)
     # Images waiting on Muse across all runs; more triggers Muse rate limits.
     muse_max_in_flight: int = Field(4, ge=1)
+    muse_max_repeat: int = Field(4, ge=1, le=4)
     printify_min_delay_seconds: float = Field(0.5, ge=0)
     printify_max_delay_seconds: float = Field(1.5, ge=0)
     printify_max_requests_per_sync: int = Field(2000, ge=1)
@@ -55,6 +56,12 @@ class Settings(BaseSettings):
     muse_max_submissions_per_day: int = Field(0, ge=0)
     artwork_qa_retry_max: int = Field(1, ge=0)
     artwork_max_canvas_px: int = Field(9000, ge=1, le=9000)
+    # Test budget cap: 0 = unlimited. Env ARTWORK_MAX_OPTIONS_PER_LAYER.
+    artwork_max_options_per_layer: int = Field(0, ge=0)
+    # Gemini self-review + repair rounds for the Muse prompts; 0 disables the review.
+    artwork_prompt_review_rounds: int = Field(0, ge=0, le=5)
+    # Gemini originality review + plan revision rounds for layer options; 0 disables it.
+    artwork_option_review_rounds: int = Field(0, ge=0, le=5)
     public_ui_url: str = "http://localhost:3000"
 
     app_env: str = "development"
@@ -65,6 +72,8 @@ class Settings(BaseSettings):
     muse_host_token_file: Path = Path("/run/muse-host/token")
     muse_provider: Literal["host", "mock"] = "host"
     muse_poll_deadline_seconds: float = Field(900, gt=0)
+    # How long a Muse job marked needs_review is watched before it counts as ambiguous.
+    muse_review_grace_seconds: float = Field(300, ge=0)
     crawl_live_enabled: bool = False
     crawl_default_concurrency: int = Field(1, ge=1)
     crawl_scheduler_enabled: bool = False
@@ -83,6 +92,13 @@ class Settings(BaseSettings):
     # After a 429 every job of that source waits max(Retry-After, random cooldown in range).
     crawl_rate_limit_cooldown_min_seconds: float = Field(60, ge=0)
     crawl_rate_limit_cooldown_max_seconds: float = Field(180, ge=0)
+    # Proactive rolling request cap per minute and adaptive AIMD backoff after 429s (0 disables cap).
+    crawl_max_requests_per_minute: int = Field(10, ge=0)
+    crawl_adaptive_backoff_factor: float = Field(2.0, ge=1.0)
+    crawl_adaptive_max_multiplier: float = Field(6.0, ge=1.0)
+    crawl_adaptive_decay_successes: int = Field(5, ge=1)
+    # Defer jobs back to RETRY_WAIT instead of sleeping in-place when cooldown exceeds this.
+    crawl_defer_cooldown_threshold_seconds: float = Field(15.0, ge=0)
     evidence_max_excerpt_chars: int = Field(2000, ge=1, le=2000)
     ai_live_enabled: bool = False
     ai_workflow_enabled: bool = False
@@ -102,8 +118,13 @@ class Settings(BaseSettings):
     ai_max_images_per_idea: int = Field(2, ge=0)
     ai_max_attempts: int = Field(3, ge=1)
     ai_request_timeout_seconds: float = Field(60, gt=0)
+    # Gemini 3 thinking depth for the reasoning model (minimal/low/medium/high); None = default.
+    ai_reasoning_thinking_level: str | None = None
+    # Reasoning calls move to this model when the main one answers 503 (overloaded).
+    ai_reasoning_fallback_model: str | None = None
     workflow_scheduler_enabled: bool = False
     workflow_schedule_cron: str | None = None
+    workflow_skip_photo_upload: bool = True
 
 
 def ai_live_ready(settings: Settings) -> tuple[bool, list[str]]:

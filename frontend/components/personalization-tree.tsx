@@ -1,4 +1,5 @@
 "use client";
+import Image from "next/image";
 import type { Schema } from "@/lib/api/queries";
 import { Badge, Empty, date, label, value } from "./common";
 
@@ -157,7 +158,9 @@ function FieldCard({
         <dd>
           {hasConstraints ? (
             <span>
-              {field.max_length != null ? `max_length: ${field.max_length}` : ""}
+              {field.max_length != null
+                ? `max_length: ${field.max_length}`
+                : ""}
               {field.max_length != null &&
               field.constraints &&
               Object.keys(field.constraints).length > 0
@@ -186,6 +189,103 @@ function FieldCard({
   );
 }
 
+function NormalizedTree({
+  fields,
+  onField,
+}: {
+  fields: Schema<"NormalizedPersonalizationField">[];
+  onField?: (fieldPath: string) => void;
+}) {
+  const optionIds = new Set(
+    fields.flatMap((f) => (f.options ?? []).map((o) => o.id)),
+  );
+  function branch(
+    field: Schema<"NormalizedPersonalizationField">,
+    ancestors: Set<string>,
+  ): React.ReactNode {
+    if (ancestors.has(field.id)) return null;
+    const next = new Set([...ancestors, field.id]);
+    return (
+      <article
+        key={field.id}
+        className="rounded-md border border-neutral-200 p-3 space-y-2"
+      >
+        <div className="flex gap-2 items-center">
+          <button
+            type="button"
+            className="font-medium text-left"
+            onClick={() =>
+              onField?.(
+                `personalization.fields[${escapeFieldKey(field.field_key)}]`,
+              )
+            }
+          >
+            {field.label}
+          </button>
+          {field.is_repeatable && (
+            <span className="badge">
+              x{field.repeat_min}..{field.repeat_max}
+            </span>
+          )}
+        </div>
+        <p className="text-xs text-neutral-500">
+          {field.field_type}
+          {field.required ? " · Bắt buộc" : ""}
+          {field.max_length != null
+            ? ` · Tối đa ${field.max_length} ký tự`
+            : ""}
+        </p>
+        {field.placeholder && <p>{field.placeholder}</p>}
+        {field.default_value != null && <p>Mặc định: {field.default_value}</p>}
+        <ul className="space-y-2">
+          {(field.options ?? []).map((option) => {
+            const children = fields.filter(
+              (child) => child.parent_option_id === option.id,
+            );
+            return (
+              <li
+                key={option.id}
+                className="border-l-2 border-neutral-200 pl-3"
+              >
+                <div className="flex items-center gap-2">
+                  {/* CDN swatches are remote URL metadata, served directly without object storage. */}
+                  {option.image_url && (
+                    <Image
+                      src={option.image_url}
+                      alt={option.label}
+                      loading="lazy"
+                      width={48}
+                      height={48}
+                      unoptimized
+                      className="h-12 w-12 object-contain"
+                    />
+                  )}
+                  <span lang="en">{option.label}</span>
+                  {option.is_default && <span className="badge">Mặc định</span>}
+                </div>
+                {children.length > 0 && (
+                  <div className="mt-2 space-y-2">
+                    {children.map((child) => branch(child, next))}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </article>
+    );
+  }
+  return (
+    <div className="space-y-3">
+      {fields
+        .filter(
+          (f) => !f.parent_option_id || !optionIds.has(f.parent_option_id),
+        )
+        .map((f) => branch(f, new Set()))}
+    </div>
+  );
+}
+
 export function PersonalizationTree({
   data,
   onField,
@@ -194,6 +294,20 @@ export function PersonalizationTree({
   onField?: (fieldPath: string) => void;
 }) {
   const schema = data.personalization;
+  if (data.fields?.length)
+    return (
+      <div className="space-y-4">
+        <div className="flex gap-2">
+          <Badge status={data.data_origin} />
+          {data.has_photo_upload ? (
+            <span className="badge badge-warn">Upload Photo (Loại)</span>
+          ) : data.is_prompt_eligible ? (
+            <span className="badge badge-ok">Hợp lệ tạo prompt</span>
+          ) : null}
+        </div>
+        <NormalizedTree fields={data.fields} onField={onField} />
+      </div>
+    );
   if (!schema) {
     return (
       <Empty>

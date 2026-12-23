@@ -325,3 +325,92 @@ def test_blueprint_description_never_decides_the_type():
 
     hoodie = SimpleNamespace(title="Zip Hoodie", description="Softer than your favourite tee.")
     assert product_type(hoodie) == "hoodie"  # type: ignore[arg-type]
+
+
+def test_cut_to_design_blank_has_custom_shape():
+    bp = PrintifyBlueprint.model_validate(
+        payload("detail") | {"title": "Custom Shaped Ornament", "description": "Acrylic."}
+    )
+    provider = PrintifyProvider.model_validate(payload("providers")[0])
+    variant = PrintifyVariant.model_validate(payload("variants")["variants"][0])
+    row, _ = map_variant(uuid4(), bp, provider, variant, SizeGuide(), "US")
+    assert row["shape"] == "custom" and row["shape_mode"] == "custom"
+    assert row["material"] == "acrylic" and row["product_type"] == "ornament"
+    plain = PrintifyBlueprint.model_validate(
+        payload("detail") | {"title": "Ceramic Ornament", "description": "Round ornament."}
+    )
+    row, _ = map_variant(uuid4(), plain, provider, variant, SizeGuide(), "US")
+    assert row["shape_mode"] != "custom"
+
+
+def test_targeted_sync_starts_at_the_named_blueprints():
+    from app.suppliers.sync import request_sync
+
+    class FakeSession:
+        added: list = []
+
+        def scalar(self, *_a, **_k):
+            return None
+
+        def add(self, row):
+            self.added.append(row)
+
+        def flush(self):
+            pass
+
+    import app.suppliers.registry as registry
+
+    original = registry.supplier
+    registry.supplier = lambda *_a, **_k: type("S", (), {"connector": "printify"})()
+    try:
+        run = request_sync(FakeSession(), uuid4(), trigger="manual", blueprint_ids=[1636, 1636])
+    finally:
+        registry.supplier = original
+    assert run.checkpoint["phase"] == "enrich"
+    assert run.checkpoint["blueprints"] == [{"id": 1636}]
+
+
+def _match(observed, title, options):
+    from types import SimpleNamespace
+
+    from app.suppliers.matching import DEFAULT_WEIGHTS, evaluate
+
+    bp = PrintifyBlueprint.model_validate(payload("detail") | {"title": title, "description": ""})
+    provider = PrintifyProvider.model_validate(payload("providers")[0])
+    variant = PrintifyVariant.model_validate(payload("variants")["variants"][0])
+    variant = variant.model_copy(update={"options": options})
+    row, evidence = map_variant(uuid4(), bp, provider, variant, SizeGuide(), "US")
+    revision = SimpleNamespace(
+        id=uuid4(),
+        spec={k: v for k, v in row.items() if k != "templates"},
+        availability=row["availability"],
+        unit_cost=None,
+        currency=None,
+        external_ids=evidence["external_ids"],
+        geometry_status="verified",
+        product_url=None,
+        url_kind=None,
+        url_verified_at=None,
+        url_evidence=None,
+        market="US",
+        approval_status="approved",
+    )
+    owner = SimpleNamespace(
+        id=uuid4(), code="printify", connector="printify", approval_status="approved"
+    )
+    return evaluate(observed, "US", revision, owner, [], DEFAULT_WEIGHTS)
+
+
+def test_die_cut_item_never_matches_a_fixed_shape_blank():
+    shaped = {"product_type": "ornament", "material": "acrylic", "shape": "custom"}
+    circle = _match(shaped, "Ceramic Ornament", {"shape": "Round"})
+    codes = {c.field: c.reason_code for c in circle.comparisons}
+    assert codes["material"] == "material_incompatible"
+    assert codes["shape"] == "shape_incompatible"
+    cut = _match(shaped, "Custom Shaped Acrylic Ornament", {"size": "4 inch"})
+    codes = {c.field: c.reason_code for c in cut.comparisons}
+    assert codes["material"] is None and codes["shape"] is None
+    # A round acrylic design can still be printed on a cut-to-shape blank.
+    round_item = {"product_type": "ornament", "material": "acrylic", "shape": "circle"}
+    adapted = _match(round_item, "Custom Shaped Acrylic Ornament", {"size": "4 inch"})
+    assert {c.field: c.reason_code for c in adapted.comparisons}["shape"] == "shape_adaptation"

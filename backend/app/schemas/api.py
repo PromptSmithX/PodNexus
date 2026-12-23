@@ -231,6 +231,11 @@ class ProductListItem(Contract):
     canonical_url: str
     source_url: str
     title: str | None
+    thumbnail_url: str | None = None
+    product_tags: list[str] = Field(default_factory=list)
+    personalization_kind: str = "none"
+    has_photo_upload: bool = False
+    is_prompt_eligible: bool = True
     hero_image: ImageMeta | None
     product_type: str | None
     material: str | None
@@ -243,6 +248,36 @@ class ProductListItem(Contract):
     first_seen_at: datetime
     last_seen_at: datetime
     merge_conflict: bool
+
+
+class NormalizedPersonalizationOption(Contract):
+    id: UUID
+    field_id: UUID
+    option_key: str
+    label: str
+    image_url: str | None
+    color_hex: str | None
+    is_default: bool
+    display_order: int
+
+
+class NormalizedPersonalizationField(Contract):
+    id: UUID
+    field_key: str
+    label: str
+    field_type: str
+    parent_option_id: UUID | None
+    parent_option_label: str | None = None
+    repeat_by_field_id: UUID | None
+    is_repeatable: bool
+    repeat_min: int | None
+    repeat_max: int | None
+    required: bool | None
+    max_length: int | None
+    default_value: str | None
+    placeholder: str | None
+    display_order: int
+    options: list[NormalizedPersonalizationOption] = Field(default_factory=list)
 
 
 class ProductDetail(ProductListItem):
@@ -260,6 +295,7 @@ class ProductDetail(ProductListItem):
     physical_spec: PhysicalSpec | None
     missing_fields: list[str]
     diagnostics: list[FieldDiagnostic]
+    fields: list[NormalizedPersonalizationField] = Field(default_factory=list)
     parser_version: str | None
     selector_version: str | None
 
@@ -282,6 +318,10 @@ class PersonalizationResponse(Contract):
     captured_at: datetime | None
     data_origin: DataOrigin
     personalization: PersonalizationSchema | None
+    fields: list[NormalizedPersonalizationField] = Field(default_factory=list)
+    has_photo_upload: bool = False
+    is_prompt_eligible: bool = True
+    personalization_kind: str = "none"
 
 
 class OriginSummary(Contract):

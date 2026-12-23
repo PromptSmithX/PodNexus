@@ -152,6 +152,10 @@ class PersonalizationOption(Contract):
     thumbnail_ref: str | None = None
     selected: bool | None = None
     evidence_id: UUID | None = None
+    option_key: str | None = None
+    image_url: str | None = None
+    color_hex: str | None = None
+    is_default: bool = False
 
 
 class PersonalizationField(Contract):
@@ -171,6 +175,13 @@ class PersonalizationField(Contract):
     max_length: int | None = None
     observed_in_path: str | None = None
     evidence_ids: list[UUID] = Field(default_factory=list)
+    parent_field_key: str | None = None
+    parent_option_key: str | None = None
+    is_repeatable: bool = False
+    repeat_min: int | None = None
+    repeat_max: int | None = None
+    repeat_by_key: str | None = None
+    placeholder: str | None = None
 
 
 class PersonalizationSchema(Contract):
@@ -182,6 +193,11 @@ class PersonalizationSchema(Contract):
     observed_paths: list[str] = Field(default_factory=list)
     unexplored_paths: list[str] = Field(default_factory=list)
     evidence_ids: list[UUID] = Field(default_factory=list)
+    has_photo_upload: bool = False
+    is_prompt_eligible: bool = True
+    personalization_kind: Literal[
+        "choices_and_text", "text_only", "choices_only", "photo_upload", "none"
+    ] = "none"
 
 
 class EvidenceItem(Contract):
@@ -205,6 +221,7 @@ class PersonalizationResult(PersonalizationSchema):
 
     evidence: list[EvidenceItem] = Field(default_factory=list, exclude=True)
     captured_at: datetime | None = Field(None, exclude=True)
+    product_tags: list[str] = Field(default_factory=list, exclude=True)
 
 
 class ExtractedVariant(Contract):
@@ -218,6 +235,7 @@ class ExtractedVariant(Contract):
     compare_at_price: DecimalString | None = None
     currency: str | None = None
     available: bool | None = None
+    is_best_seller: bool = False
     evidence_ids: list[UUID] = Field(default_factory=list)
 
 
@@ -272,6 +290,8 @@ class ExtractedProduct(Contract):
     vendor: str | None = None
     source_product_type: str | None = None
     tags: list[str] | None = None
+    product_tags: list[str] = Field(default_factory=list)
+    thumbnail_url: str | None = None
     published_at: datetime | None = None
     market_context: MarketContext = Field(default_factory=MarketContext)
     variants: list[ExtractedVariant] = Field(default_factory=list)

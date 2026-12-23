@@ -67,10 +67,10 @@ describe("overview and connection", () => {
     mount(<Overview />);
     expect(await screen.findByText("Demo / fixture")).toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: /Sản phẩm duy nhất 2 Xem dữ liệu/ }),
+      screen.getByRole("link", { name: /Sản phẩm 2 Xem chi tiết/ }),
     ).toHaveAttribute("href", "/products?data_origin=fixture");
     expect(
-      screen.getByRole("link", { name: /Sản phẩm duy nhất 9 Xem dữ liệu/ }),
+      screen.getByRole("link", { name: /Sản phẩm 9 Xem chi tiết/ }),
     ).toHaveAttribute("href", "/products?data_origin=authorized_live");
     expect(screen.queryByText("11")).not.toBeInTheDocument();
   });

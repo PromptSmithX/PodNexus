@@ -1,4 +1,4 @@
-"""Deterministic match.v1 rules. Caller owns transactions; this module has no AI/network I/O."""
+"""Deterministic match.v2 rules. Caller owns transactions; this module has no AI/network I/O."""
 
 from __future__ import annotations
 
@@ -133,7 +133,12 @@ def evaluate(
         observed.get("product_type"),
     )
     compare("product_type", family, spec.product_type)
-    substitution = (observed.get("material"), spec.material) in {
+    # Ceramic and acrylic print alike on the same fixed outline; a die-cut item has no
+    # ceramic equivalent, so it never takes the substitution.
+    substitution = observed.get("shape") != "custom" and (
+        observed.get("material"),
+        spec.material,
+    ) in {
         ("ceramic", "acrylic"),
         ("acrylic", "ceramic"),
     }
@@ -142,7 +147,13 @@ def evaluate(
         changes.append(
             "Review opacity/transparency, backing and color treatment for material substitution"
         )
-    compare("shape", observed.get("shape"), spec.shape)
+    # A blank cut to the design can reproduce any fixed outline, so that pairing adapts.
+    compare(
+        "shape",
+        observed.get("shape"),
+        spec.shape,
+        adapt=spec.shape == "custom" and observed.get("shape") != "custom",
+    )
     size_keys = [
         key
         for key in ("diameter", "width", "height")
@@ -339,7 +350,7 @@ def match_item(row: SupplierMatch) -> MatchItem:
 
 
 class SupplierMatchingServiceImpl:
-    matcher_version = "match.v1"
+    matcher_version = "match.v2"
 
     def __init__(self, weights: dict[str, Decimal] | None = None) -> None:
         self.weights = weights or DEFAULT_WEIGHTS.copy()
@@ -385,6 +396,19 @@ class SupplierMatchingServiceImpl:
                         "observation": "inferred",
                         "evidence_ids": [str(i) for i in hypothesis.evidence_refs],
                     }
+            profile = parsed.creative_features.personalization_profile
+            # An item cut along its own art has no fixed outline: only blanks that are cut
+            # to the uploaded design fit it, never a circle/heart/rectangle blank.
+            if (
+                profile is not None
+                and profile.print_method == "shaped_cutout"
+                and observed.get("shape_mode") in (None, "", "unknown", "custom")
+            ):
+                observed["shape"] = observed["shape_mode"] = "custom"
+                observed["field_evidence"]["shape"] = {
+                    "observation": "inferred",
+                    "evidence_ids": [str(analysis.id)],
+                }
         # Owner rule: the blank is the SAME product type as the source listing. The listing
         # title is the most reliable signal (e.g. "... Men Swim Trunks"); never fall back.
         product = session.get(MarketProduct, manifest.product_id)

@@ -117,6 +117,101 @@ class ImageGeneration(Entity, Base):
     attempt: Mapped[int] = mapped_column(Integer, default=0)
 
 
+class FaceTemplate(Entity, Base):
+    __tablename__ = "face_templates"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('planning','drawing','mockup','ready','failed')",
+            name="ck_face_template_status",
+        ),
+        CheckConstraint(
+            "mockup_status IN ('none','ready','failed')",
+            name="ck_face_template_mockup_status",
+        ),
+        Index("ix_face_template_queue", "status", "available_at"),
+    )
+    product_id: Mapped[UUID] = mapped_column(
+        ForeignKey("market_products.id", ondelete="CASCADE"), unique=True, index=True
+    )
+    status: Mapped[str] = mapped_column(Text, default="planning", server_default="planning")
+    source_image_ids: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    redraw_prompt: Mapped[str | None] = mapped_column(Text)
+    template_key: Mapped[str | None] = mapped_column(Text)
+    canvas: Mapped[dict[str, int] | None] = mapped_column(JSONB)
+    options: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, server_default="[]")
+    text_fields: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, default=list, server_default="[]"
+    )
+    text_box: Mapped[dict[str, int] | None] = mapped_column(JSONB)
+    font: Mapped[str | None] = mapped_column(Text)
+    text_color_hex: Mapped[str | None] = mapped_column(Text)
+    mockup_photo_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("product_images.id", ondelete="SET NULL")
+    )
+    mockup_spec: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    mockup_files: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    mockup_status: Mapped[str] = mapped_column(Text, default="none", server_default="none")
+    template_generation_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("image_generations.id", ondelete="SET NULL")
+    )
+    blank_generation_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("image_generations.id", ondelete="SET NULL")
+    )
+    error: Mapped[dict[str, str] | None] = mapped_column(JSONB)
+    attempt: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    lease_owner: Mapped[str | None] = mapped_column(Text)
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class FaceSwap(Entity, Base):
+    __tablename__ = "face_swaps"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('prompting','generating','finishing','succeeded','failed')",
+            name="ck_face_swap_status",
+        ),
+        Index("ix_face_swap_queue", "status", "available_at"),
+    )
+    product_id: Mapped[UUID] = mapped_column(
+        ForeignKey("market_products.id", ondelete="CASCADE"), index=True
+    )
+    product_image_id: Mapped[UUID] = mapped_column(
+        ForeignKey("product_images.id", ondelete="CASCADE"), index=True
+    )
+    template_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("face_templates.id", ondelete="SET NULL"), index=True
+    )
+    reference_key: Mapped[str | None] = mapped_column(Text)
+    face_key: Mapped[str] = mapped_column(Text)
+    face_mime: Mapped[str] = mapped_column(Text)
+    options: Mapped[dict[str, str] | None] = mapped_column(JSONB)
+    name_text: Mapped[str | None] = mapped_column(Text)
+    gemini_prompt: Mapped[str | None] = mapped_column(Text)
+    target_note: Mapped[str | None] = mapped_column(Text)
+    image_generation_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("image_generations.id", ondelete="SET NULL"), index=True
+    )
+    separation_generation_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("image_generations.id", ondelete="SET NULL")
+    )
+    print_key: Mapped[str | None] = mapped_column(Text)
+    white_key: Mapped[str | None] = mapped_column(Text)
+    mockup_key: Mapped[str | None] = mapped_column(Text)
+    print_meta: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    status: Mapped[str] = mapped_column(Text, default="prompting", server_default="prompting")
+    error: Mapped[dict[str, str] | None] = mapped_column(JSONB)
+    attempt: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    muse_resends: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    lease_owner: Mapped[str | None] = mapped_column(Text)
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class Source(Entity, Base):
     __tablename__ = "sources"
     domain: Mapped[str] = mapped_column(Text, unique=True)
@@ -182,6 +277,11 @@ class MarketProduct(Entity, Base):
     vendor: Mapped[str | None] = mapped_column(Text)
     source_product_type: Mapped[str | None] = mapped_column(Text)
     tags: Mapped[list[str] | None] = mapped_column(JSONB)
+    thumbnail_url: Mapped[str | None] = mapped_column(Text)
+    product_tags: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    personalization_kind: Mapped[str] = mapped_column(Text, default="none", server_default="none")
+    has_photo_upload: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    is_prompt_eligible: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -263,6 +363,7 @@ class ProductVariant(Entity, Base):
     compare_at_price: Mapped[Decimal | None] = mapped_column(Numeric(20, 6))
     currency: Mapped[str | None] = mapped_column(String(3))
     available: Mapped[bool | None] = mapped_column(Boolean)
+    is_best_seller: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     evidence_ids: Mapped[list[str]] = mapped_column(JSONB, default=list)
 
 
@@ -389,6 +490,58 @@ class PersonalizationConfig(Entity, Base):
     evidence_ids: Mapped[list[str]] = mapped_column(JSONB, default=list)
     captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     content_hash: Mapped[str] = mapped_column(String(64))
+
+
+class PersonalizationField(Entity, Base):
+    __tablename__ = "personalization_fields"
+    __table_args__ = (UniqueConstraint("product_id", "field_key"),)
+    product_id: Mapped[UUID] = mapped_column(
+        ForeignKey("market_products.id", ondelete="CASCADE"), index=True
+    )
+    field_key: Mapped[str] = mapped_column(Text)
+    label: Mapped[str] = mapped_column(Text)
+    field_type: Mapped[str] = mapped_column(Text)
+    parent_option_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey(
+            "personalization_options.id",
+            ondelete="SET NULL",
+            use_alter=True,
+            name="fk_personalization_field_parent_option",
+        )
+    )
+    is_repeatable: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    repeat_min: Mapped[int | None] = mapped_column(Integer)
+    repeat_max: Mapped[int | None] = mapped_column(Integer)
+    repeat_by_field_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("personalization_fields.id", ondelete="SET NULL")
+    )
+    required: Mapped[bool | None] = mapped_column(Boolean)
+    max_length: Mapped[int | None] = mapped_column(Integer)
+    default_value: Mapped[str | None] = mapped_column(Text)
+    placeholder: Mapped[str | None] = mapped_column(Text)
+    display_order: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+
+class PersonalizationOption(Entity, Base):
+    __tablename__ = "personalization_options"
+    __table_args__ = (UniqueConstraint("field_id", "option_key"),)
+    field_id: Mapped[UUID] = mapped_column(
+        ForeignKey("personalization_fields.id", ondelete="CASCADE"), index=True
+    )
+    option_key: Mapped[str] = mapped_column(Text)
+    label: Mapped[str] = mapped_column(Text)
+    image_url: Mapped[str | None] = mapped_column(Text)
+    color_hex: Mapped[str | None] = mapped_column(Text)
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    display_order: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
 
 
 class CrawlJob(Entity, Base):

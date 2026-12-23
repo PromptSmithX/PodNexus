@@ -323,4 +323,31 @@ async def test_requests_identify_the_crawler_user_agent():
         transport=httpx.MockTransport(handler),
     )
     await fetcher.fetch("https://source.example/product")
-    assert handler.call_args.args[0].headers["user-agent"] == "TestCrawler/1"
+    req_headers = handler.call_args.args[0].headers
+    assert req_headers["user-agent"] == "TestCrawler/1"
+    assert "text/html" in req_headers["accept"]
+    assert "en-US" in req_headers["accept-language"]
+
+
+async def test_fetch_error_records_sanitized_url_on_rate_limit():
+    fetcher = HttpFetcher(
+        Settings(crawl_live_enabled=True),
+        approved,
+        guard=UrlGuard(public_dns),
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(429, headers={"retry-after": "30"})
+        ),
+    )
+    with pytest.raises(FetchError) as caught:
+        await fetcher.fetch("https://source.example/api.json?shop=test.myshopify.com")
+    assert caught.value.code == "rate_limited"
+    assert caught.value.url == "https://source.example/api.json"
+
+
+def test_image_requests_never_ask_for_avif():
+    from app.core.settings import Settings
+    from app.crawlers.base.fetcher import HttpFetcher
+
+    fetcher = HttpFetcher(Settings(), lambda: None)  # type: ignore[arg-type,return-value]
+    headers = fetcher._request_headers("https://cdn.example.com/a.webp", "cdn.example.com", "image")
+    assert "avif" not in headers["Accept"] and "image/webp" in headers["Accept"]

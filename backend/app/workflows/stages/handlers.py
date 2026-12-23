@@ -168,7 +168,9 @@ async def handle_select_candidates(
         # Gemini must SEE the products: fetch photos + option thumbnails before manifests.
         with ctx.sessions() as session:
             products = select(MarketProduct.id).where(
-                MarketProduct.data_origin == DataOrigin.AUTHORIZED_LIVE
+                MarketProduct.data_origin == DataOrigin.AUTHORIZED_LIVE,
+                MarketProduct.has_photo_upload.is_(False),
+                MarketProduct.is_prompt_eligible.is_(True),
             )
             if params.market_product_ids:
                 products = products.where(MarketProduct.id.in_(params.market_product_ids))
@@ -186,6 +188,7 @@ async def handle_select_candidates(
             market=params.market,
             max_candidates=params.max_candidates,
             snapshot_cutoff=params.snapshot_cutoff,
+            skip_photo_upload=ctx.settings.workflow_skip_photo_upload,
         )
         manifest_ids = ctx.registry.intelligence.select_candidates(session, query)
         increment_counters(session, run.id, eligible=len(manifest_ids))

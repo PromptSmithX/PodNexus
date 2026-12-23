@@ -45,7 +45,9 @@ from app.workflows.visuals import VisualServiceImpl
 SPEC_EXAMPLES_PATH = Path(__file__).resolve().parents[2] / "unit/schemas/spec_examples.json"
 
 
-def load_sample_idea_spec(blank_revision_id: UUID, *, title: str = "SYNTHETIC Cat Ornament") -> ProductIdeaSpecV1:
+def load_sample_idea_spec(
+    blank_revision_id: UUID, *, title: str = "SYNTHETIC Cat Ornament"
+) -> ProductIdeaSpecV1:
     examples = json.loads(SPEC_EXAMPLES_PATH.read_text(encoding="utf-8"))["examples"]
     raw = next(e for e in examples if "title_en" in e)
     spec = ProductIdeaSpecV1.model_validate(raw)
@@ -96,7 +98,11 @@ class FakeIntelligenceService:
             VisionRequest(
                 system_instruction="SYNTHETIC vision",
                 untrusted_data_blocks=["{}"],
-                response_json_schema={"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]},
+                response_json_schema={
+                    "type": "object",
+                    "properties": {"ok": {"type": "boolean"}},
+                    "required": ["ok"],
+                },
                 max_output_tokens=64,
                 images=[],
             )
@@ -108,9 +114,7 @@ class FakeIntelligenceService:
 class FakeSupplierMatchingService:
     match_map: dict[UUID, UUID | None] = field(default_factory=dict)
 
-    def match(
-        self, session: Session, manifest_id: UUID, analysis_id: UUID | None
-    ) -> MatchOutcome:
+    def match(self, session: Session, manifest_id: UUID, analysis_id: UUID | None) -> MatchOutcome:
         best = self.match_map.get(manifest_id)
         if best is None:
             return MatchOutcome(match_ids=[], best_match_id=None, sourcing_request_id=uuid4())
@@ -139,7 +143,11 @@ class FakeCreativeService:
             StructuredRequest(
                 system_instruction="SYNTHETIC creative",
                 untrusted_data_blocks=["{}"],
-                response_json_schema={"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]},
+                response_json_schema={
+                    "type": "object",
+                    "properties": {"ok": {"type": "boolean"}},
+                    "required": ["ok"],
+                },
                 max_output_tokens=64,
             )
         )
@@ -217,7 +225,9 @@ class FakeRegistry:
 
 
 def seed_fixture_world(session: Session, *, num_manifests: int = 2) -> dict[str, Any]:
-    source = session.scalars(select(Source).where(Source.domain == "pawfecthouse.com")).one_or_none()
+    source = session.scalars(
+        select(Source).where(Source.domain == "pawfecthouse.com")
+    ).one_or_none()
     if source is None:
         source = Source(
             domain="pawfecthouse.com",

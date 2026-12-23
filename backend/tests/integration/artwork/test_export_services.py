@@ -236,3 +236,79 @@ async def test_http_auth_qa_preview_and_packages(persisted, monkeypatch):
             ).status_code
             == 404
         )
+
+
+def _add_asset(session, store, plan_id, task_id, role, data, mime, **fields):
+    key = content_key(data)
+    store.put(key, data)
+    session.add(
+        ArtworkAsset(
+            plan_id=plan_id,
+            task_id=task_id,
+            role=role,
+            storage_key=key,
+            sha256=hashlib.sha256(data).hexdigest(),
+            mime=mime,
+            width=40,
+            height=30,
+            mode="RGB",
+            has_alpha=False,
+            rights={"source": "source_reference"},
+            provenance=fields.get("provenance", {}),
+        )
+    )
+
+
+async def test_mockups_are_exported_and_helper_assets_never_become_layers(persisted):
+    from app.artwork.qa import load_layers
+
+    sessions, store, settings, plan_id, _, _ = persisted
+    before = export_package(sessions, settings, store, plan_id=plan_id)
+    shot = BytesIO()
+    Image.new("RGB", (40, 30), "#887766").save(shot, "JPEG")
+    with sessions.begin() as session:
+        task_id = session.scalar(select(ArtworkTask.id).where(ArtworkTask.plan_id == plan_id))
+        _add_asset(
+            session,
+            store,
+            plan_id,
+            task_id,
+            "mockup",
+            shot.getvalue(),
+            "image/jpeg",
+            provenance={"label": "Default"},
+        )
+        # helper assets (a crawled photo crop and its cleaned version) must stay private
+        crop = png(Image.new("RGBA", (40, 30), "#112233"))
+        _add_asset(
+            session,
+            store,
+            plan_id,
+            task_id,
+            "mockup_source",
+            crop,
+            "image/png",
+            provenance={"photo_size": [40, 30]},
+        )
+        _add_asset(session, store, plan_id, task_id, "mockup_clean", crop, "image/png")
+        # the flat-preview marker keeps role "mockup" but is JSON
+        _add_asset(session, store, plan_id, task_id, "mockup", b"{}", "application/json")
+    with sessions() as session:
+        _, _, assets, layers = load_layers(session, store, plan_id)
+        assert {a.role for a in assets} == {"master", "mockup"}
+        assert [a.mime for a in assets if a.role == "mockup"] == ["application/json"]
+        assert len(layers) == 1
+    package_id = export_package(sessions, settings, store, plan_id=plan_id)
+    assert package_id != before  # new mockups give a new package version
+    with sessions() as session:
+        package = session.get(ArtworkPackage, package_id)
+        assert package.validation["valid"]
+        archive = store.get(package.zip_storage_key)
+        with ZipFile(BytesIO(archive)) as zip:
+            names = zip.namelist()
+            assert any(name.endswith("/mockups/default.jpg") for name in names)
+            assert not any("mockup_source" in name or "mockup_clean" in name for name in names)
+            sidecar = __import__("json").loads(
+                zip.read(next(n for n in names if n.endswith("podnexus-sidecar.json")))
+            )
+            assert sidecar["mockups"] == ["mockups/default.jpg"]

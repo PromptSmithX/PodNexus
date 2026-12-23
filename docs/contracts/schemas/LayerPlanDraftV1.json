@@ -178,8 +178,34 @@
           "default": null,
           "title": "Fit"
         },
+        "font_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Font Id"
+        },
         "framing": {
           "$ref": "#/$defs/Framing"
+        },
+        "group": {
+          "anyOf": [
+            {
+              "maxLength": 48,
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Group"
         },
         "id": {
           "maxLength": 48,
@@ -225,6 +251,16 @@
           "title": "Options",
           "type": "array"
         },
+        "presets": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 12,
+          "title": "Presets",
+          "type": "array"
+        },
         "prompt_intent": {
           "anyOf": [
             {
@@ -243,6 +279,50 @@
           "title": "Role",
           "type": "string"
         },
+        "sample_text": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sample Text"
+        },
+        "source_field": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Field"
+        },
+        "text_transform": {
+          "anyOf": [
+            {
+              "enum": [
+                "none",
+                "upper",
+                "lower"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Text Transform"
+        },
         "type": {
           "$ref": "#/$defs/LayerType"
         }
@@ -252,7 +332,8 @@
         "type",
         "label",
         "role",
-        "framing"
+        "framing",
+        "options"
       ],
       "title": "DraftLayerV1",
       "type": "object"
@@ -283,6 +364,46 @@
       ],
       "title": "MaskShape",
       "type": "string"
+    },
+    "MemberTypeV1": {
+      "additionalProperties": false,
+      "description": "One kind of member the buyer can pick (a person type or an animal type).",
+      "properties": {
+        "key": {
+          "maxLength": 48,
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "title": "Key",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "person",
+            "animal"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "source_fields": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Source Fields",
+          "type": "array"
+        }
+      },
+      "required": [
+        "key",
+        "label",
+        "kind"
+      ],
+      "title": "MemberTypeV1",
+      "type": "object"
     },
     "NormBox": {
       "additionalProperties": false,
@@ -327,6 +448,13 @@
     "art_direction": {
       "$ref": "#/$defs/ArtDirectionV1"
     },
+    "characters_in_base": {
+      "default": 1,
+      "maximum": 12,
+      "minimum": 0,
+      "title": "Characters In Base",
+      "type": "integer"
+    },
     "concept_title": {
       "title": "Concept Title",
       "type": "string"
@@ -339,11 +467,25 @@
       "title": "Layers",
       "type": "array"
     },
+    "member_types": {
+      "items": {
+        "$ref": "#/$defs/MemberTypeV1"
+      },
+      "title": "Member Types",
+      "type": "array"
+    },
     "notes": {
       "items": {
         "type": "string"
       },
       "title": "Notes",
+      "type": "array"
+    },
+    "product_variant_fields": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Product Variant Fields",
       "type": "array"
     }
   },

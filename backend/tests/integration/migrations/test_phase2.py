@@ -4,7 +4,6 @@ from uuid import uuid4
 
 import pytest
 from alembic import command
-from conftest import migration_config
 from sqlalchemy import inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -23,6 +22,7 @@ from app.models import (
     Source,
 )
 from app.schemas.enums import DataOrigin
+from tests.conftest import migration_config
 
 pytestmark = pytest.mark.database
 
@@ -39,15 +39,15 @@ def test_phase1_rows_survive_upgrade_downgrade_upgrade(database_url, db_engine):
         with Session(db_engine) as session:
             session.add(Source(id=source_id, domain="p2a-migration.fixture"))
             session.flush()
+            # Freeze the pre-ornament columns instead of using the current ORM at an old revision.
+            session.execute(
+                text(
+                    "INSERT INTO market_products (id,source_id,canonical_url,source_url,data_origin,first_seen_at,last_seen_at,extraction_status,merge_conflict,market_context,missing_fields,field_diagnostics) VALUES (:id,:source,'https://p2a.fixture/product','https://p2a.fixture/product','fixture',now(),now(),'discovered',false,'{}','[]','[]')"
+                ),
+                {"id": product_id, "source": source_id},
+            )
             session.add_all(
                 [
-                    MarketProduct(
-                        id=product_id,
-                        source_id=source_id,
-                        canonical_url="https://p2a.fixture/product",
-                        source_url="https://p2a.fixture/product",
-                        data_origin=DataOrigin.FIXTURE,
-                    ),
                     CrawlRun(
                         id=run_id,
                         source_id=source_id,

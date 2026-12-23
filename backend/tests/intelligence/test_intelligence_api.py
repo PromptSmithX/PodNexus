@@ -172,7 +172,9 @@ def _seed_market_item(
             material=material,
             shape="circle",
             shape_mode="fixed",
-            field_evidence={"product_type": {"observation": "observed", "evidence_ids": [str(ev.id)]}},
+            field_evidence={
+                "product_type": {"observation": "observed", "evidence_ids": [str(ev.id)]}
+            },
             parser_version="p1",
         )
     )
@@ -296,9 +298,7 @@ def test_analyses_and_matches_endpoints_auth_and_registry(db_session, intel_clie
     assert bad.status_code == 409
 
     # History endpoint
-    hist = client.get(
-        f"/api/v1/products/{product_id}/analyses", headers={"X-API-Key": "read-key"}
-    )
+    hist = client.get(f"/api/v1/products/{product_id}/analyses", headers={"X-API-Key": "read-key"})
     assert hist.status_code == 200
     assert len(hist.json()["items"]) == 1
 
@@ -356,10 +356,63 @@ def test_select_candidates_origin_isolation(db_session, tmp_path: Path):
             market="US",
             max_candidates=10,
             snapshot_cutoff=None,
+            skip_photo_upload=False,
         ),
     )
     assert m_fix in selected
     assert m_live not in selected
+
+
+def _add_config(db_session, product_id: UUID, field_types: list[str], version: int = 1) -> None:
+    from app.models import PersonalizationConfig
+
+    db_session.add(
+        PersonalizationConfig(
+            id=uuid4(),
+            product_id=product_id,
+            version=version,
+            schema={"fields": [{"key": f"f{i}", "type": t} for i, t in enumerate(field_types)]},
+            content_hash=uuid4().hex,
+        )
+    )
+    db_session.flush()
+
+
+def _select_for(db_session, store, src: UUID, product_id: UUID, *, skip: bool = True):
+    return IntelligenceServiceImpl(store=store).select_candidates(
+        db_session,
+        CandidateQuery(
+            data_origin=DataOrigin.FIXTURE,
+            market_source_ids=[src],
+            market_product_ids=[product_id],
+            market="US",
+            max_candidates=10,
+            snapshot_cutoff=None,
+            skip_photo_upload=skip,
+        ),
+    )
+
+
+def test_select_candidates_keeps_choice_only_product(db_session, tmp_path: Path):
+    store = LocalObjectStore(tmp_path)
+    src, pid, _mid = _seed_market_item(db_session, store)
+    _add_config(db_session, pid, ["image_choice", "text"])
+    assert len(_select_for(db_session, store, src, pid)) == 1
+
+
+def test_select_candidates_skips_photo_upload_product(db_session, tmp_path: Path):
+    store = LocalObjectStore(tmp_path)
+    src, pid, _mid = _seed_market_item(db_session, store)
+    _add_config(db_session, pid, ["image_choice", "file"])
+    assert _select_for(db_session, store, src, pid) == []
+    assert len(_select_for(db_session, store, src, pid, skip=False)) == 1
+
+
+def test_select_candidates_skips_product_without_config(db_session, tmp_path: Path):
+    store = LocalObjectStore(tmp_path)
+    src, pid, _mid = _seed_market_item(db_session, store)
+    assert _select_for(db_session, store, src, pid) == []
+    assert len(_select_for(db_session, store, src, pid, skip=False)) == 1
 
 
 def test_openapi_unchanged_vs_frozen_spec():

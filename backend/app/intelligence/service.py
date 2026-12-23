@@ -28,7 +28,11 @@ class IntelligenceServiceImpl:
         return scoring.score_manifest(session, manifest_id, store=self.store)
 
     def select_candidates(self, session: Session, query: CandidateQuery) -> list[UUID]:
-        statement = select(MarketProduct).where(MarketProduct.data_origin == query.data_origin)
+        statement = select(MarketProduct).where(
+            MarketProduct.data_origin == query.data_origin,
+            MarketProduct.has_photo_upload.is_(False),
+            MarketProduct.is_prompt_eligible.is_(True),
+        )
         if query.market_source_ids:
             statement = statement.where(MarketProduct.source_id.in_(query.market_source_ids))
         if query.market_product_ids:

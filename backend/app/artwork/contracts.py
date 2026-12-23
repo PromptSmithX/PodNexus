@@ -5,7 +5,15 @@ from enum import StrEnum
 from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
-from pydantic import Field, JsonValue, ValidationInfo, model_validator
+from pydantic import (
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    JsonValue,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from app.schemas.enums import BlockerCode as BlockerCode
 from app.schemas.extraction import Contract
@@ -13,6 +21,20 @@ from app.schemas.extraction import Contract
 Key = Annotated[str, Field(pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$", max_length=48)]
 # Task keys join a layer id, an option key and a step suffix, so they may be longer.
 TaskKey = Annotated[str, Field(pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$", max_length=120)]
+
+
+def _clip(limit: int) -> BeforeValidator:
+    return BeforeValidator(lambda v: v[:limit] if isinstance(v, str) else v)
+
+
+def _first(limit: int) -> BeforeValidator:
+    return BeforeValidator(lambda v: v[:limit] if isinstance(v, list) else v)
+
+
+# Review answers are advisory and written freely by the model: clip instead of rejecting
+# (and keep length keywords out of the response schema sent to Gemini).
+ClippedText = Annotated[str, _clip(600)]
+ClippedKey = Annotated[str, _clip(120)]
 
 
 def to_key(value: str) -> str:
@@ -82,6 +104,64 @@ class TextStrokeV1(Contract):
     width: int = Field(ge=0, le=64)
 
 
+class TextWarpV1(Contract):
+    """The shape lettering is bent into, so it hugs a round surface (a ball, a helmet).
+
+    The text's top and bottom edges follow ``edge(u) = slope * u + bend * u**2`` across
+    its length (u from -1 at the start to 1 at the end), in units of the text's height
+    and with y pointing down: both bends positive arch the text up (its ends sit lower),
+    top positive with bottom negative bulges it, unequal slopes taper it.
+    """
+
+    top: list[float] = Field(min_length=2, max_length=2)
+    bottom: list[float] = Field(min_length=2, max_length=2)
+
+    @model_validator(mode="after")
+    def bounded(self) -> Self:
+        if any(abs(v) > 1.5 for v in [*self.top, *self.bottom]):
+            raise ValueError("warp coefficient out of range")
+        return self
+
+    def edges(self, u: float) -> tuple[float, float]:
+        """Top and bottom offsets (text heights) at position u."""
+        return (
+            self.top[0] * u + self.top[1] * u * u,
+            self.bottom[0] * u + self.bottom[1] * u * u,
+        )
+
+    def span(self) -> float:
+        """Height of the bent text relative to the straight text (at least ~1)."""
+        us = [i / 20 - 1 for i in range(41)]
+        tops = [-0.5 + self.edges(u)[0] for u in us]
+        bottoms = [0.5 + self.edges(u)[1] for u in us]
+        return max(bottoms) - min(tops)
+
+
+MAX_PRESETS = 12
+Preset = Annotated[str, Field(min_length=1, max_length=64)]
+
+
+def check_presets(layer_type: LayerType, presets: list[str]) -> None:
+    if presets and layer_type != LayerType.TEXT:
+        raise ValueError("only text layers have presets")
+    if len({p.casefold() for p in presets}) != len(presets):
+        raise ValueError("presets must be unique")
+
+
+def clean_presets(raw: object) -> list[str]:
+    """Trim, drop blanks and repeats, cap the count (a model slip, not a design choice)."""
+    if not isinstance(raw, list):
+        return []
+    seen: set[str] = set()
+    out: list[str] = []
+    for item in raw:
+        text = " ".join(str(item).split())[:64] if isinstance(item, str | int) else ""
+        if text and text.casefold() not in seen:
+            seen.add(text.casefold())
+            out.append(text)
+    return out[:MAX_PRESETS]
+
+
 class ChoiceOptionV1(Contract):
     key: Key
     label: Label
@@ -97,6 +177,37 @@ def validate_options(options: list[ChoiceOptionV1], default: str | None) -> None
     if any(o.derivation == "recolor" for o in options):
         if sum(o.derivation == "master" for o in options) != 1:
             raise ValueError("recolors require exactly one master")
+
+
+def repair_choice(d: dict[str, Any], *, draft: bool = True) -> None:
+    """Owner decision 2026-12-10: fix a choice's small slips in place (duplicate keys, a
+    default that is not an option, recolors without exactly one master)."""
+    options = d.get("options")
+    if not isinstance(options, list):
+        return
+    seen: set[str] = set()
+    unique = []
+    for option in options:
+        if hasattr(option, "model_dump"):
+            option = option.model_dump()
+        key = option.get("key") if isinstance(option, dict) else None
+        if key and key not in seen:
+            seen.add(key)
+            unique.append(dict(option))
+    for o in unique if draft else []:
+        # A recolor needs a target colour; without one the option is generated.
+        if o.get("derivation") == "recolor" and not o.get("color_hex"):
+            o["derivation"] = "generate"
+    if any(o.get("derivation") == "recolor" for o in unique):
+        masters = [o for o in unique if o.get("derivation") == "master"]
+        if len(masters) != 1:
+            for o in unique:
+                if o.get("derivation") == "master":
+                    o["derivation"] = "recolor"
+            unique[0]["derivation"] = "master"
+    d["options"] = unique
+    if unique and d.get("default") not in seen:
+        d["default"] = unique[0]["key"]
 
 
 class LayerSpecV1(Contract):
@@ -118,7 +229,37 @@ class LayerSpecV1(Contract):
     align: Literal["left", "center", "right"] | None = None
     text_transform: Literal["none", "upper", "lower"] | None = None
     curve_radius: int | None = Field(None, gt=0)
+    # Largest font size in px; set when text is placed on the finished art.
+    max_font_px: int | None = Field(None, ge=1)
+    # Degrees counter-clockwise around the box centre, so text follows a tilted surface.
+    rotation: float | None = Field(None, ge=-45, le=45)
+    # Arc bend: 1 = the text spans a quarter circle arching up, -1 sagging down; None level.
+    curve: float | None = Field(None, ge=-1, le=1)
+    # Bent into the shape of a round surface (measured from drawn lettering).
+    warp: TextWarpV1 | None = None
+    # The text may break at spaces into up to this many lines (the layout giving the
+    # largest letters wins); None or 1 keeps one line.
+    max_lines: int | None = Field(None, ge=1, le=3)
+    # Extra space between letters, as a share of the font size.
+    letter_spacing: float | None = Field(None, ge=0, le=0.5)
+    # Thickening of every letter in its own colour, as a share of the font size (bolder).
+    letter_weight: float | None = Field(None, ge=0, le=0.1)
+    # A realistic sample for previews (e.g. "Warriors" for a team name), set with placement.
+    sample_text: str | None = Field(None, min_length=1, max_length=64)
+    # Text the buyer picks from instead of typing (quotes, titles); the first is the default.
+    presets: list[Preset] = Field(default_factory=list, max_length=MAX_PRESETS)
     role: str
+    # Member type this layer belongs to (a family-style product); for a text layer, the id
+    # of the member_slot layer it names. None = not part of any member group.
+    group: Key | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def repair_choice_slips(cls, data: Any) -> Any:
+        if isinstance(data, dict) and data.get("type") in ("choice", LayerType.CHOICE):
+            data = dict(data)
+            repair_choice(data, draft=False)
+        return data
 
     @model_validator(mode="after")
     def layer_rules(self) -> Self:
@@ -136,6 +277,7 @@ class LayerSpecV1(Contract):
             self.box is None or self.max_length is None or not self.font_id or not self.color
         ):
             raise ValueError("text requires box, max_length, font_id, color")
+        check_presets(self.type, self.presets)
         return self
 
 
@@ -181,6 +323,136 @@ class MockupSpecV1(Contract):
     blocker: str | None = None
 
 
+class MockupBoxV1(Contract):
+    x: int = Field(ge=0, le=1000)
+    y: int = Field(ge=0, le=1000)
+    w: int = Field(ge=1, le=1000)
+    h: int = Field(ge=1, le=1000)
+
+    @model_validator(mode="after")
+    def inside(self) -> Self:
+        if self.x + self.w > 1000 or self.y + self.h > 1000:
+            raise ValueError("mockup box exceeds photo")
+        return self
+
+
+class ProductMockupSpecV1(Contract):
+    """Where the source product shows its own personalised design, for realistic mockups.
+
+    Written by Gemini from the crawled product photos; advisory (a plan never needs it).
+    Box values are integers on a 0-1000 scale of the photo's width and height.
+    """
+
+    usable: bool
+    photo_number: int = Field(1, ge=1, le=40)  # 1-based, among the product photos shown
+    # False when the photo also shows other products (a group, set or lifestyle scene).
+    single_product: bool = True
+    box: MockupBoxV1 | None = None
+    technique: Literal["printed", "engraved", "embroidered", "embossed", "other"] = "printed"
+    color_hex: HexColor = "#303030"
+    # The print area's outline, so a design fills a round ornament instead of a square.
+    shape: Literal["rectangle", "rounded_rectangle", "ellipse", "contour"] = "rectangle"
+    corner_radius: float = Field(0.12, ge=0, le=0.5)  # share of the short side
+    # full_face: the art covers the whole printable face; mark: a design on a larger surface;
+    # outline: the product is cut along the art's own outline (the art is the object).
+    coverage: Literal["full_face", "mark", "outline"] = "full_face"
+    # Corners on the 0-1000 scale (tl, tr, br, bl as x, y pairs) for perspective; code checks.
+    quad: list[int] | None = Field(None, min_length=8, max_length=8)
+    # What Gemini sees of the physical item, for cut-out products: does it hang from a hole
+    # in the item itself, how its cut edge looks, and how glossy its face is.
+    hangs_from_hole: bool = False
+    edge_hex: HexColor | None = None
+    gloss: Literal["glossy", "satin", "matte"] = "satin"
+
+    @model_validator(mode="after")
+    def box_when_usable(self) -> Self:
+        if self.usable and self.box is None:
+            raise ValueError("usable mockup requires a box")
+        return self
+
+
+class MockupPhotoV1(Contract):
+    """One photo in Gemini's survey. Deliberately unbounded: a list of bounded integer boxes
+    is too complex for Gemini's constrained decoding, so code validates each entry by
+    turning it into a ProductMockupSpecV1 (see to_spec)."""
+
+    photo_number: int
+    usable: bool
+    single_product: bool = True
+    x: int = 0
+    y: int = 0
+    w: int = 0
+    h: int = 0
+    technique: Literal["printed", "engraved", "embroidered", "embossed", "other"] = "printed"
+    color_hex: str = "#303030"
+    shape: Literal["rectangle", "rounded_rectangle", "ellipse", "contour"] = "rectangle"
+    corner_radius: float = 0.12
+    coverage: Literal["full_face", "mark", "outline"] = "full_face"
+    hangs_from_hole: bool = False
+    edge_hex: str = ""
+    gloss: Literal["glossy", "satin", "matte"] = "satin"
+    tl_x: int = 0
+    tl_y: int = 0
+    tr_x: int = 0
+    tr_y: int = 0
+    br_x: int = 0
+    br_y: int = 0
+    bl_x: int = 0
+    bl_y: int = 0
+
+    def to_spec(self) -> ProductMockupSpecV1 | None:
+        """The validated spec, or None when the entry is unusable or out of range."""
+        if not self.usable:
+            return None
+        try:
+            return ProductMockupSpecV1(
+                usable=True,
+                photo_number=self.photo_number,
+                single_product=self.single_product,
+                box=MockupBoxV1(x=self.x, y=self.y, w=self.w, h=self.h),
+                technique=self.technique,
+                color_hex=self.color_hex,
+                shape=self.shape,
+                corner_radius=min(max(self.corner_radius, 0.0), 0.5),
+                coverage=self.coverage,
+                quad=self._quad(),
+                hangs_from_hole=self.hangs_from_hole,
+                edge_hex=self.edge_hex
+                if re.fullmatch(r"#[0-9A-Fa-f]{6}", self.edge_hex or "")
+                else None,
+                gloss=self.gloss,
+            )
+        except ValueError:
+            return None
+
+    def _quad(self) -> list[int] | None:
+        points = [
+            self.tl_x,
+            self.tl_y,
+            self.tr_x,
+            self.tr_y,
+            self.br_x,
+            self.br_y,
+            self.bl_x,
+            self.bl_y,
+        ]
+        return points if any(points) and all(0 <= v <= 1000 for v in points) else None
+
+
+class ProductMockupSurveyV1(Contract):
+    """Gemini's answer: the personalised design located on every product photo.
+
+    Code, not the model, then picks the photo to mock up (see layer_planner).
+    """
+
+    photos: list[MockupPhotoV1] = Field(default_factory=list)
+
+    @field_validator("photos")
+    @classmethod
+    def clip(cls, photos: list[MockupPhotoV1]) -> list[MockupPhotoV1]:
+        return photos[:40]
+
+
 class ArtworkPlanV1(Contract):
     schema_version: Literal["artwork-plan.v1"] = "artwork-plan.v1"
     idea_revision_id: UUID
@@ -191,10 +463,20 @@ class ArtworkPlanV1(Contract):
     layers: list[LayerSpecV1] = Field(min_length=1)
     reserved_regions: list[ReservedRegionV1] = Field(default_factory=list)
     mockup: MockupSpecV1
+    # Realistic product mockups on a source photo (advisory; None = flat preview only).
+    product_mockup: ProductMockupSpecV1 | None = None
     package_grade: Literal["production", "draft"]
     blockers: list[BlockerCode] = Field(default_factory=list)
     prompt_version: str
     planner_model: str | None = None
+    # How the product is produced (from the personalization profile); later steps adapt.
+    print_method: (
+        Literal["flat_print", "all_over_print", "wrap_print", "shaped_cutout", "mono_engraving"]
+        | None
+    ) = None
+    # A cut-to-shape item that hangs (ornament, keychain): code adds a smooth tab with a
+    # hole on top of the art's outline instead of trusting the image model to draw one.
+    hanging_hole: bool = False
 
     @model_validator(mode="after")
     def plan_rules(self) -> Self:
@@ -224,7 +506,17 @@ class ArtworkPlanV1(Contract):
         return self
 
 
+def _options_required(schema: dict[str, Any]) -> None:
+    # The model must state a choice's options (an empty list for other layers): an optional
+    # array is often left out by structured output, which leaves a choice with nothing.
+    required = schema.setdefault("required", [])
+    if "options" not in required:
+        required.append("options")
+
+
 class DraftLayerV1(Contract):
+    model_config = ConfigDict(json_schema_extra=_options_required)
+
     id: Key
     type: LayerType
     label: Label
@@ -238,7 +530,17 @@ class DraftLayerV1(Contract):
     max_length: int | None = Field(None, ge=1, le=64)
     color: HexColor | None = None
     align: Literal["left", "center", "right"] | None = None
+    font_id: str | None = None
+    text_transform: Literal["none", "upper", "lower"] | None = None
+    # A realistic example a buyer would type (text layers): lettered into the mock-up art.
+    sample_text: str | None = Field(None, min_length=1, max_length=64)
+    # Text layers only: phrases the buyer picks from instead of typing (our own wording).
+    presets: list[Preset] = Field(default_factory=list, max_length=MAX_PRESETS)
     prompt_intent: str | None = Field(None, min_length=1, max_length=600)
+    # The idea personalization field key this layer renders (planning only, not exported).
+    source_field: str | None = Field(None, max_length=80)
+    # Member type a layer belongs to (text name layer: the member_slot layer id it names).
+    group: Key | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -251,6 +553,10 @@ class DraftLayerV1(Contract):
             d["id"] = to_key(d["id"])
         if isinstance(d.get("default"), str):
             d["default"] = to_key(d["default"])
+        if isinstance(d.get("group"), str) and d["group"].strip():
+            d["group"] = to_key(d["group"])
+        else:
+            d.pop("group", None)
         if isinstance(d.get("options"), list):
             d["options"] = [
                 {**o, "key": to_key(o["key"])}
@@ -271,31 +577,18 @@ class DraftLayerV1(Contract):
             d["prompt_intent"] = str(d.get("label") or d.get("id") or "artwork layer")[:600]
         if isinstance(d.get("prompt_intent"), str):
             d["prompt_intent"] = d["prompt_intent"][:600]
-        options = d.get("options")
+        presets = clean_presets(d.get("presets")) if d.get("type") == "text" else []
+        d["presets"] = presets
+        if presets:
+            # The buyer's default is the first phrase; every phrase must fit the field.
+            d["sample_text"] = presets[0]
+            longest = max(len(p) for p in presets)
+            if not isinstance(d.get("max_length"), int) or d["max_length"] < longest:
+                d["max_length"] = longest
         if d.get("type") != "choice":
             d["options"] = []
-        elif isinstance(options, list):
-            seen: set[str] = set()
-            unique = []
-            for option in options:
-                key = option.get("key") if isinstance(option, dict) else None
-                if key and key not in seen:
-                    seen.add(key)
-                    unique.append(dict(option))
-            for o in unique:
-                # A recolor needs a target colour; without one the option is generated.
-                if o.get("derivation") == "recolor" and not o.get("color_hex"):
-                    o["derivation"] = "generate"
-            if any(o.get("derivation") == "recolor" for o in unique):
-                masters = [o for o in unique if o.get("derivation") == "master"]
-                if len(masters) != 1:
-                    for o in unique:
-                        if o.get("derivation") == "master":
-                            o["derivation"] = "recolor"
-                    unique[0]["derivation"] = "master"
-            d["options"] = unique
-            if unique and d.get("default") not in seen:
-                d["default"] = unique[0]["key"]
+        else:
+            repair_choice(d)
         return d
 
     @model_validator(mode="after")
@@ -311,17 +604,84 @@ class DraftLayerV1(Contract):
         return self
 
 
+class MemberTypeV1(Contract):
+    """One kind of member the buyer can pick (a person type or an animal type)."""
+
+    key: Key
+    label: Label
+    kind: Literal["person", "animal"]
+    # The source form's fields that choose this type's parts or look (each in exactly one type).
+    source_fields: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def repair_key(cls, data: Any) -> Any:
+        if isinstance(data, dict) and isinstance(data.get("key"), str):
+            return {**data, "key": to_key(data["key"])}
+        return data
+
+
+class MemberGroupDraftV1(Contract):
+    """The layers of one member type, planned in a call of their own."""
+
+    layers: list[DraftLayerV1] = Field(min_length=1)
+
+
 class LayerPlanDraftV1(Contract):
     concept_title: str
     art_direction: ArtDirectionV1
     layers: list[DraftLayerV1] = Field(min_length=1)
+    # Idea fields that choose the physical item itself (material, base colour, size, model):
+    # product variants made by the supplier, so no layer renders them.
+    product_variant_fields: list[str] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
+    # How many people (or animals) the base_character layer draws; each gets its own parts.
+    # 0 when the design draws no people or animals (objects, scenery, lettering).
+    characters_in_base: int = Field(1, ge=0, le=12)
+    # Member types of a family-style design (planned layer by layer per type).
+    member_types: list[MemberTypeV1] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def fill_slot_options(cls, data: Any) -> Any:
+        """A member slot offers exactly the member types the model chose; code writes that
+        list (and a valid default) instead of failing on a slot the model left half-filled."""
+        if not isinstance(data, dict) or not isinstance(data.get("layers"), list):
+            return data
+        types = [
+            (to_key(m["key"]), str(m.get("label") or m["key"])[:40])
+            for m in data.get("member_types") or []
+            if isinstance(m, dict) and isinstance(m.get("key"), str) and m["key"].strip()
+        ]
+        types = list(dict(types).items())
+        if not types:
+            return data
+        keys = [k for k, _ in types]
+        layers = []
+        for layer in data["layers"]:
+            if isinstance(layer, dict) and layer.get("role") == "member_slot":
+                default = layer.get("default")
+                default = to_key(default) if isinstance(default, str) else None
+                layer = {
+                    **layer,
+                    "type": "choice",
+                    "options": [
+                        {"key": k, "label": label, "derivation": "master" if i == 0 else "generate"}
+                        for i, (k, label) in enumerate(types)
+                    ],
+                    "default": default if default in keys else keys[0],
+                }
+            layers.append(layer)
+        return {**data, "layers": layers}
 
 
 class TaskPromptDraftV1(Contract):
     task_key: TaskKey
-    prompt: str = Field(min_length=1, max_length=1800)
-    negative_constraints: list[str] = Field(default_factory=list, max_length=12)
+    # Over-long answers are clipped, never rejected (one long list must not drop every prompt).
+    prompt: Annotated[str, _clip(1800), Field(min_length=1, max_length=1800)]
+    negative_constraints: Annotated[list[str], _first(12), Field(max_length=12)] = Field(
+        default_factory=list
+    )
     qa_expectations: list[str] = Field(default_factory=list)
 
 
@@ -329,21 +689,77 @@ class PromptSetDraftV1(Contract):
     prompts: list[TaskPromptDraftV1]
 
 
+class CriterionCheckV1(Contract):
+    criterion: Annotated[str, _clip(60)] = Field(min_length=1)
+    passed: bool
+    evidence: ClippedText = ""
+
+
+class TaskReviewV1(Contract):
+    task_key: ClippedKey
+    checks: Annotated[list[CriterionCheckV1], _first(20)] = Field(default_factory=list)
+    issues: Annotated[list[ClippedText], _first(12)] = Field(default_factory=list)
+    ok: bool = False
+
+    @model_validator(mode="after")
+    def _derive_ok(self) -> "TaskReviewV1":
+        # Never trust a stated verdict: a task is ok only when every listed check passed.
+        self.ok = bool(self.checks) and all(check.passed for check in self.checks)
+        return self
+
+    @property
+    def failed_checks(self) -> list[CriterionCheckV1]:
+        return [check for check in self.checks if not check.passed]
+
+
+class PromptReviewV1(Contract):
+    example_patterns: Annotated[list[ClippedText], _first(40)] = Field(default_factory=list)
+    reviews: list[TaskReviewV1]
+
+
+class OptionCheckV1(Contract):
+    layer_key: ClippedKey
+    option_key: ClippedKey
+    passed: bool
+    evidence: ClippedText = ""
+    issue: ClippedText = ""
+
+
+class OptionReviewV1(Contract):
+    example_patterns: Annotated[list[ClippedText], _first(60)] = Field(default_factory=list)
+    options: Annotated[list[OptionCheckV1], _first(400)] = Field(default_factory=list)
+
+
+class OptionReplacementV1(Contract):
+    """A new original concept for one flagged option (or for a fixed layer as `_design`)."""
+
+    layer_key: ClippedKey
+    option_key: ClippedKey
+    new_key: ClippedKey
+    label: ClippedText
+    prompt_intent: ClippedText
+
+
+class OptionReplacementsV1(Contract):
+    replacements: Annotated[list[OptionReplacementV1], _first(400)] = Field(default_factory=list)
+
+
 class TaskOperation(StrEnum):
-    REGION_MASK = "region_mask"
-    BASE_CUTOUT = "base_cutout"
-    EXTRACT_OVERLAY = "extract_overlay"
     REGION_LAYER = "region_layer"
     GENERATE = "generate"
     NORMALIZE = "normalize"
     RECOLOR = "recolor"
     MASK = "mask"
     PHOTO_GUIDE = "photo_guide"
+    SOURCE_REFERENCE = "source_reference"
     FIT_GUIDE = "fit_guide"
     REMOVE_BG = "remove_bg"
+    SEPARATE_LAYER = "separate_layer"
     ALIGN = "align"
     LAYOUT_ONLY = "layout_only"
     RESOLVE_MOCKUP = "resolve_mockup"
+    MOCKUP_CROP = "mockup_crop"
+    MOCKUP_COMPOSE = "mockup_compose"
     COMPOSE = "compose"
     INSPECT = "inspect"
     PACKAGE = "package"
@@ -534,12 +950,31 @@ class LayraLayerV0(Contract):
     framing: Framing | None = None
     default: Key | None = None
     box: Box | None = None
+    sceneBox: Box | None = None
     fit: Literal["cover", "contain"] | None = None
     maxLength: int | None = Field(None, ge=1, le=64)
     font: str | None = None
     color: HexColor | None = None
     strokes: list[TextStrokeV1] | None = None
     align: Literal["left", "center", "right"] | None = None
+    textTransform: Literal["none", "upper", "lower"] | None = None
+    maxFontPx: int | None = Field(None, ge=1)
+    rotation: float | None = Field(None, ge=-45, le=45)
+    curve: float | None = Field(None, ge=-1, le=1)
+    warp: TextWarpV1 | None = None
+    maxLines: int | None = Field(None, ge=1, le=3)
+    letterSpacing: float | None = Field(None, ge=0, le=0.5)
+    letterWeight: float | None = Field(None, ge=0, le=0.1)
+    # The sample text the package preview was rendered with.
+    sampleText: str | None = Field(None, max_length=64)
+    # Phrases the buyer picks from (a dropdown) instead of typing.
+    presets: list[Preset] | None = Field(None, max_length=MAX_PRESETS)
+    # Member types: a member layer's type (group) and role, a member slot's member types
+    # (groups, no files of its own), and the slot (its folder) a name layer belongs to.
+    role: str | None = None
+    group: Key | None = None
+    groups: list[Key] | None = None
+    slot: Key | None = None
 
 
 class LayraMockupV0(Contract):
@@ -598,3 +1033,15 @@ class LayraStatus(StrEnum):
 LayerSpec = LayerSpecV1
 GenerationTaskSpecV1 = TaskSpecV1
 QAResultV1 = QAReportV1
+
+
+def cutout_layer_ids(plan: ArtworkPlanV1) -> set[str]:
+    """Whole-canvas drawn layers: on a blank cut along the art, each one's white backdrop
+    must be transparent, or it would hide the layers below and be cut as a square."""
+    return {
+        item.id
+        for item in plan.layers
+        if item.type in {"image", "choice"}
+        and item.framing == "canvas"
+        and not item.role.startswith("part_")
+    }

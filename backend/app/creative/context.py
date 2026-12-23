@@ -1,3 +1,4 @@
+import re
 from typing import Any
 from uuid import UUID
 
@@ -42,36 +43,139 @@ class SourceFieldV1(Contract):
     option_count: int
     # Short attribute labels of image options only (e.g. "Blonde"); never quotes/text.
     option_labels: list[str] = []
+    # Branch lists folded into this field (e.g. one breed list per pet kind): the buyer
+    # picks within them through this field, so they need no layer of their own.
+    nested_keys: list[str] = []
 
 
 IMAGE_FIELD_TYPES = {"image_choice", "swatch", "select", "dropdown", "color"}
+TEXT_FIELD_TYPES = {"text", "textarea"}
+# Above this many choice fields the form is folded; every field is still shown, with
+# fewer example labels each so a long form stays compact.
+MAX_CHOICE_FIELDS = 12
+MAX_LABELS = 16
+# Example labels across all choice fields together.
+LABEL_BUDGET = 192
+# "Golden Retriever 3", "Long hair 6A": the variant number is not part of the kind.
+_VARIANT = re.compile(r"\s+\d+[A-Za-z]?$")
+
+
+def _parent(field: dict[str, Any]) -> str | None:
+    """The field this one is shown under, and only for some of its options."""
+    when = field.get("visible_when")
+    if isinstance(when, dict) and len(when) == 1:
+        return str(next(iter(when)))
+    return None
+
+
+def _branches(fields: list[dict[str, Any]]) -> dict[str, str]:
+    """Child key -> parent key, for parents that switch between two or more branch lists
+    (each child shown for a different option of the parent)."""
+    children: dict[str, list[dict[str, Any]]] = {}
+    for field in fields:
+        parent = _parent(field)
+        if parent:
+            children.setdefault(parent, []).append(field)
+    folded: dict[str, str] = {}
+    for parent, kids in children.items():
+        conditions = [
+            frozenset(str(v) for v in (kid["visible_when"][parent] or []))
+            for kid in kids
+            if isinstance(kid["visible_when"][parent], list)
+        ]
+        disjoint = len(conditions) == len(kids) and all(
+            not (a & b) for i, a in enumerate(conditions) for b in conditions[i + 1 :]
+        )
+        if len(kids) >= 2 and disjoint:
+            for kid in kids:
+                folded[str(kid["key"])] = parent
+    return folded
+
+
+def _labels(field: dict[str, Any]) -> list[str]:
+    raw = field.get("options")
+    options: list[Any] = raw if isinstance(raw, list) else []
+    labels = [
+        _VARIANT.sub("", str(o.get("label_raw") or o.get("label") or "")).strip()[:30]
+        for o in options
+        if isinstance(o, dict)
+    ]
+    return [label for label in dict.fromkeys(labels) if label]
 
 
 def source_fields(schema: object) -> list[SourceFieldV1]:
-    fields = schema.get("fields", []) if isinstance(schema, dict) else []
-    out: dict[str, SourceFieldV1] = {}
-    for field in fields if isinstance(fields, list) else []:
-        if not isinstance(field, dict) or not field.get("key") or field["key"] in out:
+    raw_fields = schema.get("fields", []) if isinstance(schema, dict) else []
+    fields = [
+        f
+        for f in (raw_fields if isinstance(raw_fields, list) else [])
+        if isinstance(f, dict) and f.get("key")
+    ]
+    folded = _branches(fields)
+    # Fold only deep cascades (branch lists holding branch lists, e.g. pet -> breed group ->
+    # breed) or a form too long to show whole; a single level (hair colour -> styles of
+    # that colour) stays as separate fields, as the part pipeline expects.
+    deep = any(child in set(folded.values()) for child in folded)
+    raw_choices = [f for f in fields if str(f.get("type") or "") not in TEXT_FIELD_TYPES]
+    if not deep and len(raw_choices) <= MAX_CHOICE_FIELDS:
+        folded = {}
+
+    def root(key: str) -> str:
+        seen = set()
+        while key in folded and key not in seen:
+            seen.add(key)
+            key = folded[key]
+        return key
+
+    by_key: dict[str, dict[str, Any]] = {}
+    for field in fields:
+        by_key.setdefault(str(field["key"]), field)
+    # Each root with its folded descendants, in schema order.
+    members: dict[str, list[str]] = {}
+    for key in by_key:
+        members.setdefault(root(key), []).append(key)
+    roots = [k for k in members if k in by_key]
+    choice_roots = sum(1 for k in roots if str(by_key[k].get("type") or "") not in TEXT_FIELD_TYPES)
+    max_labels = max(4, min(MAX_LABELS, LABEL_BUDGET // max(1, choice_roots)))
+    out: list[SourceFieldV1] = []
+    for key, group in members.items():
+        if key not in by_key:
             continue
-        raw = field.get("options")
-        options: list[Any] = raw if isinstance(raw, list) else []
+        field = by_key[key]
         kind = str(field.get("type") or "unknown")
-        labels = (
-            [
-                str(o.get("label_raw") or o.get("label") or "")[:30]
-                for o in options[:12]
-                if isinstance(o, dict)
+        nested = [k for k in group if k != key]
+        count = sum(
+            len(by_key[m]["options"]) if isinstance(by_key[m].get("options"), list) else 0
+            for m in [key, *nested]
+        )
+        own = _labels(field) if kind in IMAGE_FIELD_TYPES else []
+        if not nested:
+            labels = own[:max_labels]
+        else:
+            # The root's own labels (e.g. Dog, Cat), then the final lists (not the group
+            # pickers in between) taken in turn, so every branch is represented.
+            parents = set(folded.values())
+            leaves = [
+                _labels(by_key[m])
+                for m in nested
+                if m not in parents and str(by_key[m].get("type") or "") in IMAGE_FIELD_TYPES
             ]
-            if kind in IMAGE_FIELD_TYPES
-            else []
+            labels = own[:4]
+            while any(leaves) and len(labels) < max_labels * 3:
+                for queue in leaves:
+                    if queue:
+                        labels.append(queue.pop(0))
+            labels = list(dict.fromkeys(labels))[:max_labels]
+        out.append(
+            SourceFieldV1(
+                key=key[:60],
+                type=kind,
+                option_count=count,
+                option_labels=labels,
+                nested_keys=[k[:60] for k in nested],
+            )
         )
-        out[field["key"]] = SourceFieldV1(
-            key=str(field["key"])[:60],
-            type=kind,
-            option_count=len(options),
-            option_labels=[label for label in labels if label],
-        )
-    return list(out.values())[:12]
+    # Every field: one dropped here is one the planner can never give a layer.
+    return out
 
 
 class CreativeContext(Contract):

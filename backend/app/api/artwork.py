@@ -11,8 +11,9 @@ from app.api.auth import Admin, authenticate, require_admin
 from app.api.setup import STUB_ERRORS
 from app.artwork.assets import asset_view, task_view
 from app.artwork.composer import compose
-from app.artwork.contracts import ArtworkPlanV1, QAReportV1
+from app.artwork.contracts import ArtworkPlanV1, Box, QAReportV1
 from app.artwork.executor import retry_task
+from app.artwork.fonts_registry import APPROVED_FONTS
 from app.artwork.qa import load_layers
 from app.core.settings import Settings, get_settings
 from app.db import get_session
@@ -31,8 +32,13 @@ from app.schemas.artwork_api import (
     ArtworkPlanViewV1,
     ArtworkPreviewV1,
     ArtworkRetryV1,
+    ArtworkStackLayerV1,
+    ArtworkStackMockupV1,
+    ArtworkStackSlotV1,
+    ArtworkStackV1,
     ArtworkTaskViewV1,
     QAReportViewV1,
+    SlotAnchorV1,
 )
 from app.storage import LocalObjectStore
 
@@ -208,6 +214,219 @@ def get_artwork_qa(id: UUID, session: DB) -> QAReportViewV1 | JSONResponse:
         rules_version=qa.rules_version,
         report=QAReportV1.model_validate(qa.report),
     )
+
+
+@router.get("/ideas/{id}/artwork-stack", response_model=ArtworkStackV1, responses=STUB_ERRORS)
+def get_artwork_stack(id: UUID, session: DB, settings: Config) -> ArtworkStackV1 | JSONResponse:
+    """Everything the browser needs to stack the layers itself, like a storefront preview."""
+    import json
+
+    from app.artwork.composer import preview_inputs
+
+    plan = idea_plan(session, id)
+    if plan is None:
+        return _error("plan_missing")
+    store = LocalObjectStore(settings.object_storage_path)
+    try:
+        _row, plan_v1, _assets, layers = load_layers(session, store, plan.id)
+    except (ValueError, FileNotFoundError):
+        return _error("plan_missing")
+    samples = preview_inputs(layers)["texts"]
+    stack_layers = [
+        ArtworkStackLayerV1(
+            spec=item.spec,
+            asset_id=item.asset_ids.get("") if item.spec.type != "choice" else None,
+            option_asset_ids={k: v for k, v in item.asset_ids.items() if k},
+            sample_text=samples.get(item.spec.id),
+        )
+        for item in sorted(layers, key=lambda item: item.spec.order)
+    ]
+    fonts = {
+        item.spec.font_id: f"/api/v1/artwork-fonts/{item.spec.font_id}"
+        for item in layers
+        if item.spec.type == "text" and item.spec.font_id in APPROVED_FONTS
+    }
+    files: dict[str, str] = {}
+    template: dict[str, object] | None = None
+    for asset in session.scalars(
+        select(ArtworkAsset)
+        .where(
+            ArtworkAsset.plan_id == plan.id,
+            ArtworkAsset.role == "mockup_template",
+            ArtworkAsset.stale.is_(False),
+        )
+        .order_by(ArtworkAsset.created_at, ArtworkAsset.id)
+    ):
+        name = str(asset.provenance.get("template_file", ""))
+        if name == "template.json":
+            try:
+                template = json.loads(store.get(asset.storage_key))
+            except (ValueError, FileNotFoundError):
+                template = None
+        elif name:
+            files[name] = str(asset.id)
+    slots = [
+        ArtworkStackSlotV1(
+            id=item.spec.id,
+            label=item.spec.label,
+            box=item.spec.box,
+            default_group=item.spec.default or item.spec.options[0].key,
+            groups=[o.key for o in item.spec.options],
+            name_layer_ids=[
+                other.spec.id
+                for other in layers
+                if other.spec.type == "text" and other.spec.group == item.spec.id
+            ],
+        )
+        for item in sorted(layers, key=lambda item: item.spec.order)
+        if item.spec.role == "member_slot" and item.spec.options
+    ]
+    members_region: Box | None = None
+    group_content_boxes: dict[str, Box] = {}
+    group_scene_boxes: dict[str, Box] = {}
+    if slots:
+        slot_boxes = [s.box for s in slots if s.box is not None]
+        if slot_boxes:
+            min_x = min(b.x for b in slot_boxes)
+            min_y = min(b.y for b in slot_boxes)
+            max_x = max(b.x + b.w for b in slot_boxes)
+            max_y = max(b.y + b.h for b in slot_boxes)
+            members_region = Box(x=min_x, y=min_y, w=max(1, max_x - min_x), h=max(1, max_y - min_y))
+        group_keys = {g for s in slots for g in s.groups}
+        for group_key in group_keys:
+            base_item = next(
+                (
+                    item
+                    for item in layers
+                    if item.spec.group == group_key and item.spec.role == "base_character"
+                ),
+                None,
+            ) or next(
+                (
+                    item
+                    for item in layers
+                    if item.spec.group == group_key and item.spec.role.startswith("part_")
+                ),
+                None,
+            )
+            if base_item is not None:
+                if base_item.scene_box is not None:
+                    group_scene_boxes[group_key] = base_item.scene_box
+                from PIL import Image
+
+                base_bytes = (
+                    base_item.asset
+                    if base_item.asset is not None
+                    else base_item.options.get(base_item.spec.default or "")
+                    or next(iter(base_item.options.values()), None)
+                )
+                if base_bytes:
+                    img = Image.open(BytesIO(base_bytes)).convert("RGBA")
+                    bbox = img.getbbox()
+                    if bbox is not None:
+                        group_content_boxes[group_key] = Box(
+                            x=bbox[0],
+                            y=bbox[1],
+                            w=max(1, bbox[2] - bbox[0]),
+                            h=max(1, bbox[3] - bbox[1]),
+                        )
+                    else:
+                        group_content_boxes[group_key] = Box(
+                            x=0, y=0, w=max(1, img.width), h=max(1, img.height)
+                        )
+        if group_scene_boxes:
+            seen_default: set[str] = set()
+            for slot in sorted(slots, key=lambda s: s.box.x if s.box else 0):
+                if (
+                    slot.default_group in group_scene_boxes
+                    and slot.default_group not in seen_default
+                ):
+                    seen_default.add(slot.default_group)
+                    sb = group_scene_boxes[slot.default_group]
+                    slot.anchor = SlotAnchorV1(x=sb.x + sb.w / 2.0, y=float(sb.y + sb.h))
+                elif slot.box is not None:
+                    slot.anchor = SlotAnchorV1(
+                        x=slot.box.x + slot.box.w / 2.0,
+                        y=float(slot.box.y + slot.box.h),
+                    )
+    return ArtworkStackV1(
+        plan_id=plan.id,
+        canvas=plan_v1.canvas,
+        layers=stack_layers,
+        slots=slots,
+        members_region=members_region,
+        group_content_boxes=group_content_boxes,
+        group_scene_boxes=group_scene_boxes,
+        fonts=fonts,
+        mockup=ArtworkStackMockupV1.model_validate({"template": template, "files": files})
+        if template
+        else None,
+    )
+
+
+@router.get(
+    "/artwork-fonts/{font_id}",
+    response_class=Response,
+    responses={
+        **STUB_ERRORS,
+        200: {"content": {"font/ttf": {"schema": {"type": "string", "format": "binary"}}}},
+    },
+)
+def get_artwork_font(font_id: str) -> Response:
+    font = APPROVED_FONTS.get(font_id)
+    if font is None:
+        return _error("font_missing")
+    return Response(
+        font["ttf_path"].read_bytes(),
+        media_type="font/ttf",
+        headers={"Cache-Control": "max-age=86400", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@router.post(
+    "/ideas/{id}/artwork-mockup",
+    response_class=Response,
+    responses={
+        **STUB_ERRORS,
+        200: {"content": {"image/jpeg": {"schema": {"type": "string", "format": "binary"}}}},
+    },
+)
+def post_artwork_mockup(
+    id: UUID, body: ArtworkPreviewV1, session: DB, settings: Config
+) -> Response:
+    """The product mockup for these choices, rendered exactly like the packaged mockups."""
+    from app.artwork import mockup
+
+    plan = idea_plan(session, id)
+    if plan is None:
+        return artwork_error("plan_not_found", "Chưa có kế hoạch artwork.")
+    store = LocalObjectStore(settings.object_storage_path)
+    files = {
+        str(asset.provenance.get("template_file", "")): store.get(asset.storage_key)
+        for asset in session.scalars(
+            select(ArtworkAsset)
+            .where(
+                ArtworkAsset.plan_id == plan.id,
+                ArtworkAsset.role == "mockup_template",
+                ArtworkAsset.stale.is_(False),
+            )
+            .order_by(ArtworkAsset.created_at, ArtworkAsset.id)
+        )
+    }
+    try:
+        base, template = mockup.load_template(files)
+        _, parsed, _, layers = load_layers(session, store, plan.id)
+        artwork = compose(
+            layers, parsed.canvas, choices=body.choices, texts=body.texts, photo=body.photo
+        )
+        data = mockup.render_stack(base, template, artwork)
+    except mockup.MockupError:
+        return artwork_error("mockup_missing", "Chưa có mockup dạng lớp cho kế hoạch này.")
+    except (ValueError, OSError, KeyError):
+        return artwork_error(
+            "invalid_preview", "Lựa chọn, văn bản hoặc tài nguyên không hợp lệ.", 422
+        )
+    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 @router.post(

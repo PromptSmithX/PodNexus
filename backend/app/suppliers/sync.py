@@ -98,8 +98,18 @@ def ensure_printify_fixture_supplier(session: Session) -> Supplier:
 
 
 def request_sync(
-    session: Session, supplier_id: UUID, *, trigger: str, workflow_run_id: UUID | None = None
+    session: Session,
+    supplier_id: UUID,
+    *,
+    trigger: str,
+    workflow_run_id: UUID | None = None,
+    blueprint_ids: list[int] | None = None,
 ) -> SupplierSyncRun:
+    """Queue a catalog sync; with blueprint_ids, only those blueprints are fetched.
+
+    A targeted sync skips the catalog index and enriches just the named blueprints, so
+    adding one missing blank costs a handful of requests instead of a full re-sync.
+    """
     from app.suppliers.registry import CatalogError, supplier
 
     owner = supplier(session, supplier_id, lock=True)
@@ -122,7 +132,17 @@ def request_sync(
         workflow_run_id=workflow_run_id,
         status="queued",
         attempt=0,
-        checkpoint={"phase": "index", "cursor": 0, "done_blueprints": []},
+        checkpoint=(
+            {
+                "phase": "enrich",
+                "cursor": 0,
+                "blueprints": [{"id": int(b)} for b in dict.fromkeys(blueprint_ids)],
+                "done_blueprints": [],
+                "targeted": True,
+            }
+            if blueprint_ids
+            else {"phase": "index", "cursor": 0, "done_blueprints": []}
+        ),
         counters=dict.fromkeys(COUNTERS, 0),
     )
     session.add(run)

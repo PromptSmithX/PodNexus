@@ -194,7 +194,7 @@ export function SourceDetail({ id }: { id: string }) {
         <section className="panel">
           <h2 className="section-title">Cấu hình nguồn</h2>
           <dl className="detail-list">
-            <dt>Collection seed</dt>
+            <dt>Trang / bộ sưu tập Ornament</dt>
             <dd>{value(source.config.seed_collection_urls)}</dd>
             <dt>Host cho phép</dt>
             <dd>{value(source.config.allowed_hosts)}</dd>

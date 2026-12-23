@@ -45,6 +45,7 @@ from app.suppliers.sync import (
     ensure_printify_supplier,
     process_next_sync,
     request_sync,
+    sync_freshness,
 )
 from app.workflows.contracts import ServiceRegistry
 from app.workflows.errors import WorkflowControlError
@@ -224,7 +225,13 @@ def create_run(
             if body.profile == RunProfile.OFFLINE
             else ensure_printify_supplier(session)
         )
-        request_sync(session, supplier.id, trigger="run", workflow_run_id=run.id)
+        # A live run reuses a catalog synced within printify_sync_interval_hours (the same
+        # freshness rule as the scheduler) instead of re-syncing the whole catalog each run.
+        if (
+            body.profile == RunProfile.OFFLINE
+            or sync_freshness(session, supplier.id, settings, now=instant)["stale"]
+        ):
+            request_sync(session, supplier.id, trigger="run", workflow_run_id=run.id)
     session.flush()
     return run
 

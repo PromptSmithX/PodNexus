@@ -145,12 +145,16 @@ export function PageTitle({
   action?: ReactNode;
 }) {
   return (
-    <header className="mb-7 flex flex-wrap items-start justify-between gap-4">
+    <header className="mb-7 flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h1 className="break-words text-2xl font-semibold tracking-tight">
+        <h1 className="break-words text-2xl font-bold tracking-tight text-[#14181f]">
           {title}
         </h1>
-        <p className="mt-2 max-w-3xl text-sm text-neutral-500">{description}</p>
+        {description && (
+          <p className="mt-1.5 max-w-2xl text-sm text-[#5f6672]">
+            {description}
+          </p>
+        )}
       </div>
       {action}
     </header>
@@ -161,7 +165,7 @@ export function Loading() {
     <div role="status" aria-label="Đang tải dữ liệu" className="space-y-4">
       <span className="sr-only">Đang tải dữ liệu…</span>
       {[1, 2, 3].map((n) => (
-        <div key={n} className="h-24 animate-pulse rounded-lg bg-neutral-100" />
+        <div key={n} className="h-24 animate-pulse rounded-xl bg-[#e9ecf1]" />
       ))}
     </div>
   );

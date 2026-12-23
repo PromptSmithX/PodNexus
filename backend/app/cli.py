@@ -45,13 +45,10 @@ from app.workflows.engine import create_run as create_workflow_run
 from app.workflows.engine import drain_workflow
 from app.workflows.errors import WorkflowControlError
 
-SEED_COLLECTION_URLS = [
-    "https://pawfecthouse.com/collections",
-    "https://pawfecthouse.com/collections/trending-products",
-    "https://pawfecthouse.com/collections/friendship-gifts",
-    "https://pawfecthouse.com/collections/gifts-for-bestie",
-    "https://pawfecthouse.com/collections/national-pet-day-gifts",
-]
+SEED_COLLECTION_URLS = ["https://pawfecthouse.com/pages/ornament"]
+# The demo continues to use the recorded fixture entry point.
+FIXTURE_COLLECTION_URLS = ["https://pawfecthouse.com/collections"]
+
 SEED_HOSTS = {
     "allowed_hosts": ["pawfecthouse.com", "www.pawfecthouse.com", "api.teeinblue.com"],
     "image_cdn_hosts": ["cdn.shopify.com", "pawfecthouse.com", "cdn.teeinblue.com"],
@@ -62,6 +59,13 @@ SEED_HOSTS = {
         "snap-api.teeinblue.com",
     ],
 }
+
+
+def reset_catalog(session: Session) -> None:
+    """Reset crawler data and dependent research outputs, preserving source configuration."""
+    from sqlalchemy import text
+
+    session.execute(text("TRUNCATE TABLE market_products, collections, crawl_runs CASCADE"))
 
 
 def seed(session: Session) -> None:
@@ -91,6 +95,9 @@ def seed(session: Session) -> None:
     source = session.scalars(select(Source).where(Source.domain == "pawfecthouse.com")).one()
     config = dict(source.config or {})
     changed = False
+    if "https://pawfecthouse.com/pages/ornament" not in config.get("seed_collection_urls", []):
+        config["seed_collection_urls"] = SEED_COLLECTION_URLS
+        changed = True
     for key, hosts in SEED_HOSTS.items():
         current = list(config.get(key) or [])
         missing = [host for host in hosts if host not in current]
@@ -134,7 +141,7 @@ def seed_offline(
             [CrawlLevel.DISCOVERY, CrawlLevel.DETAIL],
             settings=cfg,
             store=obj_store,
-            seed_urls_override=SEED_COLLECTION_URLS,
+            seed_urls_override=FIXTURE_COLLECTION_URLS,
         )
         try:
             _run_fixture_crawl(
@@ -215,7 +222,7 @@ def run_demo_phase2(
         [CrawlLevel.DISCOVERY, CrawlLevel.DETAIL],
         settings=cfg,
         store=obj_store,
-        seed_urls_override=SEED_COLLECTION_URLS,
+        seed_urls_override=FIXTURE_COLLECTION_URLS,
     )
     _run_fixture_crawl(
         sessions,
@@ -440,6 +447,8 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="POD Intelligence crawler")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("seed")
+    reset = commands.add_parser("reset-catalog")
+    reset.add_argument("--yes", action="store_true", required=True)
     commands.add_parser("seed-offline")
     commands.add_parser("reverify-geometry")
     commands.add_parser("reclassify-types")
@@ -460,6 +469,9 @@ def main(argv: list[str] | None = None) -> None:
     dev_run.add_argument("--max-candidates", type=int, default=10)
     dev_run.add_argument("--max-images", type=int, default=10)
     dev_run.add_argument("--max-cost-usd", default="0.00")
+    sync_bp = commands.add_parser("sync-blueprint")
+    sync_bp.add_argument("--supplier", type=UUID, required=True)
+    sync_bp.add_argument("--blueprint", type=int, action="append", required=True)
     demo_p2 = commands.add_parser("demo-phase2")
     demo_p2.add_argument("--target-ideas", type=int, default=5)
     args = parser.parse_args(argv)
@@ -475,6 +487,9 @@ def main(argv: list[str] | None = None) -> None:
                 raise SystemExit(1)
             return
         with sessions() as session, session.begin():
+            if args.command == "reset-catalog":
+                reset_catalog(session)
+                return
             if args.command == "seed":
                 seed(session)
                 return
@@ -483,6 +498,22 @@ def main(argv: list[str] | None = None) -> None:
                 return
             if args.command == "reverify-geometry":
                 print(json.dumps(reverify_geometry(session)))
+                return
+            if args.command == "sync-blueprint":
+                from app.suppliers.sync import request_sync
+
+                queued = request_sync(
+                    session, args.supplier, trigger="manual", blueprint_ids=args.blueprint
+                )
+                print(
+                    json.dumps(
+                        {
+                            "sync_run_id": str(queued.id),
+                            "status": queued.status,
+                            "blueprints": queued.checkpoint.get("blueprints"),
+                        }
+                    )
+                )
                 return
             if args.command == "retry-job":
                 job = retry_job(session, args.id, actor="cli")

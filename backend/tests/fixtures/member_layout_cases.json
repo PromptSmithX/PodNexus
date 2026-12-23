@@ -1,0 +1,313 @@
+[
+  {
+    "name": "single_adult",
+    "region": {
+      "x": 100,
+      "y": 50,
+      "w": 800,
+      "h": 600
+    },
+    "gap_name": 60,
+    "members": [
+      {
+        "slot_id": "slot-1",
+        "frame_w": 500,
+        "frame_h": 800,
+        "content_box": {
+          "x": 100,
+          "y": 100,
+          "w": 300,
+          "h": 700
+        }
+      }
+    ],
+    "expected": [
+      {
+        "slot_id": "slot-1",
+        "rect": {
+          "x": 307.14,
+          "y": -27.14,
+          "w": 385.71,
+          "h": 617.14
+        },
+        "z": 0,
+        "name_anchor_x": 500.0,
+        "name_anchor_y": 620.0
+      }
+    ]
+  },
+  {
+    "name": "three_people_one_row",
+    "region": {
+      "x": 100,
+      "y": 50,
+      "w": 800,
+      "h": 600
+    },
+    "gap_name": 60,
+    "members": [
+      {
+        "slot_id": "slot-1",
+        "frame_w": 500,
+        "frame_h": 800,
+        "content_box": {
+          "x": 100,
+          "y": 100,
+          "w": 300,
+          "h": 700
+        }
+      },
+      {
+        "slot_id": "slot-2",
+        "frame_w": 500,
+        "frame_h": 800,
+        "content_box": {
+          "x": 120,
+          "y": 260,
+          "w": 260,
+          "h": 540
+        }
+      },
+      {
+        "slot_id": "slot-3",
+        "frame_w": 500,
+        "frame_h": 800,
+        "content_box": {
+          "x": 100,
+          "y": 100,
+          "w": 300,
+          "h": 700
+        }
+      }
+    ],
+    "expected": [
+      {
+        "slot_id": "slot-1",
+        "rect": {
+          "x": 130.95,
+          "y": -27.14,
+          "w": 385.71,
+          "h": 617.14
+        },
+        "z": 0,
+        "name_anchor_x": 323.81,
+        "name_anchor_y": 620.0
+      },
+      {
+        "slot_id": "slot-2",
+        "rect": {
+          "x": 307.14,
+          "y": -27.14,
+          "w": 385.71,
+          "h": 617.14
+        },
+        "z": 2,
+        "name_anchor_x": 500.0,
+        "name_anchor_y": 620.0
+      },
+      {
+        "slot_id": "slot-3",
+        "rect": {
+          "x": 483.34,
+          "y": -27.14,
+          "w": 385.71,
+          "h": 617.14
+        },
+        "z": 1,
+        "name_anchor_x": 676.19,
+        "name_anchor_y": 620.0
+      }
+    ]
+  },
+  {
+    "name": "five_people_two_rows",
+    "region": {
+      "x": 0,
+      "y": 0,
+      "w": 1000,
+      "h": 600
+    },
+    "gap_name": 60,
+    "members": [
+      {
+        "slot_id": "slot-1",
+        "frame_w": 400,
+        "frame_h": 800,
+        "content_box": {
+          "x": 50,
+          "y": 100,
+          "w": 300,
+          "h": 700
+        }
+      },
+      {
+        "slot_id": "slot-2",
+        "frame_w": 400,
+        "frame_h": 800,
+        "content_box": {
+          "x": 50,
+          "y": 100,
+          "w": 300,
+          "h": 700
+        }
+      },
+      {
+        "slot_id": "slot-3",
+        "frame_w": 400,
+        "frame_h": 800,
+        "content_box": {
+          "x": 50,
+          "y": 100,
+          "w": 300,
+          "h": 700
+        }
+      },
+      {
+        "slot_id": "slot-4",
+        "frame_w": 400,
+        "frame_h": 800,
+        "content_box": {
+          "x": 80,
+          "y": 300,
+          "w": 240,
+          "h": 500
+        }
+      },
+      {
+        "slot_id": "slot-5",
+        "frame_w": 400,
+        "frame_h": 800,
+        "content_box": {
+          "x": 80,
+          "y": 300,
+          "w": 240,
+          "h": 500
+        }
+      }
+    ],
+    "expected": [
+      {
+        "slot_id": "slot-1",
+        "rect": {
+          "x": 5.79,
+          "y": -77.14,
+          "w": 308.57,
+          "h": 617.14
+        },
+        "z": 0,
+        "name_anchor_x": 160.08,
+        "name_anchor_y": 570.0
+      },
+      {
+        "slot_id": "slot-2",
+        "rect": {
+          "x": 198.9,
+          "y": -77.14,
+          "w": 308.57,
+          "h": 617.14
+        },
+        "z": 2,
+        "name_anchor_x": 353.18,
+        "name_anchor_y": 570.0
+      },
+      {
+        "slot_id": "slot-3",
+        "rect": {
+          "x": 392.0,
+          "y": -77.14,
+          "w": 308.57,
+          "h": 617.14
+        },
+        "z": 4,
+        "name_anchor_x": 546.29,
+        "name_anchor_y": 570.0
+      },
+      {
+        "slot_id": "slot-4",
+        "rect": {
+          "x": 561.96,
+          "y": -77.14,
+          "w": 308.57,
+          "h": 617.14
+        },
+        "z": 3,
+        "name_anchor_x": 716.25,
+        "name_anchor_y": 570.0
+      },
+      {
+        "slot_id": "slot-5",
+        "rect": {
+          "x": 708.78,
+          "y": -77.14,
+          "w": 308.57,
+          "h": 617.14
+        },
+        "z": 1,
+        "name_anchor_x": 863.07,
+        "name_anchor_y": 570.0
+      }
+    ]
+  },
+  {
+    "name": "scene_scale_fewer_slots",
+    "region": {
+      "x": 50,
+      "y": 200,
+      "w": 900,
+      "h": 600
+    },
+    "gap_name": 80,
+    "max_scale": 1.0,
+    "floor_y": 720.0,
+    "members": [
+      {
+        "slot_id": "slot-1",
+        "frame_w": 150,
+        "frame_h": 350,
+        "content_box": {
+          "x": 0,
+          "y": 0,
+          "w": 150,
+          "h": 350
+        }
+      },
+      {
+        "slot_id": "slot-2",
+        "frame_w": 140,
+        "frame_h": 330,
+        "content_box": {
+          "x": 0,
+          "y": 0,
+          "w": 140,
+          "h": 330
+        }
+      }
+    ],
+    "expected": [
+      {
+        "slot_id": "slot-1",
+        "rect": {
+          "x": 368.05,
+          "y": 370.0,
+          "w": 150.0,
+          "h": 350.0
+        },
+        "z": 0,
+        "name_anchor_x": 443.05,
+        "name_anchor_y": 760.0
+      },
+      {
+        "slot_id": "slot-2",
+        "rect": {
+          "x": 491.95,
+          "y": 390.0,
+          "w": 140.0,
+          "h": 330.0
+        },
+        "z": 1,
+        "name_anchor_x": 561.95,
+        "name_anchor_y": 760.0
+      }
+    ]
+  }
+]

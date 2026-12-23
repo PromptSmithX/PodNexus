@@ -73,17 +73,17 @@ def test_two_level_variant_and_styles_matching_names_and_position():
             ),
         ]
     )
-    variant, style = result.fields
-    assert variant.key == "hair_variant" and style.key == "hair_style"
-    assert len(variant.options) == 3 and len(style.options) == 2
-    assert [o.label_raw for o in style.options] == ["Bob", "Braid"]
-    assert style.options[0].thumbnail_ref.endswith("synthetic/bob.png")
-    assert variant.options[0].thumbnail_ref.endswith("synthetic/blond.png")
-    assert style.visible_when == {"hair_variant": ["Blond", "Brown", "Red"]}
-    assert [f.option_count for f in source_fields(result.model_dump(mode="json"))] == [3, 2]
+    variant, blond, brown, red = result.fields
+    assert variant.key == "hair" and len(variant.options) == 3
+    assert [o.label_raw for o in blond.options] == ["Blond Bob", "Blond Braid"]
+    assert [o.label_raw for o in brown.options] == ["Brown Braid", "Brown Bob"]
+    assert [o.label_raw for o in red.options] == ["Different 1", "Different 2"]
+    assert blond.parent_field_key == "hair" and blond.parent_option_key == "Blond"
+    assert blond.options[0].image_url.endswith("synthetic/bob.png")
+    assert [f.option_count for f in source_fields(result.model_dump(mode="json"))] == [3, 2, 2, 2]
 
 
-def test_duplicate_children_merge_and_style_cap():
+def test_duplicate_children_merge_and_full_swatch_catalog():
     children = [
         dict(
             id=i + 2,
@@ -98,7 +98,7 @@ def test_duplicate_children_merge_and_style_cap():
     assert len(result.fields[0].options) == 4
     for child in children:
         child["options"] = [dict(name=f"Style {n}") for n in range(80)]
-    assert len(parse(children).fields[0].options) == 60
+    assert len(parse(children).fields[0].options) == 80
 
 
 def test_variant_word_does_not_strip_style_substrings():
@@ -108,4 +108,5 @@ def test_variant_word_does_not_strip_style_substrings():
             dict(id=3, parent_id=1, name="Blond", options=[dict(name="Blond_Layered")]),
         ]
     )
-    assert [option.label_raw for option in result.fields[1].options] == ["Layered"]
+    assert [option.label_raw for option in result.fields[1].options] == ["Red Layered"]
+    assert [option.label_raw for option in result.fields[2].options] == ["Blond_Layered"]

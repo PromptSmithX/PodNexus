@@ -240,6 +240,20 @@
           "default": null,
           "title": "Corner Radius"
         },
+        "curve": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": -1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Curve"
+        },
         "curve_radius": {
           "anyOf": [
             {
@@ -298,6 +312,20 @@
         "framing": {
           "$ref": "#/$defs/Framing"
         },
+        "group": {
+          "anyOf": [
+            {
+              "maxLength": 48,
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Group"
+        },
         "id": {
           "maxLength": 48,
           "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
@@ -310,6 +338,34 @@
           "title": "Label",
           "type": "string"
         },
+        "letter_spacing": {
+          "anyOf": [
+            {
+              "maximum": 0.5,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Letter Spacing"
+        },
+        "letter_weight": {
+          "anyOf": [
+            {
+              "maximum": 0.1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Letter Weight"
+        },
         "mask_shape": {
           "anyOf": [
             {
@@ -320,6 +376,19 @@
             }
           ],
           "default": null
+        },
+        "max_font_px": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Font Px"
         },
         "max_length": {
           "anyOf": [
@@ -335,6 +404,20 @@
           "default": null,
           "title": "Max Length"
         },
+        "max_lines": {
+          "anyOf": [
+            {
+              "maximum": 3,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Lines"
+        },
         "options": {
           "items": {
             "$ref": "#/$defs/ChoiceOptionV1"
@@ -347,9 +430,47 @@
           "title": "Order",
           "type": "integer"
         },
+        "presets": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 12,
+          "title": "Presets",
+          "type": "array"
+        },
         "role": {
           "title": "Role",
           "type": "string"
+        },
+        "rotation": {
+          "anyOf": [
+            {
+              "maximum": 45,
+              "minimum": -45,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rotation"
+        },
+        "sample_text": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sample Text"
         },
         "strokes": {
           "items": {
@@ -377,6 +498,17 @@
         },
         "type": {
           "$ref": "#/$defs/LayerType"
+        },
+        "warp": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TextWarpV1"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -408,6 +540,43 @@
       ],
       "title": "MaskShape",
       "type": "string"
+    },
+    "MockupBoxV1": {
+      "additionalProperties": false,
+      "properties": {
+        "h": {
+          "maximum": 1000,
+          "minimum": 1,
+          "title": "H",
+          "type": "integer"
+        },
+        "w": {
+          "maximum": 1000,
+          "minimum": 1,
+          "title": "W",
+          "type": "integer"
+        },
+        "x": {
+          "maximum": 1000,
+          "minimum": 0,
+          "title": "X",
+          "type": "integer"
+        },
+        "y": {
+          "maximum": 1000,
+          "minimum": 0,
+          "title": "Y",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ],
+      "title": "MockupBoxV1",
+      "type": "object"
     },
     "MockupSpecV1": {
       "additionalProperties": false,
@@ -539,6 +708,135 @@
         "source"
       ],
       "title": "PrintSpecV1",
+      "type": "object"
+    },
+    "ProductMockupSpecV1": {
+      "additionalProperties": false,
+      "description": "Where the source product shows its own personalised design, for realistic mockups.\n\nWritten by Gemini from the crawled product photos; advisory (a plan never needs it).\nBox values are integers on a 0-1000 scale of the photo's width and height.",
+      "properties": {
+        "box": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MockupBoxV1"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "color_hex": {
+          "default": "#303030",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "title": "Color Hex",
+          "type": "string"
+        },
+        "corner_radius": {
+          "default": 0.12,
+          "maximum": 0.5,
+          "minimum": 0,
+          "title": "Corner Radius",
+          "type": "number"
+        },
+        "coverage": {
+          "default": "full_face",
+          "enum": [
+            "full_face",
+            "mark",
+            "outline"
+          ],
+          "title": "Coverage",
+          "type": "string"
+        },
+        "edge_hex": {
+          "anyOf": [
+            {
+              "pattern": "^#[0-9a-fA-F]{6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Edge Hex"
+        },
+        "gloss": {
+          "default": "satin",
+          "enum": [
+            "glossy",
+            "satin",
+            "matte"
+          ],
+          "title": "Gloss",
+          "type": "string"
+        },
+        "hangs_from_hole": {
+          "default": false,
+          "title": "Hangs From Hole",
+          "type": "boolean"
+        },
+        "photo_number": {
+          "default": 1,
+          "maximum": 40,
+          "minimum": 1,
+          "title": "Photo Number",
+          "type": "integer"
+        },
+        "quad": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "integer"
+              },
+              "maxItems": 8,
+              "minItems": 8,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Quad"
+        },
+        "shape": {
+          "default": "rectangle",
+          "enum": [
+            "rectangle",
+            "rounded_rectangle",
+            "ellipse",
+            "contour"
+          ],
+          "title": "Shape",
+          "type": "string"
+        },
+        "single_product": {
+          "default": true,
+          "title": "Single Product",
+          "type": "boolean"
+        },
+        "technique": {
+          "default": "printed",
+          "enum": [
+            "printed",
+            "engraved",
+            "embroidered",
+            "embossed",
+            "other"
+          ],
+          "title": "Technique",
+          "type": "string"
+        },
+        "usable": {
+          "title": "Usable",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "usable"
+      ],
+      "title": "ProductMockupSpecV1",
       "type": "object"
     },
     "ReservedRegionV1": {
@@ -673,6 +971,36 @@
       ],
       "title": "TextStrokeV1",
       "type": "object"
+    },
+    "TextWarpV1": {
+      "additionalProperties": false,
+      "description": "The shape lettering is bent into, so it hugs a round surface (a ball, a helmet).\n\nThe text's top and bottom edges follow ``edge(u) = slope * u + bend * u**2`` across\nits length (u from -1 at the start to 1 at the end), in units of the text's height\nand with y pointing down: both bends positive arch the text up (its ends sit lower),\ntop positive with bottom negative bulges it, unequal slopes taper it.",
+      "properties": {
+        "bottom": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "title": "Bottom",
+          "type": "array"
+        },
+        "top": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "title": "Top",
+          "type": "array"
+        }
+      },
+      "required": [
+        "top",
+        "bottom"
+      ],
+      "title": "TextWarpV1",
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -689,6 +1017,11 @@
     },
     "canvas": {
       "$ref": "#/$defs/Canvas"
+    },
+    "hanging_hole": {
+      "default": false,
+      "title": "Hanging Hole",
+      "type": "boolean"
     },
     "idea_revision_id": {
       "format": "uuid",
@@ -728,6 +1061,36 @@
     },
     "print": {
       "$ref": "#/$defs/PrintSpecV1"
+    },
+    "print_method": {
+      "anyOf": [
+        {
+          "enum": [
+            "flat_print",
+            "all_over_print",
+            "wrap_print",
+            "shaped_cutout",
+            "mono_engraving"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Print Method"
+    },
+    "product_mockup": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ProductMockupSpecV1"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "prompt_version": {
       "title": "Prompt Version",
