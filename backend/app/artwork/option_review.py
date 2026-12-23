@@ -1,6 +1,7 @@
-"""Gemini checks the planned options for originality; Gemini revises its own plan.
+"""Gemini checks the planned options for near-verbatim copies of the example product.
 
-Code only collects the failed options and hands them back; it never rewrites option text.
+Only the flagged options are replaced: Gemini writes a new name and concept for each, and
+code patches exactly those options into the current plan. Code never writes option text.
 """
 
 from collections.abc import Awaitable, Callable
@@ -10,11 +11,23 @@ from typing import Any
 import structlog
 
 from app.ai.base import AIProviderError
-from app.artwork.contracts import LayerPlanDraftV1, OptionReviewV1
+from app.artwork.contracts import (
+    LayerPlanDraftV1,
+    OptionReplacementV1,
+    OptionReviewV1,
+    to_key,
+)
 from app.artwork.prompts.option_review_v1 import VERSION as OPTION_REVIEW_VERSION
 
 logger = structlog.get_logger()
-__all__ = ["OPTION_REVIEW_VERSION", "OptionOutcome", "option_payload", "review_options"]
+__all__ = [
+    "OPTION_REVIEW_VERSION",
+    "OptionOutcome",
+    "apply_replacements",
+    "option_payload",
+    "review_options",
+    "revise_payload",
+]
 
 ReviewCall = Callable[[dict[str, Any]], Awaitable[OptionReviewV1]]
 ReviseCall = Callable[
@@ -104,10 +117,69 @@ def _failed(result: OptionReviewV1, draft: LayerPlanDraftV1) -> list[dict[str, s
     ]
 
 
+def revise_payload(
+    draft: LayerPlanDraftV1, failed: list[dict[str, str]], example_patterns: list[str]
+) -> dict[str, Any]:
+    """What Gemini needs to rename only the flagged options: they, their siblings, the style."""
+    flagged_layers = {item["layer_key"] for item in failed}
+    return {
+        "flagged": failed,
+        "example_patterns": example_patterns,
+        "art_direction": draft.art_direction.model_dump(mode="json"),
+        "layers": [
+            {
+                "layer_key": layer.id,
+                "role": layer.role,
+                "concept": layer.prompt_intent,
+                "options": _entries(layer),
+            }
+            for layer in draft.layers
+            if layer.id in flagged_layers
+        ],
+    }
+
+
+def apply_replacements(
+    draft: LayerPlanDraftV1, failed: list[dict[str, str]], replacements: list[OptionReplacementV1]
+) -> LayerPlanDraftV1:
+    """Patch Gemini's new name and concept into exactly the flagged options of the draft.
+
+    Everything else (layers, boxes, derivations, colours, order) stays as it was. An option
+    keeps its old key when the new one is empty or already taken in its layer.
+    """
+    flagged = {(item["layer_key"], item["option_key"]) for item in failed}
+    wanted = {
+        (r.layer_key, r.option_key): r
+        for r in replacements
+        if (r.layer_key, r.option_key) in flagged
+    }
+    if not wanted:
+        return draft
+    data = draft.model_dump(mode="json")
+    for layer in data["layers"]:
+        if (layer["id"], DESIGN_KEY) in wanted and not layer["options"]:
+            layer["prompt_intent"] = wanted[(layer["id"], DESIGN_KEY)].prompt_intent[:600]
+        taken = {o["key"] for o in layer["options"]}
+        for option in layer["options"]:
+            new = wanted.get((layer["id"], option["key"]))
+            if new is None:
+                continue
+            key = to_key(new.new_key) if new.new_key.strip() else option["key"]
+            if key != option["key"] and key in taken:
+                key = option["key"]
+            taken = (taken - {option["key"]}) | {key}
+            if layer.get("default") == option["key"]:
+                layer["default"] = key
+            option["key"] = key
+            option["label"] = (new.label.strip() or option["label"])[:40]
+            option["prompt_intent"] = new.prompt_intent.strip()[:600] or option["prompt_intent"]
+    return LayerPlanDraftV1.model_validate(data)
+
+
 async def review_options(
     *, draft: LayerPlanDraftV1, rounds: int, review: ReviewCall, revise: ReviseCall
 ) -> OptionOutcome:
-    """Review, then let Gemini replace failed options; at most `rounds` revisions.
+    """Review, then let Gemini rename the failed options; at most `rounds` revisions.
 
     Whatever is still flagged afterwards is reported, never blocking; the latest valid
     plan is kept.

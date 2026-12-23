@@ -1,9 +1,9 @@
-"""Gemini looks at every extracted character option before it becomes a layer.
+"""Gemini looks at every separated character option before it becomes a layer.
 
 The cut is checked the way a buyer sees it: the option stacked on the base character.
 White patches, halos, gaps, leftover pieces of another garment or a part on the wrong
 person send the option back to Muse (the executor's existing redraw path); a verdict is
-stored on the option's normalize task, keyed to the extract asset it judged.
+stored on the option's normalize task, keyed to the separated layer asset it judged.
 """
 
 import io
@@ -28,7 +28,7 @@ logger = structlog.get_logger(__name__)
 
 VERSION = "part-review.v3"
 TERMINAL = {"succeeded", "failed", "blocked", "ambiguous", "canceled", "skipped"}
-BASE_CUTOUT = "base-character-cutout"
+BASE_LAYER = "base-character-normalize"
 PER_TICK = 4
 PERSON_NUMBER = re.compile(r"[\s_-]*\bperson[\s_-]*\d+\b", re.IGNORECASE)
 
@@ -86,7 +86,7 @@ def _latest_asset(session: Session, task: ArtworkTask) -> ArtworkAsset | None:
 
 
 def verdict_current(session: Session, task: ArtworkTask, tasks: dict[str, ArtworkTask]) -> bool:
-    """True when the stored verdict judged the extract output that normalize will use."""
+    """True when the stored verdict judged the separated layer that normalize will use."""
     source_key = str((task.spec.get("params") or {}).get("part_review_of") or "")
     verdict = (task.usage or {}).get("part_review")
     source = tasks.get(source_key)
@@ -131,8 +131,7 @@ async def review_pending_parts(
                 )
             )
         }
-        base_task = tasks.get(BASE_CUTOUT)
-        base_asset = _latest_asset(session, base_task) if base_task else None
+        base_assets: dict[str, ArtworkAsset | None] = {}
         jobs: list[tuple[UUID, str, bytes, dict[str, Any]]] = []
         for task in tasks.values():
             params = task.spec.get("params") or {}
@@ -156,6 +155,12 @@ async def review_pending_parts(
                 "option_intent": params.get("option_intent"),
                 "where": _where((source.spec.get("params") or {}).get("zone_box_normalized")),
             }
+            # A member type's parts are judged on that member's own base.
+            base_name = str(params.get("part_review_base") or BASE_LAYER)
+            if base_name not in base_assets:
+                base_task = tasks.get(base_name)
+                base_assets[base_name] = _latest_asset(session, base_task) if base_task else None
+            base_asset = base_assets[base_name]
             if base_asset is None:
                 image = b""
             else:

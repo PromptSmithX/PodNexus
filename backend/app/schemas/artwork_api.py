@@ -1,10 +1,11 @@
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import Field, JsonValue
 
 from app.artwork.contracts import (
     ArtworkPlanV1,
+    Box,
     Canvas,
     GenerationPromptV1,
     Key,
@@ -28,7 +29,7 @@ class ArtworkTaskViewV1(Contract):
     layer_id: Key | None = None
     option_key: Key | None = None
     state: TaskState
-    depends_on: list[Key]
+    depends_on: list[TaskKey]
     attempt: int
     blocked_reason: str | None = None
     prompt: GenerationPromptV1 | None = None
@@ -83,12 +84,18 @@ class ArtworkPackageViewV1(Contract):
     download_url: str | None = None
 
 
+# A choice is "<layer>" = option; a member slot is "<slot>" = group ("" = empty slot) and
+# "<slot>/<layer>" = option of that member type's layer.
+ChoiceKey = Annotated[str, Field(pattern=r"^[a-z0-9]+(-[a-z0-9]+)*(/[a-z0-9]+(-[a-z0-9]+)*)?$")]
+ChoiceValue = Annotated[str, Field(pattern=r"^([a-z0-9]+(-[a-z0-9]+)*)?$", max_length=48)]
+
+
 class ArtworkRetryV1(Contract):
     confirm_ambiguous: bool = False
 
 
 class ArtworkPreviewV1(Contract):
-    choices: dict[Key, Key] = Field(default_factory=dict)
+    choices: dict[ChoiceKey, ChoiceValue] = Field(default_factory=dict)
     texts: dict[Key, str] = Field(default_factory=dict)
     photo: Literal["portrait", "landscape", "none"] = "none"
 
@@ -109,9 +116,33 @@ class ArtworkStackMockupV1(Contract):
     files: dict[str, str]
 
 
+class SlotAnchorV1(Contract):
+    x: float
+    y: float
+
+
+class ArtworkStackSlotV1(Contract):
+    """A place where the buyer puts one member: its member types and its name layers."""
+
+    id: Key
+    label: str
+    box: Box | None = None
+    anchor: SlotAnchorV1 | None = None
+    default_group: Key
+    groups: list[Key]
+    name_layer_ids: list[Key] = Field(default_factory=list)
+
+
 class ArtworkStackV1(Contract):
     plan_id: UUID
     canvas: Canvas
     layers: list[ArtworkStackLayerV1]
+    # Member slots (empty for a design without member types), in layer order.
+    slots: list[ArtworkStackSlotV1] = Field(default_factory=list)
+    # Fewest slots the buyer keeps on.
+    min_members: int = 1
+    members_region: Box | None = None
+    group_content_boxes: dict[str, Box] = Field(default_factory=dict)
+    group_scene_boxes: dict[str, Box] = Field(default_factory=dict)
     fonts: dict[str, str] = Field(default_factory=dict)
     mockup: ArtworkStackMockupV1 | None = None

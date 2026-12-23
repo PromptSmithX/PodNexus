@@ -321,3 +321,63 @@ async def test_repair_exactly_once_and_sanitized_diagnostics():
     with pytest.raises(AIProviderError) as caught:
         await validate_structured("bad", Result, repair=repair)
     assert repair.await_count == 1 and caught.value.code == "invalid_output"
+
+
+def _limited():
+    from typing import Annotated
+
+    from pydantic import Field
+
+    class Limited(BaseModel):
+        label: Annotated[str, Field(max_length=12)]
+        note: Annotated[str, Field(max_length=10)] | None = None
+        code: Annotated[str, Field(max_length=5)] = "x"
+
+    return Limited
+
+
+async def test_overlong_display_strings_are_trimmed_at_a_word_boundary():
+    Limited = _limited()
+    raw = json.dumps({"label": "Garden Party Blossoms", "note": "short note ok", "code": "ab"})
+    result = await validate_structured(raw, Limited)
+    assert result.label == "Garden" and result.note == "short"
+    # after a failed repair the same trimming still applies
+    calls = []
+
+    async def repair(text, errors):
+        calls.append(errors)
+        return text
+
+    result = await validate_structured(raw, Limited, repair=repair)
+    assert len(calls) == 1 and result.label == "Garden"
+    # one long word is cut hard
+    assert (await validate_structured('{"label": "Supercalifragilistic"}', Limited)).label == (
+        "Supercalifrag"[:12]
+    )
+
+
+async def test_other_validation_errors_still_fail_even_with_a_long_label():
+    Limited = _limited()
+    for raw in (
+        json.dumps({"label": "Garden Party Blossoms", "code": "far too long"}),
+        json.dumps({"label": "Garden Party Blossoms", "note": 5}),
+        json.dumps({}),
+    ):
+        with pytest.raises(AIProviderError):
+            await validate_structured(raw, Limited)
+
+
+async def test_gemini_503_moves_to_the_fallback_model():
+    ok = SimpleNamespace(
+        text='{"a": 1}',
+        prompt_feedback=None,
+        candidates=[SimpleNamespace(finish_reason=SimpleNamespace(value="STOP"))],
+        usage_metadata=SimpleNamespace(prompt_token_count=1, candidates_token_count=1),
+    )
+    fake, call = client()
+    call.side_effect = [errors.ServerError(503, {"error": {"message": "busy"}}), ok]
+    provider = GeminiProvider(api_key="test", model="main", client=fake, fallback_model="spare")
+    provider.sleep = AsyncMock()
+    result = await provider.generate(request())
+    assert result.model == "spare" and provider.sleep.await_count == 0
+    assert [c.kwargs["model"] for c in call.await_args_list] == ["main", "spare"]

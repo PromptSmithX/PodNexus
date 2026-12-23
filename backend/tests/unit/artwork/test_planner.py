@@ -26,7 +26,7 @@ def geometry():
     )
 
 
-def make_plan(*, verified=True, draft=None):
+def make_plan(*, verified=True, draft=None, source_max_lengths=None):
     return build_plan(
         draft or LayerPlanDraftV1.model_validate(layer_fixture("0" * 64, {})),
         idea_revision_id=UUID(int=1),
@@ -49,6 +49,7 @@ def make_plan(*, verified=True, draft=None):
         ),
         geometry=geometry(),
         model=None,
+        source_max_lengths=source_max_lengths,
     )
 
 
@@ -306,3 +307,32 @@ def test_reference_photos_prefer_single_product_shots():
     # No single-product photo: keep every photo as before.
     assert reference_photo_ids(ids, []) == ids
     assert reference_photo_ids(ids, [9]) == ids
+
+
+def test_source_max_length_wins_over_the_plan_value():
+    data = layer_fixture("0" * 64, {})
+    name = next(layer for layer in data["layers"] if layer["type"] == "text")
+    name["source_field"], name["max_length"] = "buyer_name", 20
+    name["sample_text"] = "Alexandria"
+    plan = make_plan(
+        draft=LayerPlanDraftV1.model_validate(data), source_max_lengths={"buyer_name": 8}
+    )
+    layer = next(x for x in plan.layers if x.id == name["id"])
+    assert layer.max_length <= 8 and layer.sample_text == "Alexandr"
+    # a source field with a larger limit never raises the plan's own value
+    plan = make_plan(
+        draft=LayerPlanDraftV1.model_validate(data), source_max_lengths={"buyer_name": 40}
+    )
+    assert next(x for x in plan.layers if x.id == name["id"]).max_length <= 20
+
+
+def test_preset_phrases_stay_pickable_under_a_source_limit():
+    from app.artwork.layer_planner import apply_source_limit
+
+    data = layer_fixture("0" * 64, {})
+    name = next(layer for layer in data["layers"] if layer["type"] == "text")
+    name["presets"] = ["Love you", "Forever and always"]
+    draft = LayerPlanDraftV1.model_validate(data)
+    layer = next(x for x in draft.layers if x.id == name["id"])
+    assert apply_source_limit(layer, 10).max_length == len("Forever and always")
+    assert apply_source_limit(layer, None) is layer

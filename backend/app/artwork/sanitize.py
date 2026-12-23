@@ -52,6 +52,18 @@ def clean_text(value: str, denylist: Iterable[str] = ()) -> str:
     return " ".join(value.split())[:600]
 
 
+def scrub_text(value: str, denylist: Iterable[str] = ()) -> tuple[str, bool]:
+    """Remove offending words/phrases from text instead of rejecting the whole string."""
+    original = unescape(value).strip()
+    scrubbed = UNSAFE.sub(" ", original)
+    for term in denylist:
+        if term:
+            scrubbed = re.sub(re.escape(term), " ", scrubbed, flags=re.IGNORECASE)
+    cleaned = " ".join(scrubbed.split())[:600]
+    changed = cleaned != " ".join(original.split())[:600]
+    return cleaned, changed
+
+
 def creative_context(
     context: Mapping[str, Any], *, sources: Iterable[Mapping[str, Any]] = ()
 ) -> dict[str, Any]:

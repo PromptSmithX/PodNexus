@@ -63,3 +63,20 @@ def test_deep_cascades_fold_into_their_root_and_text_fields_are_never_cut():
     assert "A dogs" not in pet.option_labels  # group pickers are not kinds
     assert not any(f.key in {"dog", "dog_a"} for f in out)
     assert out[-1].key == "enter_name"  # kept although the choices hit the cap
+
+
+def test_long_forms_keep_every_field_with_fewer_labels():
+    # A family form with a set of part fields per member: none may be dropped, or the
+    # planner cannot give it a layer.
+    fields = [
+        {
+            "key": f"{who}_{part}",
+            "type": "image_choice",
+            "options": [{"label_raw": f"{part} {chr(65 + n)}x"} for n in range(26)],
+        }
+        for who in ("man", "woman", "kid", "baby", "dog", "cat")
+        for part in ("skin", "hair", "top", "bottom", "hat", "eyes")
+    ]
+    out = source_fields({"fields": [*fields, {"key": "enter_name", "type": "text"}]})
+    assert [f.key for f in out] == [f["key"] for f in fields] + ["enter_name"]
+    assert all(4 <= len(f.option_labels) <= 8 for f in out[:-1])

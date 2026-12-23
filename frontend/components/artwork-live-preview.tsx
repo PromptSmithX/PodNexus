@@ -4,6 +4,19 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { master } from "@/lib/api/master";
 import type { Schema } from "@/lib/api/queries";
+import {
+  SLOT_ROLE,
+  type Slot,
+  enabledCount,
+  groupLayers,
+  isGroupSpec,
+  layoutMembers,
+  memberChoice,
+  type PlacedMember,
+  rowZOrder,
+  slotGroup,
+  toggleSlot,
+} from "@/lib/member-slots";
 import { MutationError } from "./phase2-common";
 import { Button } from "./ui/button";
 
@@ -277,7 +290,9 @@ function boxBackground(
   const lums: number[] = [];
   for (let i = 0; i < data.length; i += 4) {
     if (data[i + 3] >= 128) {
-      lums.push(srgbLuminance(data[i] / 255, data[i + 1] / 255, data[i + 2] / 255));
+      lums.push(
+        srgbLuminance(data[i] / 255, data[i + 1] / 255, data[i + 2] / 255),
+      );
     }
   }
   if (lums.length / (data.length / 4) < MIN_OPAQUE_SHARE) return null;
@@ -306,7 +321,9 @@ function readableSpec(spec: Spec, background: number | null): Spec {
   if (background === null || !spec.color) return spec;
   const colors = [spec.color, ...(spec.strokes ?? []).map((s) => s.color)];
   const best = Math.max(
-    ...colors.filter(Boolean).map((c) => contrastRatio(hexLuminance(c), background)),
+    ...colors
+      .filter(Boolean)
+      .map((c) => contrastRatio(hexLuminance(c), background)),
   );
   if (best >= MIN_TEXT_CONTRAST) return spec;
   const dark = background < 0.18;
@@ -319,7 +336,7 @@ function readableSpec(spec: Spec, background: number | null): Spec {
   const sat = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
   let hue = 0;
   if (d !== 0) {
-    if (max === r) hue = (((g - b) / d) % 6 + 6) % 6;
+    if (max === r) hue = ((((g - b) / d) % 6) + 6) % 6;
     else if (max === g) hue = (b - r) / d + 2;
     else hue = (r - g) / d + 4;
     hue /= 6;
@@ -352,6 +369,75 @@ function drawText(ctx: CanvasRenderingContext2D, plain: Spec, raw: string) {
   ctx.restore();
 }
 
+/** One member: its type's layers stacked in the standard frame, then scaled into the slot. */
+function drawSlot(
+  ctx: CanvasRenderingContext2D,
+  stack: Stack,
+  slot: Slot,
+  bitmaps: Map<string, ImageBitmap>,
+  choices: Record<string, string>,
+  targetRect: { x: number; y: number; w: number; h: number },
+) {
+  const group = slotGroup(choices, slot);
+  if (!group) return;
+  const members = groupLayers(stack.layers, group);
+  const frame = members.find((m) => m.spec.box)?.spec.box;
+  if (!frame) return;
+  const tile = document.createElement("canvas");
+  tile.width = frame.w;
+  tile.height = frame.h;
+  const tctx = tile.getContext("2d")!;
+  for (const layer of members) {
+    const id =
+      layer.spec.type === "choice"
+        ? layer.option_asset_ids?.[memberChoice(choices, slot.id, layer.spec)]
+        : layer.asset_id;
+    const bitmap = id ? bitmaps.get(id) : undefined;
+    if (bitmap) tctx.drawImage(bitmap, 0, 0, frame.w, frame.h);
+  }
+  ctx.drawImage(
+    tile,
+    Math.round(targetRect.x),
+    Math.round(targetRect.y),
+    Math.max(1, Math.round(targetRect.w)),
+    Math.max(1, Math.round(targetRect.h)),
+  );
+}
+
+/** A small picture of one option (a member's part) for its button. */
+function Thumb({ bitmap }: { bitmap?: ImageBitmap }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas || !bitmap) return;
+    const ctx = canvas.getContext("2d")!;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const scale = Math.min(
+      canvas.width / bitmap.width,
+      canvas.height / bitmap.height,
+    );
+    const w = bitmap.width * scale;
+    const h = bitmap.height * scale;
+    ctx.drawImage(
+      bitmap,
+      (canvas.width - w) / 2,
+      (canvas.height - h) / 2,
+      w,
+      h,
+    );
+  }, [bitmap]);
+  if (!bitmap) return null;
+  return (
+    <canvas
+      ref={ref}
+      width={40}
+      height={40}
+      aria-hidden
+      className="mr-1 inline-block h-8 w-8 rounded bg-neutral-100"
+    />
+  );
+}
+
 function drawDesign(
   canvas: HTMLCanvasElement,
   stack: Stack,
@@ -363,10 +449,153 @@ function drawDesign(
   canvas.height = stack.canvas.height;
   const ctx = canvas.getContext("2d")!;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const slots = new Map((stack.slots ?? []).map((slot) => [slot.id, slot]));
+  const placedSlots = new Map<string, PlacedMember>();
+  const slotList = stack.slots ?? [];
+  if (slotList.length > 0) {
+    const slotBoxes = slotList
+      .map((s) => s.box)
+      .filter((b): b is NonNullable<typeof b> => b != null);
+    const region =
+      stack.members_region ??
+      (slotBoxes.length > 0
+        ? {
+            x: Math.min(...slotBoxes.map((b) => b.x)),
+            y: Math.min(...slotBoxes.map((b) => b.y)),
+            w:
+              Math.max(...slotBoxes.map((b) => b.x + b.w)) -
+              Math.min(...slotBoxes.map((b) => b.x)),
+            h:
+              Math.max(...slotBoxes.map((b) => b.y + b.h)) -
+              Math.min(...slotBoxes.map((b) => b.y)),
+          }
+        : null);
+    if (region) {
+      const nameHeights = stack.layers
+        .filter(
+          (l) =>
+            l.spec.type === "text" &&
+            l.spec.group &&
+            slots.has(l.spec.group) &&
+            l.spec.box != null,
+        )
+        .map((l) => l.spec.box!.h);
+      const gapName =
+        nameHeights.length > 0 ? Math.max(...nameHeights) : undefined;
+      const sceneBoxes = stack.group_scene_boxes ?? {};
+      const hasSceneBoxes = Object.keys(sceneBoxes).length > 0;
+      const enabledSlots: Slot[] = [];
+      const layoutInputs = slotList.flatMap((slot) => {
+        const group = slotGroup(choices, slot);
+        if (!group) return [];
+        const members = groupLayers(stack.layers, group);
+        const sceneBox = sceneBoxes[group];
+        const frame = sceneBox ?? members.find((m) => m.spec.box)?.spec.box;
+        if (!frame) return [];
+        enabledSlots.push(slot);
+        const contentBox = stack.group_content_boxes?.[group] ?? {
+          x: 0,
+          y: 0,
+          w: frame.w,
+          h: frame.h,
+        };
+        return [
+          {
+            slotId: slot.id,
+            frameW: frame.w,
+            frameH: frame.h,
+            contentBox,
+          },
+        ];
+      });
+      if (hasSceneBoxes && layoutInputs.length > 0) {
+        const orderedEnabled = Array.from(
+          { length: enabledSlots.length },
+          (_, i) => i,
+        ).sort(
+          (a, b) =>
+            (enabledSlots[a].box?.x ?? 0) - (enabledSlots[b].box?.x ?? 0) ||
+            a - b,
+        );
+        const zMap = rowZOrder(orderedEnabled, 0);
+        enabledSlots.forEach((slot, idx) => {
+          // Members stay where Muse drew them in the scene: full-canvas layers, like a
+          // single subject's, never moved or scaled here.
+          const nameLayer = stack.layers.find(
+            (l) => l.spec.type === "text" && l.spec.group === slot.id && l.spec.box != null,
+          );
+          const anchorBox = nameLayer?.spec.box ?? slot.box;
+          placedSlots.set(slot.id, {
+            slotId: slot.id,
+            rect: { x: 0, y: 0, w: stack.canvas.width, h: stack.canvas.height },
+            z: zMap.get(idx) ?? 0,
+            nameAnchorX: anchorBox ? anchorBox.x + anchorBox.w / 2 : stack.canvas.width / 2,
+            nameAnchorY: anchorBox ? anchorBox.y + anchorBox.h / 2 : stack.canvas.height / 2,
+          });
+        });
+      } else {
+        const anchors = slotList
+          .map((s) => s.anchor ?? (s.box ? { x: s.box.x + s.box.w / 2, y: s.box.y + s.box.h } : null))
+          .filter((a): a is { x: number; y: number } => a != null);
+        const floorY =
+          hasSceneBoxes && anchors.length > 0
+            ? anchors.reduce((acc, a) => acc + a.y, 0) / anchors.length
+            : undefined;
+        for (const p of layoutMembers(region, layoutInputs, {
+          gapName,
+          maxScale: hasSceneBoxes ? 1 : undefined,
+          floorY,
+        })) {
+          placedSlots.set(p.slotId, p);
+        }
+      }
+    }
+  }
+  let slotsDrawn = false;
   for (const layer of stack.layers) {
     const spec = layer.spec;
+    if (isGroupSpec(spec)) continue; // shown only inside a member slot
+    if (spec.role === SLOT_ROLE) {
+      if (!slotsDrawn) {
+        slotsDrawn = true;
+        const orderedPlaced = Array.from(placedSlots.values()).sort(
+          (a, b) => a.z - b.z,
+        );
+        for (const p of orderedPlaced) {
+          const slot = slots.get(p.slotId);
+          if (slot) drawSlot(ctx, stack, slot, bitmaps, choices, p.rect);
+        }
+      }
+      continue;
+    }
     if (spec.type === "text") {
-      drawText(ctx, spec, texts[spec.id] ?? "");
+      // A name belongs to its slot: nothing is drawn for an empty slot.
+      const owner = spec.group ? slots.get(spec.group) : undefined;
+      if (owner && slotGroup(choices, owner) === "") continue;
+      const placed = spec.group ? placedSlots.get(spec.group) : undefined;
+      if (placed && spec.box) {
+        const nx = Math.max(
+          0,
+          Math.min(
+            stack.canvas.width - spec.box.w,
+            Math.round(placed.nameAnchorX - spec.box.w / 2),
+          ),
+        );
+        const ny = Math.max(
+          0,
+          Math.min(
+            stack.canvas.height - spec.box.h,
+            Math.round(placed.nameAnchorY - spec.box.h / 2),
+          ),
+        );
+        drawText(
+          ctx,
+          { ...spec, box: { ...spec.box, x: nx, y: ny } },
+          texts[spec.id] ?? "",
+        );
+      } else {
+        drawText(ctx, spec, texts[spec.id] ?? "");
+      }
       continue;
     }
     if (spec.type === "photo") continue;
@@ -382,6 +611,46 @@ function drawDesign(
       ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     }
   }
+}
+
+function TextField({
+  spec,
+  values,
+  onChange,
+}: {
+  spec: Spec;
+  values: Record<string, string>;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="block">
+      {spec.label}
+      {spec.presets?.length ? (
+        // Phrases the buyer picks from instead of typing.
+        <select
+          className="field"
+          value={values[spec.id] ?? spec.presets[0]}
+          onChange={(e) => onChange(e.target.value)}
+        >
+          {spec.presets.map((phrase) => (
+            <option key={phrase} value={phrase}>
+              {phrase}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <>
+          <input
+            className="field"
+            maxLength={spec.max_length ?? undefined}
+            value={values[spec.id] ?? ""}
+            onChange={(e) => onChange(e.target.value)}
+          />
+          <span className="text-xs">Tối đa {spec.max_length} ký tự</span>
+        </>
+      )}
+    </label>
+  );
 }
 
 export function ArtworkLivePreview({ id }: { id: string }) {
@@ -419,6 +688,17 @@ export function ArtworkLivePreview({ id }: { id: string }) {
     [stack.data],
   );
   const values = texts ?? samples;
+  const slots = useMemo(() => stack.data?.slots ?? [], [stack.data]);
+  const minMembers = stack.data?.min_members ?? 1;
+  const layerById = useMemo(
+    () => new Map((stack.data?.layers ?? []).map((l) => [l.spec.id, l])),
+    [stack.data],
+  );
+  // Names that belong to a slot are shown inside its block.
+  const ownedNames = useMemo(
+    () => new Set(slots.flatMap((slot) => slot.name_layer_ids ?? [])),
+    [slots],
+  );
 
   useEffect(() => {
     const data = stack.data;
@@ -510,8 +790,160 @@ export function ArtworkLivePreview({ id }: { id: string }) {
           {images.isLoading && <p role="status">Đang tải ảnh các lớp…</p>}
         </div>
         <div className="space-y-3">
+          {slots.length > 0 && (
+            <div className="flex items-center gap-2">
+              <label htmlFor="member-count-select" className="font-medium">
+                Number of people
+              </label>
+              <select
+                id="member-count-select"
+                aria-label="Number of people"
+                className="rounded border px-2 py-1 text-sm"
+                value={enabledCount(slots, choices)}
+                onChange={(e) => {
+                  const k = Number(e.target.value);
+                  const next = { ...choices };
+                  slots.forEach((s, idx) => {
+                    if (idx < k) {
+                      if ((next[s.id] ?? s.default_group) === "") {
+                        next[s.id] = s.default_group;
+                      }
+                    } else {
+                      next[s.id] = "";
+                    }
+                  });
+                  setChoices(next);
+                }}
+              >
+                {Array.from(
+                  { length: Math.max(1, slots.length - minMembers + 1) },
+                  (_, i) => minMembers + i,
+                ).map((count) => (
+                  <option key={count} value={count}>
+                    {count}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          {slots.map((slot, index) => {
+            const group = slotGroup(choices, slot);
+            const slotSpec = layerById.get(slot.id)?.spec;
+            const names = slot.name_layer_ids ?? [];
+            return (
+              <fieldset
+                key={slot.id}
+                className="space-y-2 rounded border p-2"
+                aria-label={slot.label}
+              >
+                <legend className="font-medium">
+                  {slot.label || `Thành viên ${index + 1}`}
+                </legend>
+                <Button
+                  variant="outline"
+                  aria-pressed={group !== ""}
+                  disabled={
+                    group !== "" && enabledCount(slots, choices) <= minMembers
+                  }
+                  onClick={() =>
+                    setChoices(toggleSlot(slots, choices, slot, minMembers))
+                  }
+                >
+                  {group !== "" ? "Đang bật" : "Đang tắt"}
+                </Button>
+                {group !== "" && (
+                  <>
+                    <div
+                      className="flex flex-wrap gap-2"
+                      role="group"
+                      aria-label={`Loại thành viên ${slot.label}`}
+                    >
+                      {(slotSpec?.options ?? []).map((o) => (
+                        <Button
+                          key={o.key}
+                          variant={group === o.key ? undefined : "outline"}
+                          aria-pressed={group === o.key}
+                          onClick={() =>
+                            setChoices({ ...choices, [slot.id]: o.key })
+                          }
+                        >
+                          {o.label}
+                        </Button>
+                      ))}
+                    </div>
+                    {groupLayers(stack.data.layers, group)
+                      .filter(
+                        (l) =>
+                          l.spec.type === "choice" &&
+                          (l.spec.options ?? []).length > 1,
+                      )
+                      .map((layer) => {
+                        const spec = layer.spec;
+                        const picked = memberChoice(choices, slot.id, spec);
+                        return (
+                          <fieldset key={spec.id} className="space-y-1">
+                            <legend className="text-sm font-medium">
+                              {spec.label}
+                            </legend>
+                            <div className="flex flex-wrap gap-2">
+                              {(spec.options ?? []).map((o) => (
+                                <Button
+                                  key={o.key}
+                                  variant={
+                                    picked === o.key ? undefined : "outline"
+                                  }
+                                  aria-pressed={picked === o.key}
+                                  onClick={() =>
+                                    setChoices({
+                                      ...choices,
+                                      [`${slot.id}/${spec.id}`]: o.key,
+                                    })
+                                  }
+                                >
+                                  <Thumb
+                                    bitmap={images.data?.get(
+                                      layer.option_asset_ids?.[o.key] ?? "",
+                                    )}
+                                  />
+                                  {o.color_hex && (
+                                    <span
+                                      aria-hidden
+                                      className="mr-1 inline-block h-3 w-3 rounded-full border"
+                                      style={{ background: o.color_hex }}
+                                    />
+                                  )}
+                                  {o.label}
+                                </Button>
+                              ))}
+                            </div>
+                          </fieldset>
+                        );
+                      })}
+                    {names.map((nameId) => {
+                      const spec = layerById.get(nameId)?.spec;
+                      return spec ? (
+                        <TextField
+                          key={spec.id}
+                          spec={spec}
+                          values={values}
+                          onChange={(value) =>
+                            setTexts({ ...values, [spec.id]: value })
+                          }
+                        />
+                      ) : null;
+                    })}
+                  </>
+                )}
+              </fieldset>
+            );
+          })}
           {stack.data.layers
-            .filter((l) => l.spec.type === "choice")
+            .filter(
+              (l) =>
+                l.spec.type === "choice" &&
+                l.spec.role !== SLOT_ROLE &&
+                !isGroupSpec(l.spec),
+            )
             .map(({ spec }) => (
               <fieldset key={spec.id} className="space-y-1">
                 <legend className="font-medium">{spec.label}</legend>
@@ -543,41 +975,14 @@ export function ArtworkLivePreview({ id }: { id: string }) {
               </fieldset>
             ))}
           {stack.data.layers
-            .filter((l) => l.spec.type === "text")
+            .filter((l) => l.spec.type === "text" && !ownedNames.has(l.spec.id))
             .map(({ spec }) => (
-              <label key={spec.id} className="block">
-                {spec.label}
-                {spec.presets?.length ? (
-                  // Phrases the buyer picks from instead of typing.
-                  <select
-                    className="field"
-                    value={values[spec.id] ?? spec.presets[0]}
-                    onChange={(e) =>
-                      setTexts({ ...values, [spec.id]: e.target.value })
-                    }
-                  >
-                    {spec.presets.map((phrase) => (
-                      <option key={phrase} value={phrase}>
-                        {phrase}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <>
-                    <input
-                      className="field"
-                      maxLength={spec.max_length ?? undefined}
-                      value={values[spec.id] ?? ""}
-                      onChange={(e) =>
-                        setTexts({ ...values, [spec.id]: e.target.value })
-                      }
-                    />
-                    <span className="text-xs">
-                      Tối đa {spec.max_length} ký tự
-                    </span>
-                  </>
-                )}
-              </label>
+              <TextField
+                key={spec.id}
+                spec={spec}
+                values={values}
+                onChange={(value) => setTexts({ ...values, [spec.id]: value })}
+              />
             ))}
           {!hasMockup && (
             <p className="text-xs">

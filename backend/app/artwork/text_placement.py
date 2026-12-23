@@ -272,7 +272,13 @@ def apply_placement(
     layer: LayerSpecV1, placement: dict[str, Any], width: int, height: int
 ) -> LayerSpecV1:
     """The plan's text layer with Gemini's placement applied; raises ValueError if invalid."""
-    item = TextPlacementV1.model_validate(placement)
+    if "x" not in placement and isinstance(placement.get("source_style"), dict):
+        from app.artwork.source_text_styles import apply_source_style
+
+        return apply_source_style(layer, placement["source_style"])
+    item = TextPlacementV1.model_validate(
+        {k: v for k, v in placement.items() if k != "source_style"}
+    )
     x, y, w, h = item.x, item.y, item.w, item.h
     if max(x + w, y + h) > 1000 and x + w <= width and y + h <= height:
         # Canvas pixels instead of the 0-1000 scale: convert rather than drop the answer.
@@ -348,7 +354,12 @@ def apply_placement(
             font_id, float(update.get("max_font_px") or layer.max_font_px or 0), weight
         )
     update["letter_weight"] = round(weight, 3) if weight >= 0.005 else None
-    return LayerSpecV1.model_validate({**layer.model_dump(), **update})
+    result = LayerSpecV1.model_validate({**layer.model_dump(), **update})
+    if isinstance(placement.get("source_style"), dict):
+        from app.artwork.source_text_styles import apply_source_style
+
+        result = apply_source_style(result, placement["source_style"])
+    return result
 
 
 LETTERING_SYSTEM = (
@@ -987,6 +998,13 @@ async def place_pending_texts(
                 reason += ":reviewed"
             except Exception as exc:  # the first placement stands
                 reason += ":review_failed:" + type(exc).__name__
+    if styles:
+        from app.artwork.source_text_styles import match_source_style
+
+        for spec in text_layers:
+            matched = match_source_style(spec, styles)
+            if matched is not None:
+                placements[spec.id] = {**(placements.get(spec.id) or {}), "source_style": matched}
     logger.info(
         "text_placement",
         plan_id=str(plan_id),

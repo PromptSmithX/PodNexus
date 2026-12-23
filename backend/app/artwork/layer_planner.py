@@ -23,17 +23,21 @@ from app.ai.budget import (
 from app.ai.json_repair import validate_structured
 from app.ai.providers.mock import MockStructuredProvider
 from app.ai.usage import record_usage_event
+from app.artwork import separation, task_graph
 from app.artwork.character_graph import VERSION as CHARACTER_GRAPH_VERSION
 from app.artwork.character_graph import arrange_layers, base_notes
 from app.artwork.contracts import (
     ArtworkPlanV1,
     Canvas,
+    DraftLayerV1,
     Framing,
     LayerPlanDraftV1,
     LayerSpecV1,
     LayerType,
+    MemberGroupDraftV1,
     MockupSpecV1,
     NormBox,
+    OptionReplacementsV1,
     OptionReviewV1,
     PrintSpecV1,
     ProductMockupSpecV1,
@@ -45,8 +49,10 @@ from app.artwork.contracts import (
 )
 from app.artwork.fonts_registry import APPROVED_FONTS, font_catalogue
 from app.artwork.geometry_px import to_px, validate_boxes
+from app.artwork.member_planning import plan_members
 from app.artwork.mock_fixtures import register_fixtures
-from app.artwork.option_review import review_options
+from app.artwork.option_review import apply_replacements, review_options, revise_payload
+from app.artwork.plan_repair import repair_draft
 from app.artwork.plan_review import VERSION as PLAN_REVIEW_VERSION
 from app.artwork.plan_review import review_draft
 from app.artwork.prompt_compiler import PROMPT_VERSION, canonical_hash
@@ -58,7 +64,7 @@ from app.artwork.prompts import (
     prompt_review_v1,
     task_prompts_v1,
 )
-from app.artwork.sanitize import clean_text, creative_context, source_denylist
+from app.artwork.sanitize import clean_text, creative_context, scrub_text, source_denylist
 from app.artwork.task_graph import (
     PROVIDER_CONFIG_REVISION,
     compile_task_graph,
@@ -137,7 +143,12 @@ def cap_options(
     warnings: list[str] = []
     layers = []
     for layer in draft.layers:
-        if layer.type != LayerType.CHOICE or len(layer.options) <= cap:
+        # A slot's options are member types (no drawing of their own): never capped.
+        if (
+            layer.type != LayerType.CHOICE
+            or len(layer.options) <= cap
+            or layer.role == "member_slot"
+        ):
             layers.append(layer.model_dump(mode="json"))
             continue
         must = {o.key for o in layer.options if o.key == layer.default or o.derivation == "master"}
@@ -265,6 +276,20 @@ def _darkest(palette: list[str]) -> str:
     return dark if luma(dark) < 110 else "#222222"
 
 
+def apply_source_limit(layer: DraftLayerV1, limit: int | None) -> DraftLayerV1:
+    """The source field's max_length wins over the plan's: the real product never accepts
+    more. Preset phrases are our own wording and stay pickable, so the limit never drops
+    below the longest one; a longer sample is cut."""
+    if not limit or layer.type != LayerType.TEXT:
+        return layer
+    floor = max((len(p) for p in layer.presets), default=1)
+    new = max(min(layer.max_length or limit, limit), floor)
+    update: dict[str, Any] = {"max_length": new} if new != layer.max_length else {}
+    if layer.sample_text and len(layer.sample_text) > new and not layer.presets:
+        update["sample_text"] = layer.sample_text[:new].rstrip() or layer.sample_text[:new]
+    return layer.model_copy(update=update) if update else layer
+
+
 def build_plan(
     draft: LayerPlanDraftV1,
     *,
@@ -276,13 +301,14 @@ def build_plan(
     print_spec: PrintSpecV1,
     geometry: PrintRegionGeometryV1,
     model: str | None,
-    audience: str = "",
     print_method: str | None = None,
+    source_max_lengths: dict[str, int] | None = None,
 ) -> ArtworkPlanV1:
     layers: list[LayerSpecV1] = []
     regions: list[ReservedRegionV1] = []
     for order, item in enumerate(draft.layers, 1):
         if item.type == LayerType.TEXT:
+            item = apply_source_limit(item, (source_max_lengths or {}).get(item.source_field or ""))
             # Format fields the model sometimes omits: fill safe defaults, never block.
             item = item.model_copy(
                 update={
@@ -338,7 +364,7 @@ def build_plan(
             regions.append(
                 ReservedRegionV1(id=item.id + "-reserved", kind=item.type.value, box=layer.box)
             )
-    layers = arrange_layers(layers, audience=audience)
+    layers = arrange_layers(layers)
     # Every plan: a swapped subject above its scene, photos above drawn art (which leaves
     # their slots empty), frames above photos, real text on top; other layers keep the
     # planned order.
@@ -432,15 +458,30 @@ def _safe_data(value: Any, denylist: set[str]) -> Any:
     return value
 
 
-def _validate_model_text(value: Any, denylist: set[str]) -> None:
-    if isinstance(value, str) and value and not clean_text(value, denylist):
-        raise PlanningError("unsafe_model_plan")
+_REQUIRED_MODEL_FIELDS = frozenset(
+    {"concept_title", "style", "lighting", "label", "prompt_intent", "key"}
+)
+
+
+def _scrub_model_text(value: Any, denylist: set[str], path: str = "") -> Any:
+    if isinstance(value, str):
+        if not value:
+            return value
+        cleaned, changed = scrub_text(value, denylist)
+        if changed:
+            logger.info("model_text_scrubbed", field=path)
+        field_name = path.rsplit(".", 1)[-1].split("[", 1)[0]
+        if not cleaned and field_name in _REQUIRED_MODEL_FIELDS:
+            raise PlanningError("unsafe_model_plan")
+        return cleaned
     if isinstance(value, list):
-        for item in value:
-            _validate_model_text(item, denylist)
+        return [_scrub_model_text(item, denylist, f"{path}[{i}]") for i, item in enumerate(value)]
     if isinstance(value, dict):
-        for item in value.values():
-            _validate_model_text(item, denylist)
+        return {
+            k: _scrub_model_text(v, denylist, f"{path}.{k}" if path else str(k))
+            for k, v in value.items()
+        }
+    return value
 
 
 async def plan_artwork(
@@ -541,6 +582,10 @@ async def plan_artwork(
             {
                 "idea": spec.model_dump(mode="json"),
                 "product_tags": product_tags,
+                # What the planner is shown of the source form: a change there replans.
+                "source_personalization": [
+                    f.model_dump(mode="json") for f in context.source_personalization
+                ],
                 "profile": mechanism.model_dump(mode="json"),
                 "modules": modules,
                 "blank": blank.spec,
@@ -555,6 +600,17 @@ async def plan_artwork(
                 "prompt": layer_plan_v1.VERSION,
                 "task_prompt": task_prompts_v1.VERSION,
                 "compiler_prompt": PROMPT_VERSION,
+                # Every fixed Muse edit prompt of the task graph: rewording one replans.
+                "graph_prompts": {
+                    name: value
+                    for name, value in vars(task_graph).items()
+                    if name.endswith("_PROMPT") and isinstance(value, str)
+                },
+                "separation": [
+                    separation.SEPARATE_PROMPT,
+                    separation.SEPARATE_RETRY,
+                    separation.SEPARATE_ATTEMPTS,
+                ],
                 "character_graph": CHARACTER_GRAPH_VERSION,
                 "plan_review": PLAN_REVIEW_VERSION,
                 "prompt_review": prompt_review_v1.VERSION,
@@ -688,13 +744,15 @@ async def plan_artwork(
             system_instruction=system,
             untrusted_data_blocks=[json.dumps(data)],
             response_json_schema=schema,
-            max_output_tokens=24000 if model in (OptionReviewV1, PromptReviewV1) else 10000,
+            # Thinking tokens count toward the cap; a large plan (many options) needs room.
+            max_output_tokens=32000,
             images=plan_images if images is None else images,
         )
         result = await call(request)
 
         async def repair(raw: str, errors: list[str]) -> str:
-            repairs.add(model.__name__)
+            if model is not MemberGroupDraftV1:  # each member type call may repair itself
+                repairs.add(model.__name__)
             repaired = await call(
                 request.model_copy(
                     update={
@@ -741,8 +799,21 @@ async def plan_artwork(
         "source_images": source_images,
         "max_options_per_layer": settings.artwork_max_options_per_layer,
     }
-    draft, model_id = await structured(LayerPlanDraftV1, layer_plan_v1.compose(modules), data)
-    _validate_model_text(draft.model_dump(mode="json"), denylist)
+    # What the source listing lets a buyer type: a plan never allows more than that.
+    source_limits = {
+        f.key: f.max_length
+        for f in spec.personalization.fields
+        if f.type == "text" and f.max_length
+    }
+    # Member types: a skeleton call, then one small call per type (see member_planning).
+    grouped = "member_groups" in modules
+    if grouped:
+        draft, model_id = await plan_members(structured, modules, data)
+    else:
+        draft, model_id = await structured(LayerPlanDraftV1, layer_plan_v1.compose(modules), data)
+    scrubbed_draft = _scrub_model_text(draft.model_dump(mode="json"), denylist)
+    draft = LayerPlanDraftV1.model_validate(scrubbed_draft)
+    draft = repair_draft(draft, spec.personalization.fields)
     try:
         plan = build_plan(
             draft,
@@ -755,90 +826,32 @@ async def plan_artwork(
             print_method=mechanism.print_method,
             geometry=geometry,
             model=model_id,
-            audience=f"{spec.target.recipient} {spec.title_en}",
+            source_max_lengths=source_limits,
         )
     except (PlanningError, ValueError) as error:
-        # One semantic repair only. Do not echo hostile model prose back to the model.
         diagnostics = _contract_diagnostics(error)
-        if "LayerPlanDraftV1" in repairs:
-            return _persist_blocked(
-                sessions, idea_revision_id, blank.id, run_id, input_hash, diagnostics
-            )
-        repairs.add("LayerPlanDraftV1")
-        draft, model_id = await structured(
-            LayerPlanDraftV1,
-            layer_plan_v1.compose(modules)
-            + "\nYour previous_plan broke these plan-contract rules (every field each layer"
-            " type requires, valid geometry). Return the full corrected plan, changing only"
-            " what the rules need: " + json.dumps(diagnostics),
-            {**data, "previous_plan": draft.model_dump(mode="json")},
+        return _persist_blocked(
+            sessions, idea_revision_id, blank.id, run_id, input_hash, diagnostics
         )
-        _validate_model_text(draft.model_dump(mode="json"), denylist)
-        try:
-            plan = build_plan(
-                draft,
-                idea_revision_id=idea_revision_id,
-                blank=blank,
-                template=template,
-                match_id=context.match_id,
-                canvas=canvas,
-                print_spec=print_spec,
-                print_method=mechanism.print_method,
-                geometry=geometry,
-                model=model_id,
-                audience=f"{spec.target.recipient} {spec.title_en}",
-            )
-        except (PlanningError, ValueError) as final:
-            diagnostics = _contract_diagnostics(final)
-            return _persist_blocked(
-                sessions, idea_revision_id, blank.id, run_id, input_hash, diagnostics
-            )
-    # Quality review against the source structure: Gemini repairs its own plan once.
-    # A field that only sets how often another repeats (repeat_by) is structure, not art.
+    # Advisory review only: never triggers a Gemini call. Only no_original_artwork blocks.
     counters = {field.repeat_by for field in spec.personalization.fields if field.repeat_by}
     idea_fields = [f.key for f in spec.personalization.fields if f.key not in counters]
-    cap = settings.artwork_max_options_per_layer
     issues = review_draft(
-        draft, context.source_personalization, modules, mechanism.max_subjects, idea_fields, cap
+        draft, context.source_personalization, modules, mechanism.max_subjects, idea_fields
     )
     if issues:
-        logger.info("layer_plan_review", issues=issues, idea_revision_id=str(idea_revision_id))
-        try:
-            revised, revised_model = await structured(
-                LayerPlanDraftV1,
-                layer_plan_v1.compose(modules)
-                + "\nYour previous plan broke these rules; return a corrected full plan: "
-                + json.dumps(issues),
-                data,
+        logger.info(
+            "layer_plan_review_advisory", issues=issues, idea_revision_id=str(idea_revision_id)
+        )
+        if any(i.startswith("no_original_artwork") for i in issues):
+            return _persist_blocked(
+                sessions,
+                idea_revision_id,
+                blank.id,
+                run_id,
+                input_hash,
+                ["no_original_artwork"],
             )
-            _validate_model_text(revised.model_dump(mode="json"), denylist)
-            remaining = review_draft(
-                revised,
-                context.source_personalization,
-                modules,
-                mechanism.max_subjects,
-                idea_fields,
-                cap,
-            )
-            if len(remaining) < len(issues):
-                plan = build_plan(
-                    revised,
-                    idea_revision_id=idea_revision_id,
-                    blank=blank,
-                    template=template,
-                    match_id=context.match_id,
-                    canvas=canvas,
-                    print_spec=print_spec,
-                    print_method=mechanism.print_method,
-                    geometry=geometry,
-                    model=revised_model,
-                    audience=f"{spec.target.recipient} {spec.title_en}",
-                )
-                draft, model_id = revised, revised_model
-            logger.info("layer_plan_review_result", remaining=remaining)
-        except (PlanningError, ValueError, AIProviderError) as error:
-            # Keep the first valid plan; the review is advisory.
-            logger.info("layer_plan_review_skipped", reason=type(error).__name__)
 
     async def option_review_call(payload: dict[str, Any]) -> OptionReviewV1:
         reviewed, _ = await structured(OptionReviewV1, option_review_v1.SYSTEM, payload)
@@ -848,23 +861,16 @@ async def plan_artwork(
         current: LayerPlanDraftV1, failed: list[dict[str, str]], example_patterns: list[str]
     ) -> LayerPlanDraftV1:
         nonlocal plan, model_id
-        revised, revised_model = await structured(
-            LayerPlanDraftV1,
-            layer_plan_v1.compose(modules)
-            + "\nA strict art-director review found options that reproduce the example"
-            " product's own patterns or duplicate a sibling. Return the full corrected plan:"
-            " replace exactly these options with new original concepts (a new key, name and"
-            " concept each) and keep the layer structure, option counts and everything else"
-            " as in previous_plan. An option_key of _design means the layer has no options and"
-            " its own prompt_intent must become a new original concept (same layer key, box"
-            " and role). Failed options with evidence: "
-            + json.dumps(failed)
-            + "\nThe example product's own patterns, motifs and themes are: "
-            + json.dumps(example_patterns)
-            + ". No option may reproduce any of them.",
-            {**data, "previous_plan": current.model_dump(mode="json")},
+        # Gemini renames only the flagged options; code patches just those into the draft.
+        replacements, _ = await structured(
+            OptionReplacementsV1,
+            option_review_v1.REVISE_SYSTEM,
+            revise_payload(current, failed, example_patterns),
         )
-        _validate_model_text(revised.model_dump(mode="json"), denylist)
+        revised = apply_replacements(current, failed, replacements.replacements)
+        revised_model = model_id
+        scrubbed_revised = _scrub_model_text(revised.model_dump(mode="json"), denylist)
+        revised = LayerPlanDraftV1.model_validate(scrubbed_revised)
         revised_plan = build_plan(
             revised,
             idea_revision_id=idea_revision_id,
@@ -876,7 +882,7 @@ async def plan_artwork(
             print_method=mechanism.print_method,
             geometry=geometry,
             model=revised_model,
-            audience=f"{spec.target.recipient} {spec.title_en}",
+            source_max_lengths=source_limits,
         )
         plan, model_id = revised_plan, revised_model
         return revised
@@ -908,16 +914,20 @@ async def plan_artwork(
             print_method=mechanism.print_method,
             geometry=geometry,
             model=model_id,
-            audience=f"{spec.target.recipient} {spec.title_en}",
+            source_max_lengths=source_limits,
         )
-    for value in [
-        plan.art_direction.style,
-        plan.art_direction.lighting,
-        *plan.art_direction.motifs,
-        *(layer.label for layer in plan.layers),
+    for field_name, value in [
+        ("art_direction.style", plan.art_direction.style),
+        ("art_direction.lighting", plan.art_direction.lighting),
+        *[(f"art_direction.motifs[{i}]", m) for i, m in enumerate(plan.art_direction.motifs)],
+        *[(f"layers[{i}].label", layer.label) for i, layer in enumerate(plan.layers)],
     ]:
-        if value and not clean_text(value, denylist):
-            raise PlanningError("unsafe_model_plan")
+        if value:
+            cleaned, changed = scrub_text(value, denylist)
+            if changed:
+                logger.info("model_text_scrubbed", field=field_name)
+            if not cleaned:
+                raise PlanningError("unsafe_model_plan")
     keys = generation_keys(plan)
     if isinstance(reasoning, MockStructuredProvider):
         register_fixtures(reasoning, keys)
@@ -944,17 +954,23 @@ async def plan_artwork(
         }
 
     def check_prompts(value: PromptSetDraftV1) -> None:
-        for prompt in value.prompts:
-            if any(
-                not clean_text(text_value, denylist)
-                for text_value in [
-                    prompt.prompt,
-                    *prompt.negative_constraints,
-                    *prompt.qa_expectations,
-                ]
-                if text_value
-            ):
+        for idx, prompt in enumerate(value.prompts):
+            cleaned_prompt, changed = scrub_text(prompt.prompt, denylist)
+            if changed:
+                logger.info("model_text_scrubbed", field=f"prompts[{idx}].prompt")
+            if not cleaned_prompt:
                 raise PlanningError("unsafe_model_prompt")
+            prompt.prompt = cleaned_prompt
+            for attr in ("negative_constraints", "qa_expectations"):
+                items = getattr(prompt, attr)
+                new_items = []
+                for j, item in enumerate(items):
+                    cleaned_item, item_changed = scrub_text(item, denylist)
+                    if item_changed:
+                        logger.info("model_text_scrubbed", field=f"prompts[{idx}].{attr}[{j}]")
+                    if cleaned_item:
+                        new_items.append(cleaned_item)
+                setattr(prompt, attr, new_items)
 
     prompts, _ = await structured(
         PromptSetDraftV1, task_prompts_v1.SYSTEM, prompt_data(keys), images=photo_images
@@ -971,19 +987,14 @@ async def plan_artwork(
         return reviewed
 
     async def regenerate(
-        flagged: dict[str, list[str]], previous: dict[str, Any], example_patterns: list[str]
+        flagged: dict[str, list[str]], previous: dict[str, Any]
     ) -> PromptSetDraftV1:
         fixed, _ = await structured(
             PromptSetDraftV1,
-            task_prompts_v1.SYSTEM
-            + "\nA strict art-director review rejected your previous prompt for each task below."
+            task_prompts_v1.SYSTEM + "\nA review rejected your previous prompt for each task below."
             " Rewrite each listed task's prompt completely so that every failed criterion and"
             " issue is fixed, keeping what was right; return prompts only for the listed task"
-            " keys. Failed criteria (with quoted evidence) and issues: "
-            + json.dumps(flagged)
-            + "\nThe example product's own patterns, motifs and colour themes are: "
-            + json.dumps(example_patterns)
-            + ". Option and base designs must be new concepts that reproduce none of them.",
+            " keys. Failed criteria (with quoted evidence) and issues: " + json.dumps(flagged),
             {**prompt_data(list(flagged)), "previous_prompts": previous},
             images=photo_images,
         )

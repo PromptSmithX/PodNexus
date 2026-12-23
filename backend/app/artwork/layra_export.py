@@ -220,11 +220,17 @@ def export_package(
         product_code = f"{stem}-{export_key[:8]}"
         files: dict[str, bytes] = {}
         manifest_layers = []
+        folders = {item.spec.id: f"{item.spec.order:02d}-{item.spec.id}" for item in layers}
         for item in layers:
             spec = item.spec
-            folder = f"{spec.order:02d}-{spec.id}"
+            folder = folders[spec.id]
             payload: dict[str, Any] = dict(type=spec.type, label=spec.label)
+            if spec.group or spec.role == "member_slot":
+                payload.update(role=spec.role, group=spec.group)
             if spec.type == "text":
+                if spec.group in folders:
+                    payload["slot"] = folders[spec.group]
+                    payload["group"] = None
                 payload.update(
                     box=spec.box,
                     maxLength=spec.max_length,
@@ -247,11 +253,14 @@ def export_package(
                 payload.update(
                     folder=folder,
                     framing=spec.framing,
-                    box=spec.box,
+                    box=item.scene_box if item.scene_box is not None else spec.box,
+                    sceneBox=item.scene_box,
                     fit=spec.fit,
                     default=spec.default,
                 )
-                if spec.type == "choice":
+                if spec.role == "member_slot":
+                    payload["groups"] = [option.key for option in spec.options]
+                elif spec.type == "choice":
                     for option in spec.options:
                         files[f"layers/{folder}/{option.key}.png"] = item.options[option.key]
                 else:

@@ -9,7 +9,7 @@ import asyncio
 import functools
 import time
 from collections.abc import Awaitable, Callable, Iterable
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 import structlog
@@ -33,6 +33,93 @@ THUMBNAILS_PER_FIELD = 3
 THUMBNAILS_PER_PRODUCT = 8
 # Owner crawl rule: random 3-8 s between requests (429 cooldown lives in HttpFetcher).
 DELAY_RANGE = (3.0, 8.0)
+
+DownloadOutcome = Literal["downloaded", "failed", "deferred"]
+
+
+async def download_product_image(
+    sessions: Callable[[], Session],
+    settings: Settings,
+    store: ObjectStore,
+    image_id: UUID,
+    *,
+    pacing: PacingController | None = None,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    fetch: Callable[..., Awaitable[Any]] = fetch_and_store_image,
+) -> DownloadOutcome:
+    """Download a single ProductImage into the object store and update its DB row."""
+    with sessions() as session, session.begin():
+        img = session.get(ProductImage, image_id)
+        if img is None:
+            return "failed"
+        product = session.get(MarketProduct, img.product_id)
+        if product is None or product.data_origin != DataOrigin.AUTHORIZED_LIVE:
+            return "failed"
+        source = session.get(Source, product.source_id)
+        if source is None:
+            return "failed"
+        source_id = source.id
+        url = img.source_url
+        policy = source_policy(source)
+
+    if pacing is None:
+        pacing = PacingController(store, settings)
+
+    fetcher = HttpFetcher(settings, functools.partial(lambda p: p, policy))
+    rps = policy.rate_limit.requests_per_second if policy.rate_limit else 0.5
+    host = host_from_url(url)
+    try:
+        wait = pacing.reserve_slot(source_id, mode="live", requests_per_second=rps, host=host)
+    except CooldownDeferred:
+        return "deferred"
+    if wait > 0:
+        await sleep(wait)
+
+    try:
+        result = await fetch(
+            url,
+            fetcher=fetcher,
+            store=store,
+            policy=policy,
+            settings=settings,
+            data_origin=DataOrigin.AUTHORIZED_LIVE,
+        )
+    except FetchError as exc:
+        if exc.code == "rate_limited":
+            pacing.record_rate_limit(source_id, exc.retry_after, host=host)
+            return "deferred"
+        log.warning("image_fetch_error", error=type(exc).__name__, code=exc.code)
+        result = None
+    except Exception as exc:  # a missing photo must never stop a run
+        log.warning("image_fetch_error", error=type(exc).__name__)
+        result = None
+
+    with sessions() as session, session.begin():
+        stored = session.get(ProductImage, image_id)
+        if stored is None:
+            return "failed"
+        if result is None:
+            stored.download_status = DownloadStatus.FAILED
+            return "failed"
+        stored.download_status = result.download_status
+        if result.download_status == DownloadStatus.DOWNLOADED:
+            if host:
+                pacing.record_success(source_id, hosts=[host])
+            stored.storage_key = result.storage_key
+            stored.thumbnail_ref = result.thumbnail_ref
+            stored.mime_type = result.mime_type
+            stored.byte_size = result.byte_size
+            stored.sha256 = result.sha256
+            stored.width = result.width
+            stored.height = result.height
+            return "downloaded"
+        if result.error_code == "rate_limited":
+            pacing.record_rate_limit(source_id, getattr(result, "retry_after", None), host=host)
+        stored.metadata_json = {
+            **(stored.metadata_json or {}),
+            "download_error": result.error_code,
+        }
+        return "failed"
 
 
 def option_thumbnails(schema: dict[str, Any]) -> list[tuple[str, str, str]]:
@@ -65,6 +152,12 @@ async def ensure_product_images(
     base_now = time.time()
     elapsed = 0.0
     pacing = PacingController(store, settings, clock=lambda: base_now + elapsed)
+
+    async def tracked_sleep(seconds: float) -> None:
+        nonlocal elapsed
+        await sleep(seconds)
+        elapsed += seconds
+
     for product_id in product_ids:
         with sessions() as session, session.begin():
             product = session.get(MarketProduct, product_id)
@@ -72,8 +165,6 @@ async def ensure_product_images(
                 continue
             source = session.get(Source, product.source_id)
             assert source is not None
-            source_id = source.id
-            policy = source_policy(source)
             config = session.scalars(
                 select(PersonalizationConfig)
                 .where(PersonalizationConfig.product_id == product_id)
@@ -134,67 +225,21 @@ async def ensure_product_images(
                 for i in photos + thumbs
                 if i.download_status != DownloadStatus.DOWNLOADED
             ]
-        fetcher = HttpFetcher(settings, functools.partial(lambda p: p, policy))
-        rps = policy.rate_limit.requests_per_second if policy.rate_limit else 0.5
-        for image_id, url in todo:
-            host = host_from_url(url)
-            try:
-                wait = pacing.reserve_slot(
-                    source_id, mode="live", requests_per_second=rps, host=host
-                )
-            except CooldownDeferred:
+        for image_id, _url in todo:
+            outcome = await download_product_image(
+                sessions,
+                settings,
+                store,
+                image_id,
+                pacing=pacing,
+                sleep=tracked_sleep,
+                fetch=fetch,
+            )
+            if outcome == "downloaded":
+                counts["downloaded"] += 1
+            elif outcome == "deferred":
                 counts["skipped"] += 1
-                continue
-            if wait > 0:
-                await sleep(wait)
-                elapsed += wait
-            try:
-                result = await fetch(
-                    url,
-                    fetcher=fetcher,
-                    store=store,
-                    policy=policy,
-                    settings=settings,
-                    data_origin=DataOrigin.AUTHORIZED_LIVE,
-                )
-            except FetchError as exc:
-                if exc.code == "rate_limited":
-                    pacing.record_rate_limit(source_id, exc.retry_after, host=host)
-                log.warning("image_fetch_error", error=type(exc).__name__, code=exc.code)
-                result = None
-            except Exception as exc:  # a missing photo must never stop a run
-                log.warning("image_fetch_error", error=type(exc).__name__)
-                result = None
-            with sessions() as session, session.begin():
-                stored = session.get(ProductImage, image_id)
-                if stored is None:
-                    continue
-                row = stored
-                if result is None:
-                    row.download_status = DownloadStatus.FAILED
-                    counts["failed"] += 1
-                    continue
-                row.download_status = result.download_status
-                if result.download_status == DownloadStatus.DOWNLOADED:
-                    if host:
-                        pacing.record_success(source_id, hosts=[host])
-                    row.storage_key = result.storage_key
-                    row.thumbnail_ref = result.thumbnail_ref
-                    row.mime_type = result.mime_type
-                    row.byte_size = result.byte_size
-                    row.sha256 = result.sha256
-                    row.width = result.width
-                    row.height = result.height
-                    counts["downloaded"] += 1
-                else:
-                    if result.error_code == "rate_limited":
-                        pacing.record_rate_limit(
-                            source_id, getattr(result, "retry_after", None), host=host
-                        )
-                    row.metadata_json = {
-                        **(row.metadata_json or {}),
-                        "download_error": result.error_code,
-                    }
-                    counts["failed"] += 1
+            else:
+                counts["failed"] += 1
     log.info("product_images_ensured", **counts)
     return counts

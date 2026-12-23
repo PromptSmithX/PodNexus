@@ -1175,6 +1175,211 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/face-templates": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Create Or Redraw Face Template */
+    post: operations["create_or_redraw_face_template_api_v1_face_templates_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/face-templates/{product_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Face Template */
+    get: operations["get_face_template_api_v1_face_templates__product_id__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/face-templates/{template_id}/template": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Face Template Image */
+    get: operations["get_face_template_image_api_v1_face_templates__template_id__template_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/face-templates/{template_id}/mockup-base": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Face Template Mockup Base */
+    get: operations["get_face_template_mockup_base_api_v1_face_templates__template_id__mockup_base_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/face-swaps": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Face Swaps */
+    get: operations["list_face_swaps_api_v1_face_swaps_get"];
+    put?: never;
+    /** Create Face Swap */
+    post: operations["create_face_swap_api_v1_face_swaps_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/face-swaps/{face_swap_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Face Swap */
+    get: operations["get_face_swap_api_v1_face_swaps__face_swap_id__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/face-swaps/{face_swap_id}/retry": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Retry Face Swap */
+    post: operations["retry_face_swap_api_v1_face_swaps__face_swap_id__retry_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/face-swaps/{face_swap_id}/print": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Face Swap Print */
+    get: operations["get_face_swap_print_api_v1_face_swaps__face_swap_id__print_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/face-swaps/{face_swap_id}/white": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Face Swap White */
+    get: operations["get_face_swap_white_api_v1_face_swaps__face_swap_id__white_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/face-swaps/{face_swap_id}/mockup": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Face Swap Mockup */
+    get: operations["get_face_swap_mockup_api_v1_face_swaps__face_swap_id__mockup_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/face-swaps/{face_swap_id}/face": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Face Swap Face */
+    get: operations["get_face_swap_face_api_v1_face_swaps__face_swap_id__face_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/face-swaps/product-images/{image_id}/content": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Product Image Content */
+    get: operations["get_product_image_content_api_v1_face_swaps_product_images__image_id__content_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1530,6 +1735,24 @@ export interface components {
         [key: string]: string;
       };
     };
+    /**
+     * ArtworkStackSlotV1
+     * @description A place where the buyer puts one member: its member types and its name layers.
+     */
+    ArtworkStackSlotV1: {
+      /** Id */
+      id: string;
+      /** Label */
+      label: string;
+      box?: components["schemas"]["Box"] | null;
+      anchor?: components["schemas"]["SlotAnchorV1"] | null;
+      /** Default Group */
+      default_group: string;
+      /** Groups */
+      groups: string[];
+      /** Name Layer Ids */
+      name_layer_ids?: string[];
+    };
     /** ArtworkStackV1 */
     ArtworkStackV1: {
       /**
@@ -1540,6 +1763,22 @@ export interface components {
       canvas: components["schemas"]["Canvas"];
       /** Layers */
       layers: components["schemas"]["ArtworkStackLayerV1"][];
+      /** Slots */
+      slots?: components["schemas"]["ArtworkStackSlotV1"][];
+      /**
+       * Min Members
+       * @default 1
+       */
+      min_members: number;
+      members_region?: components["schemas"]["Box"] | null;
+      /** Group Content Boxes */
+      group_content_boxes?: {
+        [key: string]: components["schemas"]["Box"];
+      };
+      /** Group Scene Boxes */
+      group_scene_boxes?: {
+        [key: string]: components["schemas"]["Box"];
+      };
       /** Fonts */
       fonts?: {
         [key: string]: string;
@@ -1839,6 +2078,22 @@ export interface components {
       | "BLOCKED_GEOMETRY"
       | "BLOCKED_RIGHTS"
       | "WAITING_LAYRA_IMPORT";
+    /** Body_create_face_swap_api_v1_face_swaps_post */
+    Body_create_face_swap_api_v1_face_swaps_post: {
+      /**
+       * Face
+       * Format: binary
+       */
+      face: string;
+      /** Product Image Id */
+      product_image_id?: string | null;
+      /** Product Id */
+      product_id?: string | null;
+      /** Options */
+      options?: string | null;
+      /** Name Text */
+      name_text?: string | null;
+    };
     /** Body_create_generation_api_v1_image_generations_post */
     Body_create_generation_api_v1_image_generations_post: {
       /** Prompt */
@@ -2499,6 +2754,132 @@ export interface components {
      * @enum {string}
      */
     ExtractionStatus: "discovered" | "partial" | "complete" | "failed";
+    /** FaceSwapItem */
+    FaceSwapItem: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Product Id
+       * Format: uuid
+       */
+      product_id: string;
+      /**
+       * Product Image Id
+       * Format: uuid
+       */
+      product_image_id: string;
+      /** Template Id */
+      template_id?: string | null;
+      /** Status */
+      status: string;
+      /**
+       * Reference Ready
+       * @default false
+       */
+      reference_ready: boolean;
+      /** Options */
+      options?: {
+        [key: string]: string;
+      } | null;
+      /** Name Text */
+      name_text?: string | null;
+      /** Gemini Prompt */
+      gemini_prompt?: string | null;
+      /** Target Note */
+      target_note?: string | null;
+      /** Image Generation Id */
+      image_generation_id?: string | null;
+      /**
+       * Output Count
+       * @default 0
+       */
+      output_count: number;
+      /**
+       * Print Ready
+       * @default false
+       */
+      print_ready: boolean;
+      /**
+       * Mockup Ready
+       * @default false
+       */
+      mockup_ready: boolean;
+      /** Print Meta */
+      print_meta?: {
+        [key: string]: unknown;
+      } | null;
+      /** Error */
+      error?: {
+        [key: string]: string;
+      } | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Finished At */
+      finished_at?: string | null;
+    };
+    /** FaceTemplateCreate */
+    FaceTemplateCreate: {
+      /**
+       * Product Id
+       * Format: uuid
+       */
+      product_id: string;
+    };
+    /** FaceTemplateItem */
+    FaceTemplateItem: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Product Id
+       * Format: uuid
+       */
+      product_id: string;
+      /** Status */
+      status: string;
+      /**
+       * Options
+       * @default []
+       */
+      options: {
+        [key: string]: unknown;
+      }[];
+      /**
+       * Text Fields
+       * @default []
+       */
+      text_fields: {
+        [key: string]: unknown;
+      }[];
+      /** Canvas */
+      canvas?: {
+        [key: string]: number;
+      } | null;
+      /**
+       * Mockup Status
+       * @default none
+       */
+      mockup_status: string;
+      /** Error */
+      error?: {
+        [key: string]: string;
+      } | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Finished At */
+      finished_at?: string | null;
+    };
     /** FieldDiagnostic */
     FieldDiagnostic: {
       /** Field */
@@ -3265,6 +3646,8 @@ export interface components {
       presets?: string[];
       /** Role */
       role: string;
+      /** Group */
+      group?: string | null;
     };
     /**
      * LayerType
@@ -3309,6 +3692,7 @@ export interface components {
       /** Default */
       default?: string | null;
       box?: components["schemas"]["Box"] | null;
+      sceneBox?: components["schemas"]["Box"] | null;
       /** Fit */
       fit?: ("cover" | "contain") | null;
       /** Maxlength */
@@ -3340,6 +3724,14 @@ export interface components {
       sampleText?: string | null;
       /** Presets */
       presets?: string[] | null;
+      /** Role */
+      role?: string | null;
+      /** Group */
+      group?: string | null;
+      /** Groups */
+      groups?: string[] | null;
+      /** Slot */
+      slot?: string | null;
     };
     /** LayraManifestV0 */
     LayraManifestV0: {
@@ -3914,6 +4306,20 @@ export interface components {
     Page_EvidenceItem_: {
       /** Items */
       items: components["schemas"]["EvidenceItem"][];
+      /** Next Cursor */
+      next_cursor: string | null;
+      /** Has More */
+      has_more: boolean;
+      /**
+       * Limit
+       * @default 25
+       */
+      limit: number;
+    };
+    /** Page[FaceSwapItem] */
+    Page_FaceSwapItem_: {
+      /** Items */
+      items: components["schemas"]["FaceSwapItem"][];
       /** Next Cursor */
       next_cursor: string | null;
       /** Has More */
@@ -5361,6 +5767,13 @@ export interface components {
       /** Evidence Ids */
       evidence_ids?: string[];
     };
+    /** SlotAnchorV1 */
+    SlotAnchorV1: {
+      /** X */
+      x: number;
+      /** Y */
+      y: number;
+    };
     /** SnapshotItem */
     SnapshotItem: {
       /** Price */
@@ -5785,9 +6198,6 @@ export interface components {
      * @enum {string}
      */
     TaskOperation:
-      | "region_mask"
-      | "base_cutout"
-      | "extract_overlay"
       | "region_layer"
       | "generate"
       | "normalize"
@@ -5797,6 +6207,7 @@ export interface components {
       | "source_reference"
       | "fit_guide"
       | "remove_bg"
+      | "separate_layer"
       | "align"
       | "layout_only"
       | "resolve_mockup"
@@ -10946,6 +11357,414 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ArtworkErrorV1"];
+        };
+      };
+    };
+  };
+  create_or_redraw_face_template_api_v1_face_templates_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FaceTemplateCreate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FaceTemplateItem"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_face_template_api_v1_face_templates__product_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        product_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FaceTemplateItem"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_face_template_image_api_v1_face_templates__template_id__template_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        template_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_face_template_mockup_base_api_v1_face_templates__template_id__mockup_base_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        template_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_face_swaps_api_v1_face_swaps_get: {
+    parameters: {
+      query?: {
+        limit?: number;
+        cursor?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Page_FaceSwapItem_"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  create_face_swap_api_v1_face_swaps_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "multipart/form-data": components["schemas"]["Body_create_face_swap_api_v1_face_swaps_post"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FaceSwapItem"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_face_swap_api_v1_face_swaps__face_swap_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        face_swap_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FaceSwapItem"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  retry_face_swap_api_v1_face_swaps__face_swap_id__retry_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        face_swap_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FaceSwapItem"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_face_swap_print_api_v1_face_swaps__face_swap_id__print_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        face_swap_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_face_swap_white_api_v1_face_swaps__face_swap_id__white_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        face_swap_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_face_swap_mockup_api_v1_face_swaps__face_swap_id__mockup_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        face_swap_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_face_swap_face_api_v1_face_swaps__face_swap_id__face_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        face_swap_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_product_image_content_api_v1_face_swaps_product_images__image_id__content_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        image_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
     };

@@ -188,7 +188,8 @@ def recolor(
     if protected_mask is not None:
         mask = _load(protected_mask)
         if mask.size != image.size:
-            raise ProcessorError("mask_dimensions")
+            # A protect mask drawn at another size still applies: scale it onto the master.
+            mask = mask.resize(image.size, Image.Resampling.NEAREST)
         selected &= np.array(mask)[:, :, 3] == 0
     hsv[:, :, 0][selected] = round(hue * 255)
     hsv[:, :, 1][selected] = np.rint(hsv[:, :, 1][selected] * saturation).astype(np.uint8)
@@ -255,7 +256,8 @@ def recolor_from(
     if protected_mask is not None:
         mask = _load(protected_mask)
         if mask.size != image.size:
-            raise ProcessorError("mask_dimensions")
+            # A protect mask drawn at another size still applies: scale it onto the master.
+            mask = mask.resize(image.size, Image.Resampling.NEAREST)
         weight *= np.array(mask)[:, :, 3] == 0
     weight = cv2.GaussianBlur(weight.astype(np.float32), (0, 0), 1.2)
     if protected_mask is not None:
@@ -547,10 +549,59 @@ def contact_shadow(layer_rgba: np.ndarray, option_rgb: np.ndarray) -> np.ndarray
     return out
 
 
+# The element's solid core is compared this far in from its edge (share of its size), where
+# resizing and a different backdrop soften the colours; both images are lightly blurred first.
+FIDELITY_ERODE_SHARE = 0.015
+FIDELITY_BLUR_SIGMA = 1.2
+
+
+def _affine3(matrix: np.ndarray) -> np.ndarray:
+    return np.vstack([np.asarray(matrix, dtype=np.float64), [0.0, 0.0, 1.0]])
+
+
+def _register_to_base(
+    option_rgb: np.ndarray, base_rgb: np.ndarray
+) -> tuple[np.ndarray, float, str]:
+    """Forward 2x3 warp of the option image onto the base image (ECC affine on the whole
+    image, else a multi-scale template match); a differently sized option is scaled first."""
+    base_h, base_w = base_rgb.shape[:2]
+    option_h, option_w = option_rgb.shape[:2]
+    scale = np.array([[base_w / option_w, 0, 0], [0, base_h / option_h, 0]], dtype=np.float64)
+    resized = cv2.resize(option_rgb, (base_w, base_h), interpolation=cv2.INTER_AREA)
+    template = cv2.cvtColor(base_rgb, cv2.COLOR_RGB2GRAY).astype(np.float32) / 255
+    source = cv2.cvtColor(resized, cv2.COLOR_RGB2GRAY).astype(np.float32) / 255
+    best: tuple[np.ndarray, float, str] | None = None
+    try:
+        warp, score = _ecc_register(template, source, np.ones(template.shape, np.uint8))
+        best = (cv2.invertAffineTransform(warp), score, "ecc")
+    except cv2.error:
+        pass
+    if best is None or best[1] < ECC_MIN_CC:
+        forward, score = _template_register(
+            template, source, np.full(template.shape, 255, np.uint8)
+        )
+        if best is None or score > best[1]:
+            best = (forward, score, "template")
+    forward, score, method = best
+    return (_affine3(forward) @ _affine3(scale))[:2], score, method
+
+
+IDENTITY_PREFERENCE_DE = 3.0
+
+
 def separate_layer(
-    separated_png: bytes, option_png: bytes, key_hex: str | None = None
+    separated_png: bytes,
+    option_png: bytes,
+    key_hex: str | None = None,
+    base_png: bytes | None = None,
+    shadow: bool = True,
+    accept_mismatch: bool = False,
 ) -> tuple[bytes, dict[str, Any]]:
     """The element Muse isolated on a flat key colour, as an RGBA layer in place on the option.
+
+    With ``base_png`` the layer is registered one step further, from the option image onto the
+    base image (whole-image affine), so it comes out in the base's coordinates and size.
+    ``shadow`` adds a soft contact shadow under the element.
 
     The key background becomes alpha (distance to the key colour), specks are dropped and small
     holes filled, edge colours come from the solid pixels next to them (key spill clamped), and
@@ -561,6 +612,7 @@ def separate_layer(
     width, height = option.size
     option_rgb = np.array(option.convert("RGB"))
     sep_image = _load(separated_png).convert("RGB")
+    sep_size = sep_image.size
     if sep_image.size != option.size:
         sep_image = sep_image.resize(option.size, Image.Resampling.LANCZOS)
     sep = np.array(sep_image)
@@ -573,6 +625,10 @@ def separate_layer(
         wanted = np.array([int(text[i : i + 2], 16) for i in (0, 2, 4)], np.float32)
         flat = float(np.mean(np.linalg.norm(border - key, axis=1) < KEY_CLEAR))
         if flat < 0.5 or float(np.linalg.norm(key - wanted)) > 120:
+            # Almost no border pixel is near the requested key: Muse returned the image
+            # unchanged (or painted another colour), so there is nothing to lift off.
+            if float(np.mean(np.linalg.norm(border - wanted, axis=1) < KEY_CLEAR)) < 0.2:
+                raise ProcessorError("separation_ignored")
             key = wanted
     dist = np.linalg.norm(rgb - key, axis=2)
     soft = np.clip((dist - KEY_CLEAR) / (KEY_SOLID - KEY_CLEAR), 0, 1)
@@ -584,14 +640,15 @@ def separate_layer(
     keep = [i + 1 for i, area in enumerate(areas) if area >= 0.02 * areas.max()]
     solid = np.isin(labels, keep).astype(np.uint8)
     solid = _fill_small_holes(solid, SEPARATION_HOLE_SHARE)
+    # A hole that is the key colour itself (the gap between an arm and the body) is background.
+    solid[dist < KEY_CLEAR] = 0
     # The edge softens inward only: nothing outside the solid mask gains alpha.
     interior = cv2.erode(solid, np.ones((3, 3), np.uint8)) > 0
     alpha = np.where(solid > 0, np.where(interior, 1.0, np.maximum(soft, 0.5)), 0.0)
     share = float((alpha > 0.5).mean())
     if share < SEPARATION_MIN_SHARE:
         raise ProcessorError("separation_empty")
-    if share > SEPARATION_MAX_SHARE:
-        raise ProcessorError("separation_too_large")
+    too_large_warning = round(share, 4) if share > SEPARATION_MAX_SHARE else None
     alpha8 = np.round(alpha * 255).astype(np.uint8)
     # Edge colours come from the solid core; then the key's dominant channels are clamped.
     core = cv2.erode(solid, np.ones((5, 5), np.uint8)) > 0
@@ -637,11 +694,29 @@ def separate_layer(
         )
 
     def fidelity(image: np.ndarray) -> np.ndarray:
-        inside = image[:, :, 3] > 200
+        """Lab delta E over the element's solid core, at the smaller of the two resolutions,
+        both images lightly blurred (the edge differs after any resize)."""
+        inside: np.ndarray = (image[:, :, 3] > 200).astype(np.uint8)
         if not inside.any():
             return np.array([255.0])
-        distance: np.ndarray = np.linalg.norm(_lab(image[:, :, :3]) - _lab(option_rgb), axis=2)
-        return distance[inside]
+        rgb_a: np.ndarray = image[:, :, :3]
+        rgb_b: np.ndarray = option_rgb
+        factor = min(1.0, sep_size[0] / width, sep_size[1] / height)
+        if factor < 1.0:
+            size = (max(1, round(width * factor)), max(1, round(height * factor)))
+            rgb_a = cv2.resize(rgb_a, size, interpolation=cv2.INTER_AREA)
+            rgb_b = cv2.resize(rgb_b, size, interpolation=cv2.INTER_AREA)
+            inside = cv2.resize(inside, size, interpolation=cv2.INTER_NEAREST)
+        extent = float(np.sqrt(max(1, int(inside.sum()))))
+        radius = max(2, round(FIDELITY_ERODE_SHARE * extent))
+        core: np.ndarray = cv2.erode(inside, np.ones((2 * radius + 1,) * 2, np.uint8)) > 0
+        if not core.any():
+            core = inside > 0
+        blur_a = cv2.GaussianBlur(rgb_a.astype(np.float32), (0, 0), FIDELITY_BLUR_SIGMA)
+        blur_b = cv2.GaussianBlur(rgb_b.astype(np.float32), (0, 0), FIDELITY_BLUR_SIGMA)
+        distance: np.ndarray = np.linalg.norm(_lab(blur_a) - _lab(blur_b), axis=2)
+        result: np.ndarray = distance[core]
+        return result
 
     # The element's edge meets a different backdrop in each image, so the first fit looks only
     # at its interior (the same pixels in both); a fit over the whole element is the second.
@@ -653,15 +728,54 @@ def separate_layer(
     if max((c[1] for c in candidates), default=0.0) < ECC_MIN_CC:
         forward, cc = _template_register(template, source, alpha8)
         candidates.append((forward, cc, "template"))
-    forward, cc, method = max(candidates, key=lambda c: c[1])
-    registered = warped(forward)
-    if not (registered[:, :, 3] > 200).any():
+    # Muse edits keep the reference's framing, so the separation usually sits in place already.
+    # Every fit (and no move at all) is judged by how well the element matches the option image
+    # there; a correlation peak elsewhere (a repeated texture) never moves it away.
+    identity = np.array([[1, 0, 0], [0, 1, 0]], np.float32)
+    best_cc = max((c[1] for c in candidates), default=0.0)
+    scored: list[tuple[float, np.ndarray, float, str, np.ndarray, np.ndarray]] = []
+    for fwd, score, label in [(identity, best_cc, "identity"), *candidates]:
+        image = warped(fwd)
+        if not (image[:, :, 3] > 200).any():
+            continue
+        diff = fidelity(image)
+        # Ties go to not moving the element.
+        bias = -IDENTITY_PREFERENCE_DE if label == "identity" else 0.0
+        scored.append((float(np.percentile(diff, 95)) + bias, fwd, score, label, image, diff))
+    if not scored:
         raise ProcessorError("separation_empty")
-    delta = fidelity(registered)
+    _, forward, cc, method, registered, delta = min(scored, key=lambda c: c[0])
     p95 = float(np.percentile(delta, 95))
+    extra: dict[str, Any] = {}
+    if too_large_warning is not None:
+        extra["separation_too_large"] = too_large_warning
     if p95 > SEPARATION_MAX_DELTA_E:
-        raise ProcessorError("separation_mismatch")
-    registered = contact_shadow(registered, option_rgb)
+        extra["fidelity_warning"] = round(p95, 2)
+    shadow_rgb = option_rgb
+    if base_png is not None:
+        base_rgb = np.array(_load(base_png).convert("RGB"))
+        to_base, base_cc, base_method = _register_to_base(option_rgb, base_rgb)
+        # One warp from the layer itself: separation -> option -> base.
+        total = (_affine3(to_base) @ _affine3(forward))[:2].astype(np.float32)
+        registered = cv2.warpAffine(
+            layer,
+            total,
+            (base_rgb.shape[1], base_rgb.shape[0]),
+            flags=cv2.INTER_LINEAR,
+            borderMode=cv2.BORDER_CONSTANT,
+            borderValue=(0, 0, 0, 0),
+        )
+        if not (registered[:, :, 3] > 200).any():
+            raise ProcessorError("separation_empty")
+        shadow_rgb = base_rgb
+        extra |= {
+            "base_cc": round(base_cc, 4),
+            "base_method": base_method,
+            "base_dx": round(float(to_base[0, 2]), 2),
+            "base_dy": round(float(to_base[1, 2]), 2),
+        }
+    if shadow:
+        registered = contact_shadow(registered, shadow_rgb)
     det = float(np.linalg.det(forward[:, :2]))
     details = {
         "dx": round(float(forward[0, 2]), 2),
@@ -673,7 +787,8 @@ def separate_layer(
         "share": round(share, 4),
         "key": "#" + "".join(f"{int(round(float(v))):02x}" for v in key),
         "delta_e_p95": round(p95, 2),
-        "shadow": True,
+        "shadow": shadow,
+        **extra,
     }
     return _png(Image.fromarray(registered)), details
 

@@ -5,6 +5,7 @@ from typing import Any
 
 import httpx
 import httpx2
+import structlog
 from google import genai
 from google.genai import errors, types
 
@@ -38,9 +39,19 @@ class GeminiProvider:
     """Thin official-SDK TEXT/JSON adapter. Registry enforces configuration gates."""
 
     def __init__(
-        self, *, api_key: str, model: str, timeout_seconds: float = 60, client: Any = None
+        self,
+        *,
+        api_key: str,
+        model: str,
+        timeout_seconds: float = 60,
+        client: Any = None,
+        thinking_level: str | None = None,
+        fallback_model: str | None = None,
     ) -> None:
         self.model = model
+        self.thinking_level = thinking_level
+        # Used for the rest of a call once the main model answers 503 (overloaded).
+        self.fallback_model = fallback_model
         self.timeout_seconds = timeout_seconds
         self.retry_delays: tuple[float, ...] = (3.0, 8.0, 20.0, 40.0)
         self.sleep = asyncio.sleep
@@ -59,16 +70,25 @@ class GeminiProvider:
     async def generate(self, request: StructuredRequest) -> StructuredResult:
         # Google 503 "high demand" spikes are frequent and short: wait and retry in place
         # instead of burning a whole stage attempt.
+        model = self.model
+        spares = [m.strip() for m in (self.fallback_model or "").split(",") if m.strip()]
         for delay in (*self.retry_delays, None):
             try:
-                return await self._generate_once(request)
+                return await self._generate_once(request, model)
             except AIProviderError as exc:
+                if exc.code in {"unavailable", "quota", "rate_limited"} and spares:
+                    spare = spares.pop(0)
+                    structlog.get_logger().info(
+                        "gemini_fallback_model", model=model, fallback=spare, error=exc.code
+                    )
+                    model = spare
+                    continue
                 if delay is None or exc.code not in {"unavailable", "rate_limited"}:
                     raise
                 await self.sleep(max(delay, exc.retry_after or 0))
         raise AssertionError("unreachable")
 
-    async def _generate_once(self, request: StructuredRequest) -> StructuredResult:
+    async def _generate_once(self, request: StructuredRequest, model: str) -> StructuredResult:
         started = time.monotonic()
         # JSON string encoding ensures untrusted text cannot terminate the data block.
         parts = [
@@ -84,7 +104,7 @@ class GeminiProvider:
         try:
             async with asyncio.timeout(self.timeout_seconds):
                 response = await self.client.aio.models.generate_content(
-                    model=self.model,
+                    model=model,
                     contents=[types.Content(role="user", parts=parts)],
                     config=types.GenerateContentConfig(
                         system_instruction=request.system_instruction
@@ -95,6 +115,11 @@ class GeminiProvider:
                         else None,
                         response_modalities=["TEXT"],
                         max_output_tokens=request.max_output_tokens,
+                        thinking_config=types.ThinkingConfig(
+                            thinking_level=types.ThinkingLevel(self.thinking_level.upper())
+                        )
+                        if self.thinking_level
+                        else None,
                     ),
                 )
         except errors.APIError as exc:
@@ -152,6 +177,17 @@ class GeminiProvider:
         except ValueError:
             # Gemini 3.x counts thinking tokens against the output limit; say so plainly.
             code = "output_truncated" if finish_reason == "MAX_TOKENS" else "invalid_output"
+            usage = response.usage_metadata
+            structlog.get_logger().warning(
+                "gemini_unparsable_output",
+                code=code,
+                model=model,
+                length=len(raw),
+                output_tokens=getattr(usage, "candidates_token_count", None),
+                thought_tokens=getattr(usage, "thoughts_token_count", None),
+                head=raw[:300],
+                tail=raw[-300:],
+            )
             raise AIProviderError(code) from None
         usage = response.usage_metadata
         return StructuredResult(
@@ -162,7 +198,7 @@ class GeminiProvider:
                 output_tokens=getattr(usage, "candidates_token_count", None),
             ),
             provider="gemini",
-            model=self.model,
+            model=model,
             latency_ms=int((time.monotonic() - started) * 1000),
             finish_reason=finish_reason,
         )

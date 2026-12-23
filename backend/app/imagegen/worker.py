@@ -6,7 +6,7 @@ still prevents replay after an uncertain send or a process crash.
 """
 
 from collections.abc import Callable
-from datetime import timedelta
+from datetime import datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import or_, select, true
@@ -163,6 +163,7 @@ async def process_next(
 
     submission_started = False
     phase = "submit"
+    muse_code: str | None = None
     try:
         bridge = (
             provider
@@ -214,8 +215,15 @@ async def process_next(
             if state in {"queued", "running"}:
                 defer(attempt=0)
                 return True
+            if state == "needs_review" and _in_review_grace(job, settings):
+                # Muse4AI could not confirm the send; it often settles (or a person imports
+                # the result) within minutes. Keep watching before treating it as ambiguous.
+                defer(max(poll_interval, 15.0), attempt=0)
+                return True
             if state == "failed":
-                raise ProviderError(map_error((job.get("error") or {}).get("code", "")))
+                raw_code = str((job.get("error") or {}).get("code") or "")
+                muse_code = raw_code or None
+                raise ProviderError(map_error(raw_code))
             if state == "cancelled":
                 save(status="canceled", finished_at=utcnow(), lease_owner=None, lease_until=None)
                 return True
@@ -276,29 +284,38 @@ async def process_next(
             submission_started
             and not item.muse_job_ids
             and failure.retryable
-            and failure.code != "bridge_unreachable"
+            and failure.code not in {"bridge_unreachable", "rate_limited"}
         ):
             failure = ProviderError("submit_ambiguous")
         try:
             # Polls can retry up to the persisted deadline; upload/submit/download
             # transient failures have a separate bounded sequence of three tries.
-            if failure.retryable and (phase == "poll" or failures < 3):
+            max_tries = 5 if failure.code == "rate_limited" else 3
+            if failure.retryable and (phase == "poll" or failures < max_tries):
+                delay = (
+                    min(120, 15 * failures)
+                    if failure.code == "rate_limited"
+                    else min(30, 2 ** min(failures, 5))
+                )
                 save(
                     status="running" if item.muse_job_ids else "queued",
-                    available_at=utcnow() + timedelta(seconds=min(30, 2 ** min(failures, 5))),
+                    available_at=utcnow() + timedelta(seconds=delay),
                     attempt=failures,
                     lease_owner=None,
                     lease_until=None,
                 )
             else:
+                err: dict[str, str] = {
+                    "code": "BLOCKED_MUSE_AUTH"
+                    if item.job_type == "generate_artwork" and failure.code == "needs_login"
+                    else failure.code,
+                    "message": str(failure),
+                }
+                if muse_code is not None:
+                    err["muse_code"] = muse_code
                 save(
                     status="ambiguous" if failure.code == "submit_ambiguous" else "failed",
-                    error={
-                        "code": "BLOCKED_MUSE_AUTH"
-                        if item.job_type == "generate_artwork" and failure.code == "needs_login"
-                        else failure.code,
-                        "message": str(failure),
-                    },
+                    error=err,
                     finished_at=utcnow(),
                     lease_owner=None,
                     lease_until=None,
@@ -306,3 +323,13 @@ async def process_next(
         except LeaseLost:
             return True
     return True
+
+
+def _in_review_grace(job: dict[str, object], settings: Settings) -> bool:
+    """True while a Muse job marked needs_review is younger than the review grace."""
+    raw = job.get("updated_at") or job.get("created_at")
+    try:
+        since = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return (utcnow() - since).total_seconds() < settings.muse_review_grace_seconds

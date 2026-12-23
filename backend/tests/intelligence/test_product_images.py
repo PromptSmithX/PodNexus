@@ -230,3 +230,70 @@ def test_ensure_product_images_respects_rate_limit_cooldown_and_skips(db_engine,
     # 1st image triggers 429 cooldown (60s > 15s threshold), 2nd image is skipped instead of hammering!
     assert calls == ["https://cdn.shopify.com/1.webp"]
     assert counts == {"downloaded": 0, "failed": 1, "skipped": 1}
+
+
+def test_ensure_product_images_advances_pacing_clock(db_engine, tmp_path):
+    from uuid import uuid4
+
+    from sqlalchemy.orm import sessionmaker
+
+    from app.models import MarketProduct, ProductImage, Source
+    from app.schemas.enums import DataOrigin, DownloadStatus
+    from app.storage import LocalObjectStore
+    from app.storage.images import ImagePolicyResult
+
+    sessions = sessionmaker(bind=db_engine, expire_on_commit=False)
+    with sessions() as s, s.begin():
+        src = Source(id=uuid4(), domain="pacing.example.com")
+        s.add(src)
+        s.flush()
+        prod = MarketProduct(
+            id=uuid4(),
+            source_id=src.id,
+            canonical_url="https://pacing.example.com/p",
+            source_url="https://pacing.example.com/p",
+            title="Pacing Shirt",
+            data_origin=DataOrigin.AUTHORIZED_LIVE,
+        )
+        s.add(prod)
+        s.flush()
+        product_id = prod.id
+        for idx in range(3):
+            s.add(
+                ProductImage(
+                    id=uuid4(),
+                    product_id=product_id,
+                    source_url=f"https://pacing.example.com/{idx}.png",
+                    position=idx,
+                )
+            )
+
+    waits: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        waits.append(seconds)
+
+    async def fake_fetch(url: str, **_kwargs) -> ImagePolicyResult:
+        return ImagePolicyResult(
+            download_status=DownloadStatus.DOWNLOADED,
+            storage_key=f"k-{url[-5]}",
+            mime_type="image/png",
+            byte_size=10,
+            sha256="0" * 64,
+            width=10,
+            height=10,
+        )
+
+    counts = asyncio.run(
+        ensure_product_images(
+            sessions,
+            Settings(crawl_min_delay_seconds=0.0, crawl_max_delay_seconds=0.0),
+            LocalObjectStore(tmp_path),
+            [product_id],
+            sleep=fake_sleep,
+            fetch=fake_fetch,
+        )
+    )
+    assert counts == {"downloaded": 3, "failed": 0, "skipped": 0}
+    assert len(waits) == 2
+    assert abs(waits[0] - waits[1]) < 0.2

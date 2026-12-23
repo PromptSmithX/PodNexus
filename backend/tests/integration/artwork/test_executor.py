@@ -214,9 +214,8 @@ async def drain(env, provider=None):
 async def test_character_retry_option_failure_qa_and_partial_export(
     environment, monkeypatch, always_fail
 ):
-    from PIL import Image
 
-    from app.artwork import overlay, processors
+    from app.artwork import processors
     from app.artwork.contracts import (
         ArtworkPlanV1,
         LayerSpecV1,
@@ -282,27 +281,29 @@ async def test_character_retry_option_failure_qa_and_partial_export(
                 plan,
                 PromptSetDraftV1(
                     prompts=[
-                        dict(task_key=k, prompt="Original SYNTHETIC character part")
+                        dict(task_key=k, prompt=f"Original SYNTHETIC character part {k}")
                         for k in generation_keys(plan)
                     ]
                 ),
             ),
         )
-    fixture = processors._png(Image.new("RGBA", (256, 256), (90, 40, 20, 180)))
-    mask = processors._png(Image.new("L", (256, 256), 255))
-    monkeypatch.setattr(overlay, "region_mask", lambda *args: mask)
-    monkeypatch.setattr(overlay, "base_cutout", lambda *args: fixture)
-    calls = 0
+    real = processors.separate_layer
+    seen: dict[str, object] = {"calls": 0}
 
-    def extract(base, edit, **kwargs):
-        nonlocal calls
-        calls += 1
-        # One failing option, then retry; another style remains usable.
-        if calls == 1 or (always_fail and calls == 3):
-            raise processors.ProcessorError("overlay_empty")
-        return fixture, dict(matches=100, inliers=90, inlier_ratio=0.9, ecc=0.99, mask_fraction=0.1)
+    def separate(
+        separated, option, key_hex=None, base_png=None, shadow=True, accept_mismatch=False
+    ):
+        if base_png is not None:
+            # A part option registered onto the base: its first image fails once (or always).
+            digest = hashlib.sha256(option).hexdigest()
+            first = seen.setdefault("first", digest)
+            if digest == first:
+                seen["calls"] = int(str(seen["calls"])) + 1
+                if seen["calls"] == 1 or always_fail:
+                    raise processors.ProcessorError("separation_mismatch")
+        return real(separated, option, key_hex, base_png=base_png, shadow=shadow)
 
-    monkeypatch.setattr(overlay, "extract_overlay", extract)
+    monkeypatch.setattr(processors, "separate_layer", separate)
     provider = MockProvider()
     for _ in range(80):
         result = await tick(environment)
@@ -319,13 +320,16 @@ async def test_character_retry_option_failure_qa_and_partial_export(
         )
     assert result.done
     with sessions() as session:
-        # draft + bald base + skin probe + 2 styles + 2 style probes, and the failed
-        # style is redrawn once together with its probe.
-        assert session.scalar(select(func.count()).select_from(ImageGeneration)) == 9
-        source = session.scalar(select(ArtworkTask).where(ArtworkTask.task_key == "hair-master"))
-        assert source.attempt == 2
+        # draft + bald base + base separation + 2 styles + 2 style separations; a failed
+        # separation is drawn again (one more time, or twice when it never works).
+        total = 9 if always_fail else 8
+        assert session.scalar(select(func.count()).select_from(ImageGeneration)) == total
+        source = session.scalar(
+            select(ArtworkTask).where(ArtworkTask.task_key == "hair-bob-separate")
+        )
+        assert source.attempt == (3 if always_fail else 2)
         images = list(session.scalars(select(ImageGeneration)))
-        assert len({image.idempotency_key for image in images}) == 9
+        assert len({image.idempotency_key for image in images}) == total
         assert all(image.reference_key for image in images if image.mode == "reference")
         assert len([image for image in images if image.mode == "text"]) == 1
     qa_id = await run_artwork_qa(sessions, settings, store, plan_id=plan_id, vision=None)
@@ -349,7 +353,8 @@ async def test_character_retry_option_failure_qa_and_partial_export(
                 assert any(name.endswith("/braid.png") for name in archive.namelist())
     await tick(environment)
     with sessions() as session:
-        assert session.scalar(select(func.count()).select_from(ImageGeneration)) == 9
+        total = 9 if always_fail else 8
+        assert session.scalar(select(func.count()).select_from(ImageGeneration)) == total
 
 
 async def test_restart_no_duplicates_cpu_layers_and_multi_reference(environment):
@@ -403,7 +408,7 @@ async def test_restart_no_duplicates_cpu_layers_and_multi_reference(environment)
         assert session.scalar(select(func.count()).select_from(ImageGeneration)) == 3
 
 
-async def test_ambiguous_resubmits_once_then_needs_confirmation(environment):
+async def test_ambiguous_resubmits_twice_then_needs_confirmation(environment):
     env = environment
     master_id = add_task(env, "master", "generate")
     add_task(env, "child", "normalize", depends=["master"], inputs=["master"])
@@ -418,7 +423,7 @@ async def test_ambiguous_resubmits_once_then_needs_confirmation(environment):
 
     provider = Ambiguous()
     sessions, _, _, (_, plan_id, idea_id) = env
-    # Unattended runs resubmit an ambiguous image once (after a pause), then stop.
+    # Unattended runs resubmit an ambiguous image twice (after a pause), then stop.
     for _ in range(25):
         result = await tick(env)
         with sessions.begin() as session:
@@ -438,7 +443,7 @@ async def test_ambiguous_resubmits_once_then_needs_confirmation(environment):
         )
     assert result.ambiguous and result.done
     await drain(env, provider)
-    assert provider.calls == 2
+    assert provider.calls == 3
     with sessions.begin() as session:
         assert session.get(ArtworkTask, other_id).state == "succeeded"
         assert session.get(ArtworkTask, master_id).state == "ambiguous"
@@ -469,9 +474,44 @@ async def test_ambiguous_resubmits_once_then_needs_confirmation(environment):
     assert (await drain(env)).done
     with sessions() as session:
         quota = session.scalars(select(ProviderQuotaReservation)).one()
-        assert quota.units == 3 and quota.status == "uncertain"
-        assert session.get(ArtworkTask, master_id).attempt == 3
+        assert quota.units == 4 and quota.status == "uncertain"
+        assert session.get(ArtworkTask, master_id).attempt == 4
         assert session.get(ArtworkTask, other_id).attempt == 1
+
+
+async def test_a_task_drawn_again_gets_its_retry_suffix(environment):
+    env = environment
+    add_task(env, "master", "generate", params={"retry_suffix": " REPAINT FIRMLY."})
+    sessions, _, _, _ = env
+
+    class Ambiguous(MockProvider):
+        async def submit(self, body, key):
+            raise ProviderError("submit_ambiguous")
+
+    for _ in range(25):
+        result = await tick(env)
+        with sessions.begin() as session:
+            for task in session.scalars(select(ArtworkTask)):
+                if task.state == "retry_wait":
+                    task.available_at = utcnow()
+        if result.done:
+            break
+        await process_next(
+            sessions,
+            env[1],
+            env[2],
+            "fixture-worker",
+            poll_interval=0,
+            workflow_run_id=env[3][0],
+            provider=Ambiguous(),
+        )
+    with sessions() as session:
+        prompts = [
+            g.prompt
+            for g in session.scalars(select(ImageGeneration).order_by(ImageGeneration.created_at))
+        ]
+    assert len(prompts) >= 2
+    assert "REPAINT FIRMLY" not in prompts[0] and "REPAINT FIRMLY" in prompts[-1]
 
 
 async def test_budget_zero_auth_and_cancellation(environment):
@@ -925,3 +965,100 @@ async def test_variant_sheet_is_drawn_again_then_accepted_with_a_flag(environmen
             )
         ).one()
         assert flagged.provenance["variant_sheet_suspected"]["components"] == 4
+
+
+async def test_member_groups_plan_runs_to_export_with_slots(environment):
+    """Two person types and one animal type in two slots: drawn once per group, exported."""
+    from io import BytesIO
+    from zipfile import ZipFile
+
+    from app.artwork.character_graph import arrange_layers
+    from app.artwork.contracts import (
+        ArtworkPlanV1,
+        LayerSpecV1,
+        PromptSetDraftV1,
+        ReservedRegionV1,
+    )
+    from app.artwork.layra_export import export_package
+    from app.artwork.mock_fixtures import family_layers
+    from app.artwork.package_validation import validate_package_zip
+    from app.artwork.prompt_compiler import canonical_hash
+    from app.artwork.qa import run_artwork_qa
+    from app.artwork.task_graph import compile_task_graph, generation_keys, persist_task_graph
+
+    sessions, base_settings, store, (run_id, plan_id, _) = environment
+    settings = base_settings.model_copy(update={"muse_max_submissions_per_day": 80})
+    environment = (sessions, settings, store, (run_id, plan_id, None))
+    with sessions.begin() as session:
+        run = session.get(WorkflowRun, run_id)
+        run.params = {**run.params, "max_muse_submissions": 80}
+        row = session.get(ArtworkPlan, plan_id)
+        plan = ArtworkPlanV1.model_validate(row.plan)
+        layers = arrange_layers([LayerSpecV1.model_validate(r) for r in family_layers(1000, 1000)])
+        plan.layers = layers
+        plan.reserved_regions = [
+            ReservedRegionV1(id=f"{layer.id}-zone", kind="text", box=layer.box)
+            for layer in layers
+            if layer.type == "text"
+        ]
+        plan = ArtworkPlanV1.model_validate(plan.model_dump(mode="json"))
+        row.plan = plan.model_dump(mode="json")
+        row.plan_hash = canonical_hash(row.plan)
+        persist_task_graph(
+            session,
+            plan_id,
+            compile_task_graph(
+                plan,
+                PromptSetDraftV1(
+                    prompts=[
+                        dict(task_key=k, prompt=f"Original SYNTHETIC member {k}")
+                        for k in generation_keys(plan)
+                    ]
+                ),
+            ),
+        )
+    provider = MockProvider()
+    for _ in range(400):
+        result = await tick(environment)
+        if result.done:
+            break
+        await process_next(
+            sessions,
+            settings,
+            store,
+            "SYNTHETIC-worker",
+            poll_interval=0,
+            workflow_run_id=run_id,
+            provider=provider,
+        )
+    assert result.done
+    with sessions() as session:
+        # Scene-master + background-clean + non-default type master + separations (fewer than G1's 26).
+        gen_count = session.scalar(select(func.count()).select_from(ImageGeneration))
+        assert 1 <= gen_count <= 26
+        tasks = {t.task_key: t for t in session.scalars(select(ArtworkTask))}
+        assert tasks["scene-master"].state == "succeeded"
+        assert tasks["background-clean"].state == "succeeded"
+        assert tasks["dog-type-master"].state == "succeeded"
+        assert tasks["dog-dog-breed-pug"].state == "succeeded", tasks[
+            "dog-dog-breed-pug"
+        ].blocked_reason
+        assert tasks["man-man-hair-long"].state == "succeeded"
+        assert tasks["name-1-text-layout"].state == "succeeded"
+    qa_id = await run_artwork_qa(sessions, settings, store, plan_id=plan_id, vision=None)
+    package_id = export_package(sessions, settings, store, plan_id=plan_id)
+    with sessions() as session:
+        qa = session.get(ArtworkQARun, qa_id)
+        package = session.get(ArtworkPackage, package_id)
+        result = validate_package_zip(store.get(package.zip_storage_key))
+        assert result.valid, result.errors
+        assert not [
+            c
+            for c in qa.report["checks"]
+            if c["check_id"] == "composition" and c["status"] != "pass"
+        ]
+        assert any(c["check_id"] == "overlay_metrics" for c in qa.report["checks"])
+        with ZipFile(BytesIO(store.get(package.zip_storage_key))) as archive:
+            names = archive.namelist()
+        assert any(n.endswith("/dog-breed/pug.png") or "-dog-breed/pug.png" in n for n in names)
+        assert not any("slot-1/" in n and n.endswith(".png") for n in names)

@@ -71,9 +71,6 @@
     "JsonValue": {},
     "TaskOperation": {
       "enum": [
-        "region_mask",
-        "base_cutout",
-        "extract_overlay",
         "region_layer",
         "generate",
         "normalize",

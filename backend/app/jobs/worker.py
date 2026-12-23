@@ -27,6 +27,7 @@ from app.crawlers.base.fixture import FixtureFetcher
 from app.crawlers.base.pacing import CooldownDeferred, PacingController, host_from_url
 from app.crawlers.pipeline.registry import factory_for, register_default_adapters
 from app.db import session_factory
+from app.face_swap.worker import process_next_face_swap
 from app.imagegen.worker import process_next as process_image
 from app.intelligence.runner import run_pending_analyses
 from app.jobs import service
@@ -450,6 +451,11 @@ class Worker:
                 self.sessions, self.settings, self.store, self.owner
             )
             if image_processed:
+                processed += 1
+            face_swap_processed = run_id is None and await process_next_face_swap(
+                self.sessions, self.settings, self.store, self.owner
+            )
+            if face_swap_processed:
                 processed += 1
             workflow_processed = run_id is None and await process_next_workflow_job(
                 self.sessions,

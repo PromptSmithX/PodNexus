@@ -4,6 +4,7 @@ from collections.abc import Callable, Sequence
 from typing import Any
 from uuid import UUID
 
+import structlog
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -22,6 +23,12 @@ from app.artwork.contracts import (
     TaskSpecV1,
 )
 from app.artwork.prompt_compiler import canonical_hash, compile
+from app.artwork.separation import (
+    SEPARATE_ATTEMPTS,
+    SEPARATE_PROMPT,
+    SEPARATE_RETRY,
+    separation_key,
+)
 from app.models import ArtworkPlan, ArtworkTask
 
 PROVIDER_CONFIG_REVISION = "layer-first.v3"
@@ -76,39 +83,12 @@ SUBJECT_SWAP_PROMPT = (
     "natural cast shadow. Change nothing else: every other pixel stays identical. No new "
     "text or marks."
 )
-# Muse isolates one element of an option image onto a flat key colour; code lifts it off.
-SEPARATE_PROMPT = (
-    "Use the reference image as the exact base. Isolate only the {element} exactly as drawn: "
-    "same size, same position, same framing and the same canvas. Every other pixel becomes a "
-    "flat pure {key} background. No shadow, no outline, no new details, nothing else."
-)
-# Key colours Muse can paint flat: (hex, name, hue in degrees).
-SEPARATION_KEYS = (("#00FF00", "green", 120.0), ("#FF00FF", "magenta", 300.0))
-
-
-def separation_key(plan: ArtworkPlanV1) -> tuple[str, str]:
-    """The flat background an element is separated onto: the key colour whose hue is farthest
-    from every (saturated) palette colour, so the art never contains the key."""
-    import colorsys
-
-    hues = []
-    for color in plan.art_direction.palette:
-        r, g, b = (int(color[i : i + 2], 16) / 255 for i in (1, 3, 5))
-        hue, sat, val = colorsys.rgb_to_hsv(r, g, b)
-        if sat >= 0.25 and val >= 0.15:
-            hues.append(hue * 360)
-
-    def clearance(key_hue: float) -> float:
-        return min((min(abs(key_hue - h), 360 - abs(key_hue - h)) for h in hues), default=360.0)
-
-    best = max(SEPARATION_KEYS, key=lambda key: clearance(key[2]))
-    return best[0], f"{best[0]} {best[1]}"
 
 
 def scene_layer(plan: ArtworkPlanV1) -> str | None:
     """The top whole-canvas design layer (a background only when it is the only whole-canvas
     art): it carries the sample lettering and the swappable subject."""
-    if any(layer.role == "base_character" for layer in plan.layers):
+    if character_graph.has_character(plan):
         return None
     whole = [
         layer
@@ -146,17 +126,33 @@ def prefix(layer_id: str) -> str:
     return {"background": "bg", "frame-overlay": "frame"}.get(layer_id, layer_id)
 
 
+def _scene_bg_layer(plan: ArtworkPlanV1) -> LayerSpecV1 | None:
+    return next(
+        (
+            layer
+            for layer in plan.layers
+            if layer.role == "background"
+            and layer.type in (LayerType.IMAGE, LayerType.CHOICE)
+            and not character_graph.is_group_layer(layer)
+        ),
+        None,
+    )
+
+
 def generation_keys(plan: ArtworkPlanV1) -> list[str]:
-    character = any(layer.role == "base_character" for layer in plan.layers)
+    character = character_graph.has_character(plan)
+    member_slots = character_graph.has_member_slots(plan)
+    bg_layer = _scene_bg_layer(plan) if member_slots else None
     keys: list[str] = character_graph.generation_keys(plan) if character else []
     for layer in plan.layers:
         if character and (layer.role == "base_character" or layer.role.startswith("part_")):
             continue
         base = prefix(layer.id)
-        if layer.role == "subject_choice":
+        if layer.role in ("subject_choice", character_graph.SLOT_ROLE):
             continue
         if layer.type in (LayerType.IMAGE, LayerType.CHOICE):
-            keys.append(base + "-master")
+            if layer is not bg_layer:
+                keys.append(base + "-master")
             keys.extend(
                 base + "-" + option.key + "-master"
                 for option in layer.options
@@ -210,10 +206,9 @@ def compile_task_graph(
     tasks = _source_tasks(source_image_ids)
     source_keys = [task.task_key for task in tasks]
     assets: list[str] = []
-    character = any(layer.role == "base_character" for layer in plan.layers)
-    if character:
-        character_tasks, assets = character_graph.build(plan, drafts, source_keys)
-        tasks.extend(character_tasks)
+    character = character_graph.has_character(plan)
+    member_slots = character_graph.has_member_slots(plan)
+    bg_layer = _scene_bg_layer(plan) if member_slots else None
     canvas_box = Box(x=0, y=0, w=plan.canvas.width, h=plan.canvas.height)
     photos = [layer for layer in plan.layers if layer.type == LayerType.PHOTO]
     # The bottom-most art layer being a choice (no fixed image under it): its options are
@@ -238,6 +233,14 @@ def compile_task_graph(
     mono_params: dict[str, Any] = (
         {"print_method": "mono_engraving"} if plan.print_method == "mono_engraving" else {}
     )
+    if member_slots:
+        character_tasks, assets = character_graph.build_scene_members(
+            plan, drafts, source_keys, bg_layer=bg_layer, zones=zones, mono_params=mono_params
+        )
+        tasks.extend(character_tasks)
+    elif character:
+        character_tasks, assets = character_graph.build(plan, drafts, source_keys)
+        tasks.extend(character_tasks)
 
     def add(key: str, operation: str, provider: str = "cpu", **kwargs: object) -> TaskSpecV1:
         task = TaskSpecV1.model_validate(
@@ -276,8 +279,8 @@ def compile_task_graph(
     for layer in plan.layers:
         if character and (layer.role == "base_character" or layer.role.startswith("part_")):
             continue
-        if layer.role == "subject_choice":
-            continue  # built after its scene, below
+        if layer.role in ("subject_choice", character_graph.SLOT_ROLE):
+            continue  # a subject is built after its scene; a slot only places a group
         base = prefix(layer.id)
         box = layer.box or canvas_box
         common: dict[str, Any] = {
@@ -294,89 +297,97 @@ def compile_task_graph(
                 and sum(o.derivation == "master" for o in layer.options) != 1
             ):
                 raise ValueError("choice_requires_one_master")
-            master = base + "-master"
-            refs = source_keys
-            guide: list[str] = []
-            if layer.type == LayerType.IMAGE and any(
-                _overlaps(photo.box, box) for photo in photos if photo.box is not None
-            ):
-                # Muse draws around our grey photo slots, so the art fits the photo boxes.
-                guide = [base + "-guide"]
-                add(
-                    guide[0],
-                    "photo_guide",
-                    layer_id=layer.id,
-                    output_role="guide",
-                    output_box=box.model_dump(),
-                )
-            task = add(
-                master,
-                "generate",
-                "muse",
-                layer_id=layer.id,
-                output_role="master",
-                output_box=box.model_dump(),
-                depends_on=[*guide, *refs],
-                # Guide first, then the example product images.
-                reference_task_keys=[*guide, *refs],
-                params={
-                    "overlay": layer.role == "frame_overlay",
-                    # The lettered layer draws the text where the text zones are.
-                    "reserved_zones": [z for z in zones if z["kind"] != "text"]
-                    if layer.id == carrier
-                    else zones,
-                    # The scene is drawn with the default subject in place.
-                    **(
-                        {"subject_in_scene": subject_info}
-                        if layer.id == scene and subject_info
-                        else {}
-                    ),
-                    **({"design_text": design_text} if layer.id == carrier and not guide else {}),
-                    **mono_params,
-                    **({"source_reference": True} if refs else {}),
-                    **({"photo_guide": True} if guide else {}),
-                    # The main image is drawn several times; Gemini keeps the best.
-                    **({"candidates": 4} if layer.type == LayerType.IMAGE else {}),
-                },
-                prompt=compile(master, drafts[master], plan.art_direction).model_dump(),
-                budget_units=1,
-                qa=drafts[master].qa_expectations,
-            )
-            task.prompt = compile(task, drafts[master], plan.art_direction)
-            parent = master
-            if layer.id == carrier and not guide:
-                parent = base + "-text-erase"
-                add(
-                    parent,
+            if layer is bg_layer:
+                master = character_graph.SCENE_MASTER
+                parent = character_graph.BACKGROUND_CLEAN
+            else:
+                master = base + "-master"
+                refs = source_keys
+                guide: list[str] = []
+                if layer.type == LayerType.IMAGE and any(
+                    _overlaps(photo.box, box) for photo in photos if photo.box is not None
+                ):
+                    # Muse draws around our grey photo slots, so the art fits the photo boxes.
+                    guide = [base + "-guide"]
+                    add(
+                        guide[0],
+                        "photo_guide",
+                        layer_id=layer.id,
+                        output_role="guide",
+                        output_box=box.model_dump(),
+                    )
+                task = add(
+                    master,
                     "generate",
                     "muse",
                     layer_id=layer.id,
-                    depends_on=[master],
-                    reference_task_keys=[master],
-                    output_role="text_erased",
+                    output_role="master",
                     output_box=box.model_dump(),
-                    params={"edit_mode": True, "candidates": 1, "text_erase_of": master},
-                    prompt=GenerationPromptV1(
-                        prompt=TEXT_ERASE_PROMPT,
-                        prompt_version="text-erase.v1",
-                        art_direction_hash=canonical_hash({"text": "erase"}),
-                    ),
+                    depends_on=[*guide, *refs],
+                    # Guide first, then the example product images.
+                    reference_task_keys=[*guide, *refs],
+                    params={
+                        "overlay": layer.role == "frame_overlay",
+                        # The lettered layer draws the text where the text zones are.
+                        "reserved_zones": [z for z in zones if z["kind"] != "text"]
+                        if layer.id == carrier
+                        else zones,
+                        # The scene is drawn with the default subject in place.
+                        **(
+                            {"subject_in_scene": subject_info}
+                            if layer.id == scene and subject_info
+                            else {}
+                        ),
+                        **(
+                            {"design_text": design_text}
+                            if layer.id == carrier and not guide
+                            else {}
+                        ),
+                        **mono_params,
+                        **({"source_reference": True} if refs else {}),
+                        **({"photo_guide": True} if guide else {}),
+                        # The main image is drawn several times; Gemini keeps the best.
+                        **({"candidates": 4} if layer.type == LayerType.IMAGE else {}),
+                    },
+                    prompt=compile(master, drafts[master], plan.art_direction).model_dump(),
                     budget_units=1,
+                    qa=drafts[master].qa_expectations,
                 )
-            if guide:
-                # Snap the drawn grey slots onto the real photo boxes (redraw if missing).
-                parent = base + "-fit"
-                add(
-                    parent,
-                    "fit_guide",
-                    depends_on=[master, guide[0]],
-                    input_task_keys=[master, guide[0]],
-                    layer_id=layer.id,
-                    output_role="fitted",
-                    output_box=box.model_dump(),
-                    max_attempts=2,
-                    params={"regenerate_task_key": master},
-                )
+                task.prompt = compile(task, drafts[master], plan.art_direction)
+                parent = master
+                if layer.id == carrier and not guide:
+                    parent = base + "-text-erase"
+                    add(
+                        parent,
+                        "generate",
+                        "muse",
+                        layer_id=layer.id,
+                        depends_on=[master],
+                        reference_task_keys=[master],
+                        output_role="text_erased",
+                        output_box=box.model_dump(),
+                        params={"edit_mode": True, "candidates": 1, "text_erase_of": master},
+                        prompt=GenerationPromptV1(
+                            prompt=TEXT_ERASE_PROMPT,
+                            prompt_version="text-erase.v1",
+                            art_direction_hash=canonical_hash({"text": "erase"}),
+                        ),
+                        budget_units=1,
+                    )
+                if guide:
+                    # Snap the drawn grey slots onto the real photo boxes (redraw if missing).
+                    parent = base + "-fit"
+                    add(
+                        parent,
+                        "fit_guide",
+                        depends_on=[master, guide[0]],
+                        input_task_keys=[master, guide[0]],
+                        layer_id=layer.id,
+                        output_role="fitted",
+                        output_box=box.model_dump(),
+                        max_attempts=2,
+                        params={"regenerate_task_key": master},
+                    )
             scene_inputs = [parent, master] if parent.endswith("-text-erase") else [parent]
             after: list[str] = []
             if layer.id == scene and subject_info:
@@ -547,6 +558,13 @@ def compile_task_graph(
         output_role="package",
     )
     _add_mockup_tasks(plan, source_image_ids, assets, add)
+    muse_calls = sum(1 for t in tasks if t.provider == TaskProvider.MUSE)
+    structlog.get_logger().info(
+        "task_graph_compiled",
+        muse_calls=muse_calls,
+        member_slots=member_slots,
+        total_tasks=len(tasks),
+    )
     graph = TaskGraphV1(plan_hash=canonical_hash(plan.model_dump(mode="json")), tasks=tasks)
     validate_task_graph(graph, plan)
     return graph
@@ -606,10 +624,11 @@ def _subject_tasks(
                 "candidates": 1,
                 "subject_separate_of": image,
                 "key_hex": key_hex,
+                "retry_suffix": SEPARATE_RETRY.format(element=option.label, key=key_name),
             },
             prompt=GenerationPromptV1(
-                prompt=SEPARATE_PROMPT.format(element=element(option), key=key_name)[:3800],
-                prompt_version="subject-separate.v1",
+                prompt=SEPARATE_PROMPT.format(element=option.label, key=key_name)[:3800],
+                prompt_version="subject-separate.v3",
                 art_direction_hash=canonical_hash({"subject": "separate", "key": key_hex}),
             ),
             budget_units=1,
@@ -630,7 +649,7 @@ def _subject_tasks(
         input_task_keys=[master_separate, start],
         option_key=master.key,
         output_role="asset",
-        max_attempts=SHEET_ATTEMPTS,
+        max_attempts=SEPARATE_ATTEMPTS,
         **{
             **common,
             "params": {
@@ -689,7 +708,7 @@ def _subject_tasks(
             input_task_keys=[isolated, edit],
             option_key=option.key,
             output_role="asset",
-            max_attempts=SHEET_ATTEMPTS,
+            max_attempts=SEPARATE_ATTEMPTS,
             **{
                 **common,
                 "params": {

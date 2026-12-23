@@ -1,6 +1,6 @@
 """SYNTHETIC profiles: instructions are composed from mechanisms, never product types."""
 
-from app.artwork.character_graph import garment_probe, is_garment
+from app.artwork.character_graph import is_garment
 from app.artwork.prompts import layer_plan_v1 as plan
 from app.creative.context import SourceFieldV1
 from app.schemas.intelligence import PersonalizationProfileV1
@@ -29,16 +29,15 @@ def test_fallback_profile_reads_only_source_structure():
     assert profile.subject == "customer_photo" and profile.confidence == "low"
 
 
-def test_any_garment_is_probed_by_its_label():
+def test_any_part_that_is_not_a_listed_non_garment_is_a_garment():
     assert is_garment("underwear") and is_garment("shorts") and not is_garment("hair")
-    assert "swim shorts" in garment_probe("Swim Shorts")
 
 
-def test_eyes_are_a_lifted_region_only_when_their_options_are_colours():
+def test_eyes_are_a_separated_region_only_when_their_options_are_colours():
     from app.artwork.character_graph import is_region
     from app.artwork.contracts import LayerSpecV1
 
-    def eyes(*keys):
+    def eyes(*keys, colours=False):
         return LayerSpecV1.model_validate(
             dict(
                 id="eyes",
@@ -48,12 +47,16 @@ def test_eyes_are_a_lifted_region_only_when_their_options_are_colours():
                 order=1,
                 framing="box",
                 box=dict(x=0, y=0, w=10, h=10),
-                options=[dict(key=k, label=k, derivation="generate") for k in keys],
+                options=[
+                    dict(key=k, label=k, derivation="generate")
+                    | ({"color_hex": "#336699"} if colours else {})
+                    for k in keys
+                ],
                 default=keys[0],
             )
         )
 
-    assert is_region(eyes("brown", "hazel-green", "deep-blue"))
+    assert is_region(eyes("a", "b", "c", colours=True))
     assert not is_region(eyes("open", "wink", "closed"))
 
 
@@ -99,9 +102,26 @@ def test_fit_to_guide_moves_drawn_slots_onto_the_photo_boxes():
 
 def test_a_swapped_subject_is_not_a_character_with_parts():
     pet = PersonalizationProfileV1(
-        subject="drawn_character", stacked_parts=True, swapped_subject=True, text_fields=True
+        subject="fixed_scene", swapped_subject=True, text_fields=True, print_method="flat_print"
     )
     assert plan.modules_for(pet) == ["subject_choice", "text"]
     system = plan.compose(plan.modules_for(pet))
     assert "MODULE swappable subject" in system and "MODULE stacked parts" not in system
-    assert "dog or cat breed" in system  # real kinds follow the source list
+    assert "popular entries" in system  # real kinds follow the source list
+
+
+def test_swapped_subject_never_overrides_parts_or_a_group():
+    parts = PersonalizationProfileV1(
+        subject="drawn_character", stacked_parts=True, swapped_subject=True
+    )
+    assert plan.modules_for(parts) == ["character_parts"]
+    group = PersonalizationProfileV1(
+        subject="drawn_character",
+        swapped_subject=True,
+        subject_count="variable",
+        max_subjects=4,
+    )
+    modules = plan.modules_for(group)
+    assert "subject_choice" not in modules and "multi_subject" in modules
+    one = PersonalizationProfileV1(subject="drawn_character", swapped_subject=True)
+    assert "subject_choice" in plan.modules_for(one)

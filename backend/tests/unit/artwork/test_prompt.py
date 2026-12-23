@@ -8,9 +8,13 @@ from app.artwork.prompt_compiler import compile
 def test_prompt_constraints_and_length():
     draft = TaskPromptDraftV1(task_key="bg-master", prompt="Original gentle botanical border.")
     result = compile("bg-master", draft, make_plan().art_direction)
-    assert "no text, letters or numbers unless the design described above" in result.prompt
+    assert "No text, letters or numbers unless the design described above" in result.prompt
+    assert "Exactly one single design" in result.prompt and "No watermark" in result.prompt
+    # The fixed boilerplate stays short (a few sentences, no contradictory demands).
+    assert len(result.prompt) - len(draft.prompt) < 700
+    assert "replace" not in result.prompt.lower()
     assert len(result.prompt) <= 3800
-    assert result.prompt_version == "task_prompts.v9+art_direction.v1"
+    assert result.prompt_version == "task_prompts.v10+art_direction.v1"
     draft.prompt = "x" * 1800  # the longest draft Gemini may return still compiles
     assert len(compile("bg-master", draft, make_plan().art_direction).prompt) <= 3800
     # Avoid-items are sent as a separate "Avoid:" line, never merged into the content.
@@ -58,7 +62,7 @@ def test_source_reference_prompt_has_no_fixed_style_or_viewpoint():
         text = compile(task, draft, make_plan().art_direction).prompt
         assert "front-facing" not in text.lower()
         assert "Flat print artwork only" not in text
-        assert "rendering style, viewpoint, crop and composition" in text
+        assert "rendering style and viewpoint; the design itself is new" in text
 
 
 def test_mono_engraving_constraints_replace_colour_and_background_parts():

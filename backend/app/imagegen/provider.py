@@ -18,6 +18,7 @@ MAX_IMAGE = 20 * 1024 * 1024
 MESSAGES = {
     "needs_login": "Vui lòng đăng nhập Muse.",
     "quota_limited": "Tài khoản Muse đã hết lượt tạo ảnh.",
+    "rate_limited": "Muse đang giới hạn tốc độ (quá nhiều yêu cầu cùng lúc). Hệ thống sẽ tự thử lại.",
     "content_refused": "Muse từ chối nội dung này.",
     "submit_ambiguous": "Chưa rõ Muse đã nhận yêu cầu hay chưa. Kiểm tra trong Muse trước khi thử lại để tránh tạo trùng.",
     "bridge_unavailable": "Không kết nối được Muse4AI. Kiểm tra ứng dụng trên máy chủ.",
@@ -45,7 +46,9 @@ def map_error(code: str | None) -> str:
         "checkpoint",
     }:
         return "needs_login"
-    if code in {"quota", "credits", "rate_limited", "quota_limit", "quota_limited"}:
+    if code in {"rate_limited", "rate_limit", "too_many_requests"}:
+        return "rate_limited"
+    if code in {"quota", "credits", "quota_limit", "quota_limited"}:
         return "quota_limited"
     if code in {"content_refused", "refused", "safety"}:
         return "content_refused"
@@ -185,10 +188,12 @@ class HostProvider:
                             code = {
                                 401: "needs_login",
                                 403: "needs_login",
-                                429: "quota_limited",
+                                429: "rate_limited",
                             }.get(response.status_code, code)
                         raise ProviderError(
-                            code, retryable=not submit and response.status_code >= 500
+                            code,
+                            retryable=code == "rate_limited"
+                            or (not submit and response.status_code >= 500),
                         )
                     return data, response.headers.get("content-type", "").split(";")[0]
         except httpx.ConnectError:
@@ -262,7 +267,26 @@ class HostProvider:
         return await self.request("GET", f"/v1/assets/{identifier(asset_id)}/content")
 
 
+def _mock_separation(reference: bytes, prompt: str) -> bytes:
+    """What a separation edit returns: the reference's centre kept, the rest the key colour."""
+    image = Image.open(io.BytesIO(reference)).convert("RGB")
+    found = re.search(r"#[0-9A-Fa-f]{6}", prompt)
+    key = found.group(0) if found else "#00FF00"
+    keep = Image.new("L", image.size, 0)
+    w, h = image.size
+    ImageDraw.Draw(keep).ellipse((w // 4, h // 4, 3 * w // 4, 3 * h // 4), fill=255)
+    out = Image.new("RGB", image.size, key)
+    out.paste(image, (0, 0), keep)
+    buffer = io.BytesIO()
+    out.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
 class MockProvider:
+    # Shared across instances: a mock submit and its asset fetch may use different ones.
+    references: dict[str, bytes] = {}
+    separations: dict[str, bytes] = {}
+
     async def action(self, action: str) -> dict[str, Any]:
         return {
             "muse4ai": "running",
@@ -280,12 +304,24 @@ class MockProvider:
         }
 
     async def reference(self, data: bytes, mime: str) -> str:
-        return "ref-" + hashlib.sha256(data).hexdigest()
+        reference_id = "ref-" + hashlib.sha256(data).hexdigest()
+        if len(self.references) >= 64:
+            self.references.pop(next(iter(self.references)))
+        self.references[reference_id] = data
+        return reference_id
 
     async def submit(self, body: dict[str, Any], key: str) -> list[str]:
-        digest = hashlib.sha256(str(body["prompt"]).encode()).hexdigest()
-        white = "-white" if "#ffffff" in str(body["prompt"]).lower() else ""
-        return [f"mock-{digest}{white}-{i}" for i in range(body["repeat"])]
+        prompt = str(body["prompt"])
+        digest = hashlib.sha256(prompt.encode()).hexdigest()
+        white = "-white" if "#ffffff" in prompt.lower() else ""
+        ids = [f"mock-{digest}{white}-{i}" for i in range(body["repeat"])]
+        reference = self.references.get(str(body.get("reference_id")))
+        if reference is not None and "keep only the" in prompt:
+            if len(self.separations) >= 64:
+                self.separations.pop(next(iter(self.separations)))
+            for job_id in ids:
+                self.separations[job_id] = _mock_separation(reference, prompt)
+        return ids
 
     async def job(self, job_id: str) -> dict[str, Any]:
         return {
@@ -295,6 +331,8 @@ class MockProvider:
         }
 
     async def asset(self, asset_id: str) -> tuple[bytes, str]:
+        if asset_id in self.separations:
+            return self.separations[asset_id], "image/png"
         digest = hashlib.sha256(asset_id.encode()).digest()
         image = Image.new("RGB", (1024, 1024), "white")
         draw = ImageDraw.Draw(image)

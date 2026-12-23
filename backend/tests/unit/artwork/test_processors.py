@@ -2,7 +2,7 @@ import io
 
 import numpy as np
 import pytest
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 from app.artwork.contracts import Box, Canvas
 from app.artwork.processors import (
@@ -43,8 +43,8 @@ def test_recolor_geometry_alpha_protected_and_determinism():
     assert np.array_equal(actual[10:31, 15:41], original[10:31, 15:41])
     assert not np.array_equal(actual[40, 40], original[40, 40])
     assert recolor(png(image), "#0080ff", protected_mask=png(mask)) == output
-    with pytest.raises(ProcessorError, match="mask_dimensions"):
-        recolor(png(image), "#ff0000", protected_mask=png(Image.new("RGBA", (2, 2))))
+    # A protect mask at another size is scaled onto the image instead of failing.
+    assert recolor(png(image), "#ff0000", protected_mask=png(Image.new("RGBA", (2, 2))))
 
 
 @pytest.mark.parametrize("shape", ["ellipse", "rounded_rect", "rect"])
@@ -349,18 +349,34 @@ def test_separate_layer_accepts_a_small_subject():
     assert (pixels(data)[:, :, 3] > 200).any()
 
 
-def test_separate_layer_rejects_other_empty_and_whole_images():
+def test_separate_layer_accepts_mismatch_and_too_large_and_rejects_empty():
     option = _subject(_textured(), BOX)
     other = Image.new("RGB", (320, 240), (0, 255, 0))
     ImageDraw.Draw(other).rectangle((110, 70, 210, 170), fill=(20, 40, 220))
-    with pytest.raises(ProcessorError, match="separation_mismatch"):
-        separate_layer(png(other), png(option), "#00FF00")
+    _, meta = separate_layer(png(other), png(option), "#00FF00")
+    assert "fidelity_warning" in meta
     with pytest.raises(ProcessorError, match="separation_empty"):
         separate_layer(png(Image.new("RGB", (320, 240), (0, 255, 0))), png(option), "#00FF00")
     ring = Image.new("RGB", (320, 240), (0, 255, 0))
     ImageDraw.Draw(ring).rectangle((20, 20, 300, 220), fill=(200, 100, 50))
-    with pytest.raises(ProcessorError, match="separation_too_large"):
-        separate_layer(png(ring), png(option), "#00FF00")
+    _, ring_meta = separate_layer(png(ring), png(option), "#00FF00")
+    assert "separation_too_large" in ring_meta
+
+
+def test_separate_layer_detects_an_image_returned_unchanged():
+    option = _subject(_textured(), BOX)
+    with pytest.raises(ProcessorError, match="separation_ignored"):
+        separate_layer(png(option), png(option), "#00FF00")
+    # a flat background of another colour is not the key either
+    other = _on_key(BOX, key=(255, 0, 255))
+    with pytest.raises(ProcessorError, match="separation_ignored"):
+        separate_layer(png(other), png(option), "#00FF00")
+
+
+def test_a_separation_ignored_image_is_drawn_again():
+    from app.artwork.executor import REGENERATE_CODES
+
+    assert "separation_ignored" in REGENERATE_CODES
 
 
 def test_separate_layer_resizes_a_differently_sized_separation():
@@ -368,6 +384,78 @@ def test_separate_layer_resizes_a_differently_sized_separation():
     sep = _on_key(BOX).resize((640, 480), Image.Resampling.LANCZOS)
     data, details = separate_layer(png(sep), png(option), "#00FF00")
     assert pixels(data).shape == (240, 320, 4) and details["dx"] < 1.5
+
+
+def _shifted(image, dx, dy, size=None):
+    import cv2
+
+    size = size or image.size
+    matrix = np.array([[1, 0, dx], [0, 1, dy]], np.float32)
+    warped = cv2.warpAffine(
+        np.array(image), matrix, size, flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE
+    )
+    return Image.fromarray(warped)
+
+
+@pytest.mark.parametrize("base_scale", [1, 2])
+def test_separate_layer_registers_the_option_image_onto_the_base(base_scale):
+    option = _subject(_textured(), BOX)
+    sep = _on_key(BOX)
+    # The base is the same picture drawn a few pixels away (and maybe larger), as Muse edits are.
+    base = _shifted(option, 6, 4)
+    if base_scale != 1:
+        base = base.resize((320 * base_scale, 240 * base_scale), Image.Resampling.LANCZOS)
+    data, details = separate_layer(
+        png(sep), png(option), "#00FF00", base_png=png(base), shadow=False
+    )
+    out = pixels(data)
+    assert out.shape == (240 * base_scale, 320 * base_scale, 4)
+    x0, y0, x1, y1 = _bbox(out[:, :, 3] > 200)
+    want = [v * base_scale for v in (116, 74, 216, 174)]
+    assert max(abs(a - b) for a, b in zip((x0, y0, x1, y1), want, strict=True)) <= 2 * base_scale
+    assert details["shadow"] is False and details["base_method"] in {"ecc", "template"}
+    assert abs(details["base_dx"] - 6 * base_scale) < 1.5 and details["base_cc"] > 0.9
+    # no shadow: every translucent pixel is part of the element's own soft edge
+    ys, _ = np.nonzero(out[:, :, 3] > 0)
+    assert ys.max() <= 174 * base_scale + 2
+
+
+def _cat_case():
+    """A furry element: option image ~500x700, separation 1280x1776 with a soft, noisy edge."""
+    import cv2
+
+    width, height = 1280, 1776
+    rng = np.random.default_rng(7)
+    scene = np.array(_textured((width, height)).filter(ImageFilter.GaussianBlur(2)))
+    fur = np.clip(
+        np.array([205, 150, 90], np.float32) + rng.normal(0, 14, (height, width, 1)), 0, 255
+    )
+    fur = cv2.GaussianBlur(fur.astype(np.float32), (0, 0), 1.5)
+    shape = Image.new("L", (width, height), 0)
+    ImageDraw.Draw(shape).ellipse((300, 480, 980, 1500), fill=255)
+    edge = np.array(shape, np.float32)
+    edge += rng.normal(0, 60, edge.shape) * (cv2.GaussianBlur(edge, (0, 0), 14) % 255 > 0)
+    alpha = np.clip(cv2.GaussianBlur(edge, (0, 0), 7) / 255, 0, 1)[:, :, None]
+    on_scene = scene * (1 - alpha) + fur * alpha
+    on_key = np.array([0, 255, 0], np.float32) * (1 - alpha) + fur * alpha
+    option = Image.fromarray(on_scene.astype(np.uint8)).resize((498, 697), Image.Resampling.LANCZOS)
+    return option, Image.fromarray(on_key.astype(np.uint8))
+
+
+def test_separate_layer_accepts_a_soft_furry_edge_at_another_resolution():
+    option, sep = _cat_case()
+    data, details = separate_layer(png(sep), png(option), "#00FF00")
+    assert pixels(data).shape == (697, 498, 4)
+    assert details["delta_e_p95"] <= 12 and details["cc"] > 0.95
+
+
+def test_separate_layer_accepts_a_different_element_at_another_resolution_with_warning():
+    option, sep = _cat_case()
+    other = np.array(sep)
+    solid = np.linalg.norm(other.astype(int) - (0, 255, 0), axis=2) > 90
+    other[solid] = (30, 60, 200)  # a differently coloured element of the same outline
+    _, meta = separate_layer(png(Image.fromarray(other)), png(option), "#00FF00")
+    assert "fidelity_warning" in meta
 
 
 def test_contact_shadow_sits_below_the_subject_and_never_covers_it():

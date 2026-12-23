@@ -3,13 +3,14 @@
 import re
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
 import structlog
 
 from app.ai.base import AIProviderError
-from app.artwork.character_graph import BASE, DRAFT
+from app.artwork.character_graph import base_group, draft_key
 from app.artwork.contracts import (
     ArtworkPlanV1,
     PromptReviewV1,
@@ -25,23 +26,11 @@ logger = structlog.get_logger()
 __all__ = ["PROMPT_REVIEW_VERSION", "ReviewOutcome", "review_prompt_set"]
 
 ReviewCall = Callable[[dict[str, Any]], Awaitable[PromptReviewV1]]
-RegenerateCall = Callable[
-    [dict[str, list[str]], dict[str, Any], list[str]], Awaitable[PromptSetDraftV1]
-]
+RegenerateCall = Callable[[dict[str, list[str]], dict[str, Any]], Awaitable[PromptSetDraftV1]]
 
-CRITERIA = (
-    "rendering_style",
-    "viewpoint_crop",
-    "construction",
-    "artwork_only_no_scene",
-    "no_contradiction",
-    "neutral_base",
-    "part_edit_scope",
-    "distinct_options",
-    "original_patterns",
-    "no_copied_text",
-    "concrete",
-)
+# Objective checks only: copied text, contradictions, part-edit scope. Taste (wording,
+# style, concreteness) and anti-copy (option review) are handled elsewhere.
+CRITERIA = ("no_copied_text", "no_contradiction", "part_edit_scope")
 
 
 GENERIC_OPTION_WORDS = frozenset(
@@ -161,7 +150,8 @@ def build_payload(
     items = []
     for key in keys:
         # The base draft is compiled under the draft task when a bald base follows it.
-        task = tasks.get(key) or (tasks.get(DRAFT) if key == BASE else None)
+        is_base, group = base_group(key)
+        task = tasks.get(key) or (tasks.get(draft_key(group)) if is_base else None)
         if task is None or task.prompt is None:
             continue
         items.append(
@@ -216,12 +206,20 @@ async def review_prompt_set(
                 problems = _problems(item)
                 if problems:
                     flagged[item.task_key] = problems
-        precheck = base_contradictions(plan, current.get(BASE))
-        if precheck and BASE in reviewed:
-            flagged.setdefault(BASE, [])[:0] = precheck
+        for key in reviewed:
+            is_base, group = base_group(key)
+            if not is_base:
+                continue
+            members = [
+                layer
+                for layer in getattr(plan, "layers", None) or []
+                if not group or getattr(layer, "group", None) == group
+            ]
+            precheck = base_contradictions(SimpleNamespace(layers=members), current.get(key))
+            if precheck:
+                flagged.setdefault(key, [])[:0] = precheck
         for key in reviewed - {item.task_key for item in result.reviews}:
             flagged[key] = ["Not reviewed: every criterion must be checked with evidence."]
-        example_patterns = list(result.example_patterns)
         outcome.rounds = attempt + 1
         outcome.unresolved = flagged
         logger.info("prompt_review_round", attempt=attempt + 1, flagged=flagged)
@@ -240,7 +238,6 @@ async def review_prompt_set(
                     }
                     for key, draft in previous.items()
                 },
-                example_patterns,
             )
         except (AIProviderError, ValueError) as error:
             logger.warning("prompt_repair_failed", **_error_fields(error))

@@ -15,20 +15,26 @@ from sqlalchemy import and_, not_, select
 from sqlalchemy.orm import Session
 
 from app.ai.base import AIProviderError, VisionProvider
+from app.artwork.character_graph import has_character
 from app.artwork.composer import (
     FONT_DIR,
+    SLOT_ROLE,
     ComposeLayer,
     box_background,
     compose,
     font_path,
+    png,
     preview_inputs,
     readable_text_spec,
     relative_luminance,
+    render_group,
+    slot_choices,
     text_contrast,
     text_font,
 )
 from app.artwork.contracts import (
     ArtworkPlanV1,
+    Box,
     LayerSpecV1,
     QACheckResultV1,
     QAPreviewV1,
@@ -119,7 +125,7 @@ def load_layers(
         )
     )
     layers = []
-    character = any(layer.role == "base_character" for layer in plan.layers)
+    character = has_character(plan)
     for spec in plan.layers:
         if spec.type == "text":
             # Text placed on the finished art overrides the plan's guess (last layout wins).
@@ -148,18 +154,37 @@ def load_layers(
             available = [o for o in spec.options if o.key in options]
             if not available:
                 continue
-            spec = spec.model_copy(
-                update={
-                    "options": available,
+            # Validated again so a dropped master hands its role to a drawn option.
+            spec = LayerSpecV1.model_validate(
+                spec.model_dump()
+                | {
+                    "options": [o.model_dump() for o in available],
                     "default": spec.default if spec.default in options else available[0].key,
                 }
             )
+        raw_sb = (
+            candidates[-1].provenance.get("scene_box")
+            if candidates and isinstance(candidates[-1].provenance, dict)
+            else None
+        )
+        if not isinstance(raw_sb, dict):
+            raw_sb = next(
+                (
+                    a.provenance.get("scene_box")
+                    for a in option_assets.values()
+                    if isinstance(a.provenance, dict)
+                    and isinstance(a.provenance.get("scene_box"), dict)
+                ),
+                None,
+            )
+        scene_box = Box.model_validate(raw_sb) if isinstance(raw_sb, dict) else None
         layers.append(
             ComposeLayer(
                 spec,
                 store.get(candidates[-1].storage_key) if candidates else None,
                 options,
                 asset_ids=asset_ids,
+                scene_box=scene_box,
             )
         )
     return row, plan, assets, layers
@@ -305,6 +330,8 @@ def deterministic_checks(
                     )
                 )
             continue
+        if spec.role == SLOT_ROLE:
+            continue  # places a member type's layers; it has no art of its own
         payloads = item.options if spec.type == "choice" else {"asset": item.asset}
         expected_keys = {o.key for o in spec.options} if spec.type == "choice" else {"asset"}
         checks.append(
@@ -571,12 +598,16 @@ async def run_artwork_qa(
                 "overlay_empty",
                 "overlay_too_large",
                 "part_rejected",
+                "separation_empty",
+                "separation_too_large",
+                "separation_mismatch",
+                "separation_ignored",
             }:
                 checks.append(
                     check(
                         "needs_review",
                         False,
-                        "Part option failed extraction and is excluded from draft export",
+                        "Part option failed separation and is excluded from draft export",
                         warn=True,
                         layers=[task.layer_id] if task.layer_id else [],
                         evidence={
@@ -587,12 +618,14 @@ async def run_artwork_qa(
                     )
                 )
         for asset in assets:
-            if asset.provenance.get("processor") == "extract_overlay":
+            if asset.provenance.get("processor") == "separate_layer" and (
+                asset.provenance.get("params") or {}
+            ).get("register_to"):
                 checks.append(
                     check(
                         "overlay_metrics",
                         True,
-                        "Registered part extraction metrics",
+                        "Registered part separation metrics",
                         layers=[asset.layer_id] if asset.layer_id else [],
                         evidence=asset.provenance,
                     )
@@ -630,10 +663,13 @@ async def run_artwork_qa(
     for item in layers:
         spec = item.spec
         for option in spec.options:
+            picked = slot_choices([i.spec for i in layers], spec, option.key)
+            if picked is None:
+                continue
             cases.append(
                 (
                     f"option-{spec.id}-{option.key}",
-                    {spec.id: option.key},
+                    picked,
                     preview_inputs(layers)["texts"],
                     preview_inputs(layers)["photo"],
                 )
@@ -666,19 +702,29 @@ async def run_artwork_qa(
             preview_data.append(data)
         except (ValueError, OSError, KeyError, ModuleNotFoundError):
             checks.append(check("composition", False, f"Cannot compose {label}"))
-    base_layers = [item for item in layers if item.spec.role == "base_character"]
     for item in layers:
+        # A part is judged on its own member's base (the single character, or its group's).
+        base_layers = [
+            base
+            for base in layers
+            if base.spec.role == "base_character" and base.spec.group == item.spec.group
+        ]
         if not base_layers or not item.spec.role.startswith("part_"):
             continue
         for option in item.spec.options:
             try:
-                data = compose(
-                    [*base_layers, item],
-                    plan.canvas,
-                    choices={item.spec.id: option.key},
-                    texts={},
-                    photo="none",
-                )
+                if item.spec.group:
+                    tile = render_group([*base_layers, item], {item.spec.id: option.key})
+                    assert tile is not None
+                    data = png(tile)
+                else:
+                    data = compose(
+                        [*base_layers, item],
+                        plan.canvas,
+                        choices={item.spec.id: option.key},
+                        texts={},
+                        photo="none",
+                    )
                 key = content_key(data)
                 store.put(key, data)
                 previews.append(

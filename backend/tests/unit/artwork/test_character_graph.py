@@ -59,53 +59,95 @@ def character_plan():
     return plan
 
 
-def test_character_graph_probes_extraction_references_and_recolors():
-    plan = character_plan()
+def compiled(plan, text="Original SYNTHETIC character part"):
     prompts = PromptSetDraftV1(
-        prompts=[
-            dict(task_key=k, prompt="Original SYNTHETIC character part")
-            for k in generation_keys(plan)
-        ]
+        prompts=[dict(task_key=k, prompt=text) for k in generation_keys(plan)]
     )
-    graph = compile_task_graph(plan, prompts)
-    tasks = {t.task_key: t for t in graph.tasks}
+    return {t.task_key: t for t in compile_task_graph(plan, prompts).tasks}
+
+
+def test_character_graph_separates_with_muse_and_never_cuts_by_pixel_difference():
+    tasks = compiled(character_plan())
+    operations = {t.operation for t in tasks.values()}
+    assert not operations & {"region_mask", "base_cutout", "extract_overlay"}
+    assert not [k for k in tasks if k.startswith("probe-") or k.endswith(("-probe", "-mask"))]
+    assert "hair-region" not in tasks and "base-character-cutout" not in tasks
     # The drawn character is a text generation; the base used by every part is that
     # character made bald, so new hair never shows the old fringe.
     assert tasks["base-character-draft"].reference_task_keys == []
     assert tasks["base-character-master"].reference_task_keys == ["base-character-draft"]
     assert "bald" in tasks["base-character-master"].prompt.prompt
-    assert tasks["hair-region"].operation == "region_layer"
-    assert tasks["hair-region"].params["empty"] is True
-    assert "probe-hair" not in tasks
-    assert tasks["skin-region"].operation == "region_mask"
-    assert tasks["skin-region"].depends_on == ["base-character-master", "probe-skin"]
-    assert tasks["skin-region"].provider == "cpu"
-    assert tasks["skin-region"].budget_units == 0
-    assert tasks["base-character-cutout"].operation == "base_cutout"
-    assert tasks["skin-region"].output_role == "skin_region"
-    assert tasks["hair-braid-extract"].operation == "extract_overlay"
-    assert tasks["hair-braid"].depends_on == ["hair-braid-extract"]
+    # The base character: Muse separates it, code lifts it (the asset consumers expect).
+    separate = tasks["base-character-separate"]
+    assert separate.operation == "generate" and separate.provider == "muse"
+    assert separate.reference_task_keys == ["base-character-master"]
+    assert "flat pure #00FF00 green" in separate.prompt.prompt
+    base = tasks["base-character-normalize"]
+    assert base.operation == "separate_layer"
+    assert base.input_task_keys == ["base-character-separate", "base-character-master"]
+    assert base.params["shadow"] is False and "register_to" not in base.params
+    assert base.params["regenerate_task_key"] == "base-character-separate"
+    assert base.output_role == "asset" and base.layer_id == "character"
+    # A drawn option: its master edit, Muse keeps only that part, code lifts and registers
+    # it onto the base, then Gemini reviews it before the asset normalize.
+    master = tasks["hair-braid-master"]
+    assert master.reference_task_keys == ["base-character-master"]
+    separate = tasks["hair-braid-separate"]
+    assert separate.reference_task_keys == ["hair-braid-master"]
+    assert "keep only the hair (Braid)" in separate.prompt.prompt
+    assert separate.params["key_hex"] == "#00FF00" and separate.output_role == "separated"
+    layer = tasks["hair-braid-layer"]
+    assert layer.operation == "separate_layer"
+    assert layer.input_task_keys == [
+        "hair-braid-separate",
+        "hair-braid-master",
+        "base-character-master",
+    ]
+    assert layer.params["register_to"] == "base-character-master"
+    assert layer.params["shadow"] is False
+    assert layer.params["regenerate_task_key"] == "hair-braid-separate"
+    asset = tasks["hair-braid"]
+    assert asset.operation == "normalize" and asset.depends_on == ["hair-braid-layer"]
+    assert asset.params["part_review_of"] == "hair-braid-layer"
+    assert asset.params["regenerate_task_key"] == "hair-braid-master"
+    assert asset.params["regenerate_also"] == ["hair-braid-separate", "hair-braid-layer"]
     assert tasks["hair-braid-red"].depends_on == ["hair-braid"]
     assert tasks["hair-bob-red"].depends_on == ["hair-bob"]
+    # The master option of a layer is named like the others.
+    assert tasks["hair-bob-separate"].reference_task_keys == ["hair-master"]
+    assert tasks["hair-bob-layer"].input_task_keys[1] == "hair-master"
+    # Skin: one separated region, colours are recolors of it.
+    skin = tasks["skin-region-separate"]
+    assert skin.reference_task_keys == ["base-character-master"]
+    assert "keep only the visible face, ears, neck and hands" in skin.prompt.prompt
+    warm = tasks["skin-warm"]
+    assert warm.operation == "separate_layer"
+    assert warm.input_task_keys == ["skin-region-separate", "base-character-master"]
+    assert tasks["skin-deep"].operation == "recolor" and tasks["skin-deep"].depends_on == [
+        "skin-warm"
+    ]
     assert all(
-        t.output_box == tasks["base-character-normalize"].output_box
-        for t in graph.tasks
-        if t.operation == "normalize"
+        t.output_box == base.output_box for t in tasks.values() if t.operation == "normalize"
     )
-    for task in graph.tasks:
-        if task.operation == "generate" and task.task_key not in {
-            "base-character-master",
-            "base-character-draft",
-        }:
-            # Part edits reference the base; a hairstyle probe references its own edit.
+    for task in tasks.values():
+        if task.operation == "generate" and task.params.get("edit_part"):
+            # Part edits reference the base (the bald step references the drawn draft).
             expected = [task.params.get("probe_of") or "base-character-master"]
             assert task.reference_task_keys == expected
-            if task.params.get("probe_of"):
-                assert task.task_key.endswith("-probe")
-                assert task.params["probe_of"].endswith("-master")
             assert "Change ONLY" in task.prompt.prompt
             assert "reserved" not in task.prompt.prompt and "composition" not in task.prompt.prompt
     assert "Original SYNTHETIC character part" in tasks["hair-braid-master"].prompt.prompt
+    # Separation edits use the fixed prompt, never a Gemini draft.
+    assert "Original SYNTHETIC" not in tasks["hair-braid-separate"].prompt.prompt
+    assert not any(k.endswith("-separate") for k in generation_keys(character_plan()))
+
+
+def test_separation_key_follows_the_palette():
+    plan = character_plan()
+    plan.art_direction.palette = ["#22aa44", "#33cc55", "#118833"]
+    tasks = compiled(plan)
+    assert tasks["base-character-separate"].params["key_hex"] == "#FF00FF"
+    assert tasks["hair-braid-layer"].params["key_hex"] == "#FF00FF"
 
 
 def test_character_stack_repairs_boxes_and_keeps_noncharacters_unchanged():
@@ -119,7 +161,7 @@ def test_character_stack_repairs_boxes_and_keeps_noncharacters_unchanged():
     assert arrange_layers(original) is original
 
 
-def test_character_graph_is_lenient_with_too_many_options_and_wide_hair_zone():
+def test_character_graph_is_lenient_with_too_many_options():
     plan = character_plan()
     hair = plan.layers[2]
     extra = [
@@ -129,18 +171,13 @@ def test_character_graph_is_lenient_with_too_many_options_and_wide_hair_zone():
     plan.layers[2] = hair.model_copy(
         update={"options": [hair.options[0], *[type(hair.options[0])(**o) for o in extra]]}
     )
-    keys = generation_keys(plan)
-    prompts = PromptSetDraftV1(
-        prompts=[dict(task_key=k, prompt="Original SYNTHETIC character part") for k in keys]
-    )
-    graph = compile_task_graph(plan, prompts)  # no "cap exceeded" rejection
-    extracts = [t for t in graph.tasks if t.operation == "extract_overlay" and t.layer_id == "hair"]
-    assert len(extracts) == 6  # owner cap: at most 6 drawn hairstyles
-    zone = extracts[0].params["zone_box_normalized"]
-    assert zone["y"] == 0 and zone["h"] >= 0.7 and zone["w"] >= 0.9
+    tasks = compiled(plan)  # no "cap exceeded" rejection
+    layers = [t for t in tasks.values() if t.operation == "separate_layer" and t.layer_id == "hair"]
+    assert len(layers) == 6  # owner cap: at most 6 drawn hairstyles
+    assert len([k for k in tasks if k.startswith("hair-") and k.endswith("-separate")]) == 6
 
 
-def test_eyes_are_a_recolored_region_and_none_is_an_empty_layer():
+def test_region_colours_without_a_hex_are_dropped_and_none_is_an_empty_layer():
     plan = character_plan()
     box = dict(x=10, y=10, w=150, h=150)
     plan.layers += [
@@ -155,7 +192,8 @@ def test_eyes_are_a_recolored_region_and_none_is_an_empty_layer():
             default="brown",
             options=[
                 dict(key="brown", label="Brown", derivation="master"),
-                dict(key="blue", label="Blue", derivation="generate", prompt_intent="blue eyes"),
+                dict(key="blue", label="Blue", derivation="recolor", color_hex="#2e6db4"),
+                dict(key="green", label="Green", derivation="recolor"),
             ],
         ),
         LayerSpecV1(
@@ -175,104 +213,27 @@ def test_eyes_are_a_recolored_region_and_none_is_an_empty_layer():
     ]
     keys = generation_keys(plan)
     assert "eyes-master" not in keys and "glasses-master" not in keys
-    prompts = PromptSetDraftV1(
-        prompts=[dict(task_key=k, prompt="Original SYNTHETIC character part") for k in keys]
-    )
-    tasks = {t.task_key: t for t in compile_task_graph(plan, prompts).tasks}
-    assert tasks["probe-eyes"].operation == "generate"
-    assert tasks["eyes-region-layer"].depends_on == ["base-character-master", "eyes-region"]
+    tasks = compiled(plan)
+    assert tasks["eyes-region-separate"].reference_task_keys == ["base-character-master"]
+    assert tasks["eyes-brown"].operation == "separate_layer"
     assert tasks["eyes-blue"].operation == "recolor" and tasks["eyes-blue"].params["color_hex"]
+    assert "eyes-green" not in tasks  # no colour was given: dropped, never invented
     assert tasks["glasses-none-empty"].params["empty"] is True
+    assert tasks["glasses-none"].depends_on == ["glasses-none-empty"]
     assert tasks["glasses-round-master"].operation == "generate"
+    assert tasks["glasses-round-separate"].reference_task_keys == ["glasses-round-master"]
+    assert "keep only the glasses (Round)" in tasks["glasses-round-separate"].prompt.prompt
 
 
-def test_colour_only_hair_layer_gets_real_hairstyles():
-    from app.artwork.character_graph import HAIRSTYLES, ensure_hair_styles
-
-    layer = LayerSpecV1(
-        id="hair",
-        order=3,
-        type="choice",
-        label="Hair",
-        framing="box",
-        box=dict(x=10, y=10, w=150, h=150),
-        role="part_hair",
-        default="blond",
-        options=[
-            dict(key="blond", label="Blond", derivation="master", color_hex="#f0e68c"),
-            dict(key="black", label="Black", derivation="recolor", color_hex="#111111"),
-        ],
-    )
-    out = ensure_hair_styles(layer)
-    shapes = [o for o in out.options if o.derivation in {"master", "generate"}]
-    assert len(shapes) == len(HAIRSTYLES["neutral"]) >= 8
-    assert any(o.key == "buzz-black" and o.derivation == "recolor" for o in out.options)
-    assert out.default == HAIRSTYLES["neutral"][0][0]
-
-
-def test_each_hairstyle_gets_its_own_green_probe_mask():
+def test_hair_layer_without_enough_styles_is_not_padded_with_a_built_in_library():
     plan = character_plan()
-    keys = generation_keys(plan)
-    prompts = PromptSetDraftV1(
-        prompts=[dict(task_key=k, prompt="Original SYNTHETIC character part") for k in keys]
+    plan.layers[2] = plan.layers[2].model_copy(
+        update={"options": [plan.layers[2].options[0]], "default": "bob"}
     )
-    tasks = {t.task_key: t for t in compile_task_graph(plan, prompts).tasks}
-    extracts = [t for t in tasks.values() if t.operation == "extract_overlay"]
-    hair = [t for t in extracts if t.params["part_kind"] == "hair"]
-    assert hair
-    for extract in hair:
-        mask = extract.depends_on[-1]
-        assert mask.endswith("-mask") and tasks[mask].operation == "region_mask"
-        probe = tasks[mask].depends_on[1]
-        assert tasks[probe].reference_task_keys == [extract.params["regenerate_task_key"]]
-        assert extract.params["part_mask"] == "new"
-        assert extract.params["regenerate_also"] == [probe, mask]
-
-
-def test_hair_library_follows_the_recipient_and_prompts_are_neutral():
-    from app.artwork.character_graph import audience_kind, ensure_hair_styles
-
-    assert audience_kind("Dad Gifts for Men") == "masculine"
-    assert audience_kind("knitting gifts for women") == "feminine"
-    assert audience_kind("family") == "neutral"
-    layer = LayerSpecV1(
-        id="hair",
-        order=3,
-        type="choice",
-        label="Hair",
-        framing="box",
-        box=dict(x=10, y=10, w=150, h=150),
-        role="part_hair",
-        default="brown",
-        options=[dict(key="brown", label="Brown", derivation="master", color_hex="#6b4423")],
-    )
-    men = ensure_hair_styles(layer, "husband")
-    assert any(o.key == "buzz" for o in men.options)
-    assert all("her " not in (o.prompt_intent or "") for o in men.options)
-
-
-def test_hair_colours_drawn_as_separate_options_become_recolors():
-    from app.artwork.character_graph import ensure_hair_styles
-
-    layer = LayerSpecV1(
-        id="hair",
-        order=3,
-        type="choice",
-        label="Hair",
-        framing="box",
-        box=dict(x=10, y=10, w=150, h=150),
-        role="part_hair",
-        default="blond",
-        options=[dict(key="blond", label="Blond", derivation="master")]
-        + [
-            dict(key=k, label=k.title(), derivation="generate", prompt_intent=k + " hair")
-            for k in ("brown", "black", "light-brown", "red", "gray")
-        ],
-    )
-    out = ensure_hair_styles(layer, "gifts for women")
-    shapes = [o for o in out.options if o.derivation in {"master", "generate"}]
-    assert len(shapes) == 10
-    assert any(o.key == "pixie-black" and o.derivation == "recolor" for o in out.options)
+    tasks = compiled(plan)
+    assert [k for k in tasks if k.startswith("hair-") and k.endswith("-separate")] == [
+        "hair-bob-separate"
+    ]
 
 
 def test_part_edit_prompt_is_the_reviewed_gemini_draft_not_the_plan_concept():
@@ -317,3 +278,7 @@ def test_drawn_options_are_trimmed_with_their_colours_and_reviewed():
     ]
     assert normalizes and all(t.max_attempts == 3 for t in normalizes)
     assert all(t.params["regenerate_task_key"].endswith("-master") for t in normalizes)
+    assert all(
+        t.params["regenerate_also"] == [t.task_key + "-separate", t.params["part_review_of"]]
+        for t in normalizes
+    )

@@ -1,81 +1,17 @@
-"""General quality review of a layer plan draft against the source product structure.
+"""Structural review of a layer plan draft against the source product structure.
 
 The findings go back to Gemini as a repair request, so Gemini fixes its own plan.
-Nothing here is tied to one product: rules read only the source field structure
-(option counts, shape vs colour fields) and the plan's own layer roles. Messages carry
+Only objective structure is checked (unmapped source fields, layers hiding each other,
+missing subject or base layers); taste (option counts, colour vs shape) is left to Gemini.
+Rules read only the source field structure and the plan's own layer roles. Messages carry
 our rule text, source field keys and option keys only, never model prose.
 """
 
-from app.artwork.character_graph import COLOUR_WORDS as CHARACTER_COLOUR_WORDS
 from app.artwork.contracts import DraftLayerV1, LayerPlanDraftV1, NormBox
 from app.creative.context import IMAGE_FIELD_TYPES, TEXT_FIELD_TYPES, SourceFieldV1
 
 # Bump when the review rules change, so cached plans are re-planned.
-VERSION = "plan-review.v13"
-# Owner decision 2026-12-16: fewer, cleaner drawn options (colours stay recolors).
-MIN_SHAPES = 4
-MAX_SHAPES = 6
-# Generic colour words; an option named only after a colour is a colour, not a shape.
-COLOUR_WORDS = {
-    "black",
-    "white",
-    "gray",
-    "grey",
-    "silver",
-    "red",
-    "pink",
-    "orange",
-    "yellow",
-    "gold",
-    "golden",
-    "green",
-    "blue",
-    "navy",
-    "purple",
-    "violet",
-    "brown",
-    "beige",
-    "tan",
-    "cream",
-    "blond",
-    "blonde",
-    "platinum",
-    "auburn",
-    "ginger",
-    "copper",
-    "chestnut",
-    "hazel",
-    "light",
-    "dark",
-    "medium",
-    "ivory",
-    "olive",
-    "bronze",
-    "espresso",
-}
-ALL_COLOUR_WORDS = COLOUR_WORDS | CHARACTER_COLOUR_WORDS
-COLOUR_FIELD_HINTS = ("color", "colour", "skin", "tone", "shade")
-
-
-def is_colour_field(field: SourceFieldV1) -> bool:
-    key = field.key.casefold()
-    if key.endswith("_style"):
-        return False
-    return key.endswith("_variant") or any(hint in key for hint in COLOUR_FIELD_HINTS)
-
-
-def is_colour_key(key: str) -> bool:
-    words = [w for w in key.casefold().replace("_", "-").split("-") if w]
-    return bool(words) and all(w in ALL_COLOUR_WORDS or w.isdigit() for w in words)
-
-
-def drawn(layer: DraftLayerV1) -> list[str]:
-    """Drawn shapes only: options that carry a colour or a colour name are colours."""
-    return [
-        o.key
-        for o in layer.options
-        if o.derivation in {"master", "generate"} and not o.color_hex and not is_colour_key(o.key)
-    ]
+VERSION = "plan-review.v18"
 
 
 def covers_canvas(layer: DraftLayerV1) -> bool:
@@ -92,7 +28,7 @@ def hides_others(layer: DraftLayerV1) -> bool:
         and "overlay" not in role
         and "background" not in role
         and role != "base_character"
-        and role != "subject_choice"
+        and role not in {"subject_choice", "member_slot"}
         and not role.startswith("part_")
     )
 
@@ -116,7 +52,7 @@ def shared_spot_choices(draft: LayerPlanDraftV1) -> list[str]:
         and layer.box is not None
         and "overlay" not in layer.role.casefold()
         and "background" not in layer.role.casefold()
-        and layer.role != "base_character"
+        and layer.role not in {"base_character", "member_slot"}
         and not layer.role.startswith("part_")
     ]
     clashing: list[str] = []
@@ -139,6 +75,12 @@ def unmapped_fields(
     picker) renders that field.
     """
     covered = {layer.source_field for layer in draft.layers if layer.source_field}
+    # A member type's fields are rendered by its own layers as a whole (a part layer holds
+    # both a shape field and its colour field), once that type has layers.
+    planned = {layer.group for layer in draft.layers if layer.group}
+    for member in draft.member_types:
+        if member.key in planned:
+            covered |= set(member.source_fields)
     # Letters the buyer types are always rendered, never a choice of physical item.
     typed = {field.key for field in fields or [] if field.type in TEXT_FIELD_TYPES}
     covered |= set(draft.product_variant_fields) - typed
@@ -211,25 +153,6 @@ def _subject_issues(draft: LayerPlanDraftV1, modules: list[str]) -> list[str]:
     return issues
 
 
-def _colour_redraws(draft: LayerPlanDraftV1, fields: list[SourceFieldV1]) -> list[str]:
-    """A colour choice whose options are redrawn instead of recoloured from one master."""
-    colour_fields = {f.key for f in fields if is_colour_field(f) and not f.nested_keys}
-    flagged = [
-        layer.id
-        for layer in draft.layers
-        if layer.type.value == "choice"
-        and layer.source_field in colour_fields
-        and sum(o.derivation == "generate" for o in layer.options) >= 2
-    ]
-    if not flagged:
-        return []
-    return [
-        f"colour_only_generate: {', '.join(flagged[:4])} only change colour; use one master "
-        "(color_hex = the art's main colour the choice changes) plus recolor options with "
-        "color_hex, never redrawn options"
-    ]
-
-
 # Source field types that pick among words, not pictures.
 WORD_FIELD_TYPES = {"radio", "select"}
 
@@ -239,7 +162,7 @@ def _phrase_choices(draft: LayerPlanDraftV1, fields: list[SourceFieldV1]) -> lis
     by_key = {f.key: f for f in fields}
     flagged = []
     for layer in draft.layers:
-        if layer.type.value != "choice" or layer.role == "subject_choice":
+        if layer.type.value != "choice" or layer.role in {"subject_choice", "member_slot"}:
             continue
         field = by_key.get(layer.source_field or "")
         picks_words = field is not None and field.type in WORD_FIELD_TYPES and not field.nested_keys
@@ -260,6 +183,97 @@ def _phrase_choices(draft: LayerPlanDraftV1, fields: list[SourceFieldV1]) -> lis
     ]
 
 
+def group_issues(draft: LayerPlanDraftV1, modules: list[str] | None = None) -> list[str]:
+    """Member types (groups): each owns its base and parts; slots pick among the groups."""
+    layers = draft.layers
+    slots = [layer for layer in layers if layer.role == "member_slot"]
+    members = [layer for layer in layers if layer.group and layer.type.value != "text"]
+    issues: list[str] = []
+    if not slots and not members:
+        if modules and "member_groups" in modules:
+            issues.append(
+                "member_groups_missing: the buyer picks each member's type; give every type a "
+                "group (a base_character plus its part_<kind> layers, or for an animal one "
+                "part_body choice of whole animals), all with group, and add member_slot layers"
+            )
+        return issues
+    groups = sorted({layer.group for layer in members if layer.group})
+    for group in groups:
+        mine = [layer for layer in members if layer.group == group]
+        bases = [layer for layer in mine if layer.role == "base_character"]
+        parts = [
+            layer for layer in mine if layer.role.startswith("part_") and layer.role != "part_body"
+        ]
+        bodies = [layer for layer in mine if layer.role == "part_body"]
+        if len(bases) > 1:
+            issues.append(
+                f"group_base_count: group {group} has {len(bases)} base_character layers; "
+                "each person type has exactly one"
+            )
+        if parts and not bases:
+            issues.append(
+                f"part_without_base: group {group} has part_* layers but no base_character "
+                "layer; add exactly one image layer with role base_character and that group"
+            )
+        if not bases and not bodies:
+            issues.append(
+                f"group_empty: group {group} has no base_character and no part_body choice; "
+                "a person type needs a base_character, an animal type one part_body choice"
+            )
+        if bases and bodies:
+            issues.append(
+                f"group_mixed: group {group} has both a base_character and a part_body; split "
+                "person and animal types into separate groups"
+            )
+        counts: dict[str, int] = {}
+        for layer in mine:
+            if layer.role.startswith("part_"):
+                counts[layer.role] = counts.get(layer.role, 0) + 1
+        repeated = sorted(role for role, count in counts.items() if count > 1)
+        if repeated:
+            issues.append(
+                f"parts_not_per_person: group {group} has several {', '.join(repeated)} layers; "
+                "a group is one member, so it has one layer per part kind"
+            )
+    stray = [
+        layer.id
+        for layer in layers
+        if layer.role.startswith("part_") or layer.role == "base_character"
+        if not layer.group
+    ]
+    if stray:
+        issues.append(
+            f"part_group_missing: layers {', '.join(stray[:6])} need a group (the member type "
+            "they belong to) because the design has member types"
+        )
+    if not slots:
+        issues.append(
+            "member_slots_missing: add member_slot choice layers (a box each, options = the "
+            "group keys) so the buyer places each member"
+        )
+    slot_ids = {layer.id for layer in slots}
+    for slot in slots:
+        unknown = sorted(o.key for o in slot.options if o.key not in groups)
+        if unknown:
+            issues.append(
+                f"slot_option_unknown: {slot.id} offers {', '.join(unknown[:6])}, which are "
+                "not groups of any layer; its option keys must be group keys"
+            )
+        if slot.box is None:
+            issues.append(f"slot_box_missing: {slot.id} needs a box (where the member stands)")
+    named = [
+        layer.id
+        for layer in layers
+        if layer.type.value == "text" and layer.group and layer.group not in slot_ids
+    ]
+    if named:
+        issues.append(
+            f"name_group_unknown: text layers {', '.join(named[:6])} have a group that is not "
+            "a member_slot layer id; a name layer's group is the slot it names"
+        )
+    return issues
+
+
 def required_fields(fields: list[SourceFieldV1], idea_fields: list[str] | None) -> list[str]:
     """The real product's buyer-facing fields; the idea's fields when the source has none."""
     keys = [field.key for field in fields if field.type in BUYER_FIELD_TYPES]
@@ -272,13 +286,12 @@ def review_draft(
     modules: list[str] | None = None,
     max_subjects: int = 1,
     idea_fields: list[str] | None = None,
-    max_options: int = 0,
 ) -> list[str]:
     issues: list[str] = []
     missing = unmapped_fields(draft, required_fields(fields, idea_fields), fields)
     if missing:
         issues.append(
-            f"field_unmapped: personalization fields {', '.join(missing[:8])} are rendered by "
+            f"field_unmapped: personalization fields {', '.join(missing)} are rendered by "
             "no layer; every field the buyer fills or picks needs a layer whose source_field is "
             "that key (letters or digits become a text layer, other options a choice layer); "
             "only a field that chooses the physical item itself (material, base colour, size, "
@@ -316,12 +329,14 @@ def review_draft(
                 f"{max_subjects} photo layers (person_1 ...) in a layout balanced for each count"
             )
     parts = [layer for layer in draft.layers if layer.role.startswith("part_")]
+    grouped = any(layer.role == "member_slot" or layer.group for layer in draft.layers)
+    issues += group_issues(draft, modules)
     if modules and "character_parts" in modules and not parts:
         issues.append(
             "stacked_parts_missing: the profile says options swap parts of one drawn subject; "
             "use one base_character image layer and a part_<kind> choice layer per part field"
         )
-    if parts and draft.characters_in_base > 1:
+    if parts and not grouped and draft.characters_in_base > 1:
         # Each person needs their own part layers: one shared hair layer leaves the
         # others bald (the base is drawn bald and in a fitted underlayer).
         counts: dict[str, int] = {}
@@ -341,13 +356,12 @@ def review_draft(
                 "position (Left person hair ...), each option's prompt_intent naming that "
                 "person by position and changing only them"
             )
-    if parts and not any(layer.role == "base_character" for layer in draft.layers):
+    if parts and not grouped and not any(layer.role == "base_character" for layer in draft.layers):
         issues.append(
             "part_without_base: part_* layers are drawn onto one character; add exactly one "
             "image layer with role base_character (the fixed character) below them"
         )
     issues += _subject_issues(draft, modules or [])
-    issues += _colour_redraws(draft, fields)
     issues += _phrase_choices(draft, fields)
     covering = [layer.id for layer in draft.layers if hides_others(layer)]
     if len(covering) >= 2:
@@ -389,21 +403,6 @@ def review_draft(
             "whose options include every alternative; otherwise give each layer its own "
             "separate box"
         )
-    shape_counts = sorted(
-        (len(drawn(layer)) for layer in draft.layers if layer.type.value == "choice"),
-        reverse=True,
-    )
-    for field in fields:
-        if field.type not in IMAGE_FIELD_TYPES or is_colour_field(field):
-            continue
-        # A test budget (max_options) caps how many drawn options a layer may have.
-        wanted = min(field.option_count, MIN_SHAPES, max_options or MIN_SHAPES)
-        if field.option_count >= 3 and not any(count >= wanted for count in shape_counts):
-            issues.append(
-                f"shape_field_underused: source field {field.key} offers {field.option_count} "
-                f"different shapes; its layer needs {wanted} to {MAX_SHAPES} clearly different "
-                "drawn options (one master, the rest generate); colours of it stay recolor"
-            )
     for layer in draft.layers:
         glyphs = [o for o in layer.options if len(o.label.strip()) == 1 and o.label.isalnum()]
         if (
@@ -417,21 +416,4 @@ def review_draft(
                 "one generated image per letter"
             )
             continue
-        generated = [o.key for o in layer.options if o.derivation == "generate"]
-        colour_named = [
-            o.key
-            for o in layer.options
-            if o.derivation == "generate" and (o.color_hex or is_colour_key(o.key))
-        ]
-        if layer.role == "part_skin" and generated:
-            issues.append(
-                f"region_colour_drawn: layer {layer.id} changes only colour; use one master "
-                "and recolor options with color_hex, no generate"
-            )
-        elif len(colour_named) >= 2:
-            issues.append(
-                f"colours_drawn: layer {layer.id} options {', '.join(colour_named[:6])} are "
-                "colours; keep one drawn shape per style and make colours recolor with "
-                "color_hex (combo keys <style>-<colour>)"
-            )
     return issues

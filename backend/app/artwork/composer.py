@@ -12,7 +12,14 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-from app.artwork.contracts import Canvas, LayerSpecV1, TextWarpV1
+from app.artwork.contracts import Box, Canvas, LayerSpecV1, TextWarpV1
+from app.artwork.member_layout import (
+    MemberLayoutInput,
+    PlacedMember,
+    Rect,
+    _row_z_order,
+    layout_members,
+)
 
 FONT_DIR = Path(__file__).with_name("fonts")
 
@@ -55,6 +62,7 @@ class ComposeLayer:
     task_key: str | None = None
     # Asset ids behind ``asset`` and ``options`` (by option key, "" for the single asset).
     asset_ids: dict[str, str] = field(default_factory=dict)
+    scene_box: Box | None = None
 
 
 class PreviewInputs(TypedDict):
@@ -110,10 +118,17 @@ def sample_text(spec: LayerSpecV1) -> str:
 
 def preview_inputs(layers: list[ComposeLayer]) -> PreviewInputs:
     """Stable sample inputs, also reproducible from the exported manifest."""
+    choices = {
+        item.spec.id: item.spec.default or "" for item in layers if item.spec.type == "choice"
+    }
+    specs = {item.spec.id: item.spec for item in layers}
+    for slot in (item.spec for item in layers if item.spec.role == SLOT_ROLE):
+        # Each slot also fixes the options of its default member type's layers.
+        for member in group_stack(list(specs.values()), slot.default or ""):
+            if member.type == "choice":
+                choices[f"{slot.id}/{member.id}"] = member.default or ""
     return {
-        "choices": {
-            item.spec.id: item.spec.default or "" for item in layers if item.spec.type == "choice"
-        },
+        "choices": choices,
         "texts": {
             item.spec.id: sample_text(item.spec)[: item.spec.max_length]
             for item in layers
@@ -121,6 +136,87 @@ def preview_inputs(layers: list[ComposeLayer]) -> PreviewInputs:
         },
         "photo": "portrait" if any(item.spec.type == "photo" for item in layers) else "none",
     }
+
+
+SLOT_ROLE = "member_slot"
+
+
+def is_group_spec(spec: LayerSpecV1) -> bool:
+    """A member type's base or part: drawn only through a member_slot, never on its own."""
+    return bool(spec.group) and (spec.role == "base_character" or spec.role.startswith("part_"))
+
+
+def group_stack(specs: list[LayerSpecV1], group: str) -> list[LayerSpecV1]:
+    """One member type's layers, bottom to top."""
+    return sorted(
+        (spec for spec in specs if is_group_spec(spec) and spec.group == group),
+        key=lambda spec: spec.order,
+    )
+
+
+def slot_choices(
+    specs: list[LayerSpecV1], spec: LayerSpecV1, option_key: str
+) -> dict[str, str] | None:
+    """The choices that show ``option_key`` of ``spec``: a plain layer picks it directly; a
+    member type's layer needs a slot that offers that type. None when nothing can show it."""
+    if not is_group_spec(spec):
+        return {spec.id: option_key}
+    slot = next(
+        (s for s in specs if s.role == SLOT_ROLE and any(o.key == spec.group for o in s.options)),
+        None,
+    )
+    if slot is None or spec.group is None:
+        return None
+    return {slot.id: spec.group, f"{slot.id}/{spec.id}": option_key}
+
+
+def render_group(items: list["ComposeLayer"], picks: dict[str, str]) -> Image.Image | None:
+    """One member's stack in its standard frame: base first, then each part's picked option.
+
+    ``picks`` maps a layer id to its option key (the layer's default when missing)."""
+    frame: tuple[int, int] | None = None
+    tile: Image.Image | None = None
+    for item in sorted(items, key=lambda item: item.spec.order):
+        spec = item.spec
+        data = (
+            item.options.get(picks.get(spec.id) or spec.default or "")
+            if spec.type == "choice"
+            else item.asset
+        )
+        if data is None:
+            if frame is None:
+                box = spec.box
+                if item.scene_box is not None:
+                    frame = (item.scene_box.w, item.scene_box.h)
+                elif spec.framing == "box" and box:
+                    frame = (box.w, box.h)
+                if frame is not None:
+                    tile = Image.new("RGBA", frame)
+            continue  # an option without art (none) draws nothing
+        image = Image.open(BytesIO(data)).convert("RGBA")
+        if frame is None:
+            if item.scene_box is not None:
+                frame = image.size
+            else:
+                box = spec.box
+                size = (box.w, box.h) if spec.framing == "box" and box else None
+                if size is None:
+                    raise ValueError(f"group layer needs a box: {spec.id}")
+                frame = size
+            tile = Image.new("RGBA", frame)
+        if image.size != frame:
+            raise ValueError(f"incorrect layer dimensions: {spec.id}")
+        assert tile is not None
+        tile.alpha_composite(image)
+    return tile
+
+
+def place_in_slot(tile: Image.Image, slot: Box) -> tuple[Image.Image, tuple[int, int]]:
+    """Scale a member's frame into the slot box keeping its aspect, centred, bottom-aligned."""
+    scale = min(slot.w / tile.width, slot.h / tile.height)
+    width, height = max(1, round(tile.width * scale)), max(1, round(tile.height * scale))
+    scaled = tile.resize((width, height), Image.Resampling.LANCZOS)
+    return scaled, (slot.x + (slot.w - width) // 2, slot.y + slot.h - height)
 
 
 def synthetic_photo(kind: str) -> Image.Image:
@@ -268,11 +364,13 @@ def _arc_length(font: ImageFont.FreeTypeFont, size: int, text: str, spec: LayerS
     return float(sum(_advances(font, size, text, spec)))
 
 
-def text_font(spec: LayerSpecV1, text: str) -> tuple[ImageFont.FreeTypeFont, int]:
-    """The largest font size (up to max_font_px) whose text fits the box."""
+def text_font(
+    spec: LayerSpecV1, text: str, cap: int | None = None
+) -> tuple[ImageFont.FreeTypeFont, int]:
+    """The largest font size (up to max_font_px and cap) whose text fits the box."""
     assert spec.box is not None and spec.font_id is not None
     path = str(font_path(spec.font_id))
-    low, high = 1, min(spec.box.h, spec.max_font_px or spec.box.h)
+    low, high = 1, min(spec.box.h, spec.max_font_px or spec.box.h, cap or spec.box.h)
     best: tuple[ImageFont.FreeTypeFont, int] | None = None
     while low <= high:  # the extent grows with the size: binary search
         size = (low + high) // 2
@@ -317,17 +415,42 @@ def _block_extent(
     return max(w for w, _ in extents), height * (spec.warp.span() if spec.warp else 1.0)
 
 
+def _reference_text(spec: LayerSpecV1) -> str | None:
+    """The text the layer was designed for: its longest preset phrase, else its sample."""
+    if spec.presets:
+        return max(spec.presets, key=len)
+    return spec.sample_text or None
+
+
 def text_layout(spec: LayerSpecV1, text: str) -> tuple[ImageFont.FreeTypeFont, int, list[str]]:
-    """Font, size and lines: of the ways to break the text (up to max_lines), the one
-    with the largest letters that fit the box; fewer lines win a near tie."""
+    """Font, size and lines for the text; letters never get larger than the sample's.
+
+    A short value (two letters in a box lettered for a longer sample) would otherwise
+    grow to fill the box and look out of proportion to the art around it.
+    """
+    reference = _reference_text(spec)
+    cap = None
+    if reference and reference != text and spec.box is not None and spec.font_id is not None:
+        try:
+            cap = _fit_layout(spec, reference, None)[1]
+        except ValueError:
+            cap = None
+    return _fit_layout(spec, text, cap)
+
+
+def _fit_layout(
+    spec: LayerSpecV1, text: str, cap: int | None
+) -> tuple[ImageFont.FreeTypeFont, int, list[str]]:
+    """Of the ways to break the text (up to max_lines), the one with the largest letters
+    (up to cap) that fit the box; fewer lines win a near tie."""
     if (spec.max_lines or 1) <= 1 or " " not in text:
-        font, size = text_font(spec, text)
+        font, size = text_font(spec, text, cap)
         return font, size, [text]
     assert spec.box is not None and spec.font_id is not None
     path = str(font_path(spec.font_id))
     best: tuple[ImageFont.FreeTypeFont, int, list[str]] | None = None
     for lines in line_splits(text, spec.max_lines or 1):
-        low, high = 1, min(spec.box.h, spec.max_font_px or spec.box.h)
+        low, high = 1, min(spec.box.h, spec.max_font_px or spec.box.h, cap or spec.box.h)
         found: tuple[ImageFont.FreeTypeFont, int] | None = None
         while low <= high:
             size = (low + high) // 2
@@ -509,8 +632,29 @@ def compose(
 ) -> bytes:
     specs = {layer.spec.id: layer.spec for layer in layers}
     for key, value in choices.items():
-        if key not in specs or value not in {o.key for o in specs[key].options}:
+        if "/" in key:
+            # A part of the member type shown in a slot: "<slot>/<layer>" = option key.
+            slot_id, _, layer_id = key.partition("/")
+            member = specs.get(layer_id)
+            if (
+                slot_id not in specs
+                or specs[slot_id].role != SLOT_ROLE
+                or member is None
+                or not is_group_spec(member)
+                or value not in {o.key for o in member.options}
+            ):
+                raise ValueError("unknown choice")
+        elif key not in specs or (
+            value not in {o.key for o in specs[key].options}
+            and not (specs[key].role == SLOT_ROLE and value == "")  # an empty slot
+        ):
             raise ValueError("unknown choice")
+    by_id = {layer.spec.id: layer for layer in layers}
+
+    def slot_group(slot_id: str) -> str:
+        slot = by_id[slot_id].spec
+        return choices.get(slot_id, slot.default or "")
+
     for key, value in texts.items():
         if (
             key not in specs
@@ -524,7 +668,137 @@ def compose(
     if photo not in (None, "none", "portrait", "landscape"):
         raise ValueError("invalid synthetic photo")
     output = Image.new("RGBA", (canvas.width, canvas.height))
-    for item in sorted(layers, key=lambda item: item.spec.order):
+    ordered = sorted(layers, key=lambda item: item.spec.order)
+    placed_slots: dict[str, PlacedMember] = {}
+    slots_rendered = False
+    slot_layers = [
+        item for item in ordered if item.spec.role == SLOT_ROLE and item.spec.box is not None
+    ]
+    if slot_layers:
+        min_x = min(item.spec.box.x for item in slot_layers if item.spec.box is not None)
+        min_y = min(item.spec.box.y for item in slot_layers if item.spec.box is not None)
+        max_x = max(
+            item.spec.box.x + item.spec.box.w for item in slot_layers if item.spec.box is not None
+        )
+        max_y = max(
+            item.spec.box.y + item.spec.box.h for item in slot_layers if item.spec.box is not None
+        )
+        members_region = Rect(x=min_x, y=min_y, w=max_x - min_x, h=max_y - min_y)
+        slot_ids = {item.spec.id for item in slot_layers}
+        name_heights = [
+            item.spec.box.h
+            for item in ordered
+            if item.spec.type == "text"
+            and item.spec.group in slot_ids
+            and item.spec.box is not None
+        ]
+        gap_name = max(name_heights) if name_heights else None
+        group_scene_boxes: dict[str, Box] = {}
+        for m in layers:
+            if is_group_spec(m.spec) and m.spec.group and m.scene_box is not None:
+                if m.spec.role == "base_character" or m.spec.group not in group_scene_boxes:
+                    group_scene_boxes[m.spec.group] = m.scene_box
+        slot_anchors: dict[str, tuple[float, float]] = {}
+        if group_scene_boxes:
+            seen_default: set[str] = set()
+            for sl in sorted(
+                slot_layers, key=lambda s: (s.spec.box.x if s.spec.box else 0, s.spec.order)
+            ):
+                default_g = sl.spec.default or (sl.spec.options[0].key if sl.spec.options else "")
+                if default_g in group_scene_boxes and default_g not in seen_default:
+                    seen_default.add(default_g)
+                    sb = group_scene_boxes[default_g]
+                    slot_anchors[sl.spec.id] = (sb.x + sb.w / 2.0, float(sb.y + sb.h))
+                elif sl.spec.box is not None:
+                    slot_anchors[sl.spec.id] = (
+                        sl.spec.box.x + sl.spec.box.w / 2.0,
+                        float(sl.spec.box.y + sl.spec.box.h),
+                    )
+        layout_inputs: list[MemberLayoutInput] = []
+        enabled_slots: list[ComposeLayer] = []
+        for sl in slot_layers:
+            group = slot_group(sl.spec.id)
+            members = [m for m in layers if is_group_spec(m.spec) and m.spec.group == group]
+            if not group or not members:
+                continue
+            enabled_slots.append(sl)
+            base = next((m for m in members if m.spec.role == "base_character"), members[0])
+            base_bytes = (
+                base.asset
+                if base.asset is not None
+                else base.options.get(base.spec.default or "")
+                or next(iter(base.options.values()), None)
+            )
+            base_img = Image.open(BytesIO(base_bytes)).convert("RGBA") if base_bytes else None
+            if base_img is not None:
+                fw, fh = base_img.size
+                bbox = base_img.getbbox()
+                cbox = (
+                    Rect(x=bbox[0], y=bbox[1], w=bbox[2] - bbox[0], h=bbox[3] - bbox[1])
+                    if bbox is not None
+                    else Rect(x=0, y=0, w=fw, h=fh)
+                )
+            else:
+                fw, fh = (sl.spec.box.w, sl.spec.box.h) if sl.spec.box else (100, 100)
+                cbox = Rect(x=0, y=0, w=fw, h=fh)
+            scene = group_scene_boxes.get(group)
+            if scene is not None and (fw, fh) != (scene.w, scene.h):
+                # The member is drawn at its size in the scene (canvas pixels), not its crop's.
+                sx, sy = scene.w / fw, scene.h / fh
+                cbox = Rect(x=cbox.x * sx, y=cbox.y * sy, w=cbox.w * sx, h=cbox.h * sy)
+                fw, fh = scene.w, scene.h
+            layout_inputs.append(
+                MemberLayoutInput(slot_id=sl.spec.id, frame_w=fw, frame_h=fh, content_box=cbox)
+            )
+        if group_scene_boxes and layout_inputs:
+
+            def _slot_key(i: int) -> tuple[int, int]:
+                b = enabled_slots[i].spec.box
+                return (b.x if b is not None else 0, enabled_slots[i].spec.order)
+
+            ordered_enabled = sorted(range(len(enabled_slots)), key=_slot_key)
+            z_map = _row_z_order(ordered_enabled, 0)
+            for idx, sl in enumerate(enabled_slots):
+                # Members live in the scene's frame where Muse drew them: stacked full
+                # canvas like a single subject's layers, never moved or scaled by code.
+                name_item = next(
+                    (
+                        item
+                        for item in ordered
+                        if item.spec.type == "text"
+                        and item.spec.group == sl.spec.id
+                        and item.spec.box is not None
+                    ),
+                    None,
+                )
+                anchor_box = (
+                    name_item.spec.box if name_item and name_item.spec.box else sl.spec.box
+                )
+                ax = anchor_box.x + anchor_box.w / 2.0 if anchor_box else output.width / 2.0
+                ay = anchor_box.y + anchor_box.h / 2.0 if anchor_box else output.height / 2.0
+                placed_slots[sl.spec.id] = PlacedMember(
+                    slot_id=sl.spec.id,
+                    rect=Rect(x=0, y=0, w=output.width, h=output.height),
+                    z=z_map[idx],
+                    name_anchor_x=round(ax, 2),
+                    name_anchor_y=round(ay, 2),
+                )
+        else:
+            scene_floor = (
+                sum(ay for _, ay in slot_anchors.values()) / len(slot_anchors)
+                if group_scene_boxes and slot_anchors
+                else None
+            )
+            for p in layout_members(
+                members_region,
+                layout_inputs,
+                gap_name=gap_name,
+                max_scale=1.0 if group_scene_boxes else None,
+                floor_y=scene_floor,
+            ):
+                placed_slots[p.slot_id] = p
+
+    for item in ordered:
         spec = item.spec
         box = spec.box
         size = (
@@ -533,8 +807,42 @@ def compose(
             else output.size
         )
         xy = (box.x, box.y) if (spec.framing == "box" or spec.type == "photo") and box else (0, 0)
+        if is_group_spec(spec):
+            continue  # shown only inside a member slot
+        if spec.role == SLOT_ROLE:
+            if not slots_rendered and placed_slots:
+                slots_rendered = True
+                for placed in sorted(placed_slots.values(), key=lambda p: p.z):
+                    group = slot_group(placed.slot_id)
+                    members = [
+                        member
+                        for member in layers
+                        if is_group_spec(member.spec) and member.spec.group == group
+                    ]
+                    if not group or not members:
+                        continue
+                    picks = {
+                        key.partition("/")[2]: value
+                        for key, value in choices.items()
+                        if key.partition("/")[0] == placed.slot_id and "/" in key
+                    }
+                    tile = render_group(members, picks)
+                    if tile is not None:
+                        tw = max(1, round(placed.rect.w))
+                        th = max(1, round(placed.rect.h))
+                        scaled = tile.resize((tw, th), Image.Resampling.LANCZOS)
+                        output.alpha_composite(scaled, (round(placed.rect.x), round(placed.rect.y)))
+            continue
         if spec.type == "text":
             assert box is not None
+            if spec.group and spec.group in by_id and by_id[spec.group].spec.role == SLOT_ROLE:
+                if not slot_group(spec.group):
+                    continue  # the name of an empty slot
+                if spec.group in placed_slots:
+                    p = placed_slots[spec.group]
+                    nx = max(0, min(output.width - box.w, round(p.name_anchor_x - box.w / 2.0)))
+                    ny = max(0, min(output.height - box.h, round(p.name_anchor_y - box.h / 2.0)))
+                    box = Box(x=nx, y=ny, w=box.w, h=box.h)
             text = texts.get(spec.id, "")
             if not text:
                 continue

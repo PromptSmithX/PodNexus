@@ -59,9 +59,9 @@ class Settings(BaseSettings):
     # Test budget cap: 0 = unlimited. Env ARTWORK_MAX_OPTIONS_PER_LAYER.
     artwork_max_options_per_layer: int = Field(0, ge=0)
     # Gemini self-review + repair rounds for the Muse prompts; 0 disables the review.
-    artwork_prompt_review_rounds: int = Field(2, ge=0, le=5)
+    artwork_prompt_review_rounds: int = Field(0, ge=0, le=5)
     # Gemini originality review + plan revision rounds for layer options; 0 disables it.
-    artwork_option_review_rounds: int = Field(2, ge=0, le=5)
+    artwork_option_review_rounds: int = Field(0, ge=0, le=5)
     public_ui_url: str = "http://localhost:3000"
 
     app_env: str = "development"
@@ -72,6 +72,8 @@ class Settings(BaseSettings):
     muse_host_token_file: Path = Path("/run/muse-host/token")
     muse_provider: Literal["host", "mock"] = "host"
     muse_poll_deadline_seconds: float = Field(900, gt=0)
+    # How long a Muse job marked needs_review is watched before it counts as ambiguous.
+    muse_review_grace_seconds: float = Field(300, ge=0)
     crawl_live_enabled: bool = False
     crawl_default_concurrency: int = Field(1, ge=1)
     crawl_scheduler_enabled: bool = False
@@ -116,6 +118,10 @@ class Settings(BaseSettings):
     ai_max_images_per_idea: int = Field(2, ge=0)
     ai_max_attempts: int = Field(3, ge=1)
     ai_request_timeout_seconds: float = Field(60, gt=0)
+    # Gemini 3 thinking depth for the reasoning model (minimal/low/medium/high); None = default.
+    ai_reasoning_thinking_level: str | None = None
+    # Reasoning calls move to this model when the main one answers 503 (overloaded).
+    ai_reasoning_fallback_model: str | None = None
     workflow_scheduler_enabled: bool = False
     workflow_schedule_cron: str | None = None
     workflow_skip_photo_upload: bool = True

@@ -290,3 +290,29 @@ def test_free_span_stops_at_the_frame():
     assert left is not None and left > right  # the background runs on to the left
     textured = np.random.default_rng(0).integers(0, 255, (800, 1000, 3), dtype=np.uint8)
     assert text_measure.free_span(textured, found) == (None, None)
+
+
+def test_a_short_value_is_never_larger_than_the_sample():
+    from app.artwork.composer import text_layout
+
+    spec = LayerSpecV1.model_validate(
+        dict(
+            id="t",
+            order=1,
+            type="text",
+            label="Name",
+            framing="box",
+            box=dict(x=0, y=0, w=800, h=300),
+            max_length=12,
+            font_id="graduate-regular",
+            color="#000000",
+            role="personalization",
+            sample_text="ALEXANDRA",
+        )
+    )
+    sample = text_layout(spec, "ALEXANDRA")[1]
+    assert text_layout(spec, "AL")[1] <= sample
+    assert text_layout(spec, "ALEXANDRA JOHNSON")[1] <= sample
+    # no sample, no cap: the box decides
+    plain = spec.model_copy(update={"sample_text": None})
+    assert text_layout(plain, "AL")[1] > sample

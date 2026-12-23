@@ -265,3 +265,32 @@ async def test_submit_requeues_only_definite_pre_send_failure(db_session, rig, c
     await run(db_session, rig, Bridge())
     result = rig[0].get(f"/api/v1/image-generations/{created['id']}").json()
     assert result["status"] == expected
+
+
+@pytest.mark.parametrize("age_seconds,expected", [(30, "running"), (900, "ambiguous")])
+async def test_needs_review_is_watched_for_a_grace_then_ambiguous(
+    db_session, rig, age_seconds, expected
+):
+    updated = (utcnow() - timedelta(seconds=age_seconds)).isoformat().replace("+00:00", "Z")
+
+    class Review(MockProvider):
+        async def job(self, job_id):
+            return {"id": job_id, "status": "needs_review", "updated_at": updated}
+
+    item = ImageGeneration(
+        id=uuid4(),
+        prompt="example",
+        mode="text",
+        repeat=1,
+        status="running",
+        idempotency_key=str(uuid4()),
+        muse_job_ids=["job-1"],
+        poll_deadline_at=utcnow() + timedelta(seconds=600),
+    )
+    db_session.add(item)
+    generation_id = item.id
+    await run(db_session, rig, Review())
+    current = db_session.get(ImageGeneration, generation_id)
+    assert current.status == expected
+    if expected == "running":
+        assert current.available_at > utcnow()

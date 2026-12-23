@@ -51,7 +51,6 @@ def reviewer(script):
         payloads.append(payload)
         flagged = script.pop(0)
         return PromptReviewV1(
-            example_patterns=["red-white stripes", "palm trees"],
             reviews=[
                 {
                     "task_key": key,
@@ -59,7 +58,7 @@ def reviewer(script):
                     "checks": [
                         {
                             "criterion": name,
-                            "passed": not (key in flagged and name == "artwork_only_no_scene"),
+                            "passed": not (key in flagged and name == "no_contradiction"),
                             "evidence": "none" if key in flagged else "n/a: test",
                         }
                         for name in prompt_review.CRITERIA
@@ -78,8 +77,8 @@ async def run(monkeypatch, script, rounds=2):
     review, payloads = reviewer(script)
     calls = []
 
-    async def regenerate(flagged, previous, patterns):
-        calls.append((flagged, previous, patterns))
+    async def regenerate(flagged, previous):
+        calls.append((flagged, previous))
         return PromptSetDraftV1(
             prompts=[TaskPromptDraftV1(task_key=key, prompt="fixed " + key) for key in flagged]
         )
@@ -99,10 +98,9 @@ async def run(monkeypatch, script, rounds=2):
 async def test_flagged_prompt_is_repaired_merged_and_rereviewed(monkeypatch):
     issues = {KEYS[0]: ["Remove the beach background."]}
     outcome, calls, payloads = await run(monkeypatch, [issues, {}])
-    ((flagged, previous, patterns),) = calls
+    ((flagged, previous),) = calls
     assert previous == {KEYS[0]: {"prompt": "base text", "negative_constraints": []}}
-    assert patterns == ["red-white stripes", "palm trees"]
-    assert flagged[KEYS[0]][0].startswith("Criterion artwork_only_no_scene failed; evidence:")
+    assert flagged[KEYS[0]][0].startswith("Criterion no_contradiction failed; evidence:")
     assert flagged[KEYS[0]][1:] == issues[KEYS[0]]
     texts = {p.task_key: p.prompt for p in outcome.prompts.prompts}
     assert texts == {KEYS[0]: "fixed " + KEYS[0], KEYS[1]: "hair text"}
@@ -132,12 +130,13 @@ def test_ok_is_derived_from_checks_not_stated():
     lying = TaskReviewV1(
         task_key=KEYS[0],
         ok=True,
-        checks=[{"criterion": "concrete", "passed": False, "evidence": "none"}],
+        checks=[{"criterion": "no_contradiction", "passed": False, "evidence": "none"}],
     )
     assert lying.ok is False
     assert TaskReviewV1(task_key=KEYS[0], ok=True).ok is False
     passing = TaskReviewV1(
-        task_key=KEYS[0], checks=[{"criterion": "concrete", "passed": True, "evidence": "x"}]
+        task_key=KEYS[0],
+        checks=[{"criterion": "no_contradiction", "passed": True, "evidence": "x"}],
     )
     assert passing.ok is True
 
@@ -168,7 +167,7 @@ async def test_base_contradiction_is_sent_to_repair(monkeypatch):
     review, _ = reviewer([{}, {}])
     calls = []
 
-    async def regenerate(flagged, previous, patterns):
+    async def regenerate(flagged, previous):
         calls.append(flagged)
         return PromptSetDraftV1(
             prompts=[TaskPromptDraftV1(task_key=key, prompt="plain top") for key in flagged]
@@ -186,3 +185,7 @@ async def test_base_contradiction_is_sent_to_repair(monkeypatch):
     assert list(calls[0]) == [KEYS[0]]
     assert "no_contradiction" in calls[0][KEYS[0]][0]
     assert outcome.unresolved == {}
+
+
+def test_only_objective_criteria_are_reviewed():
+    assert prompt_review.CRITERIA == ("no_copied_text", "no_contradiction", "part_edit_scope")

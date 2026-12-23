@@ -8,23 +8,33 @@ from app.artwork.contracts import ArtDirectionV1, GenerationPromptV1, TaskPrompt
 from app.artwork.prompts.art_direction_v1 import PREFIX, VERSION
 from app.artwork.sanitize import clean_text, source_denylist
 
-PROMPT_VERSION = "task_prompts.v9+" + VERSION
+PROMPT_VERSION = "task_prompts.v10+" + VERSION
 SINGLE_DESIGN = "Exactly one single design, not a set, sheet or grid of variations."
+NO_COPIES = "No watermark, no copied text, logo or brand."
 # One-colour production (engraving, embossing): replaces the colour and background parts of
 # the general print-ready sentence.
 MONO_CONSTRAINTS = (
     "Single colour solid black artwork on a plain pure white background, no other colours, "
     "no gradients or fine hatching, exactly as it appears on the print area; no surrounding "
-    "product, mockup, table or real-world scene. No watermark, and no text, letters or "
-    "numbers unless the design described above includes them. Keep reserved photo and text "
-    "zones calm, empty and high contrast; any banner, plaque, ribbon or frame meant to hold "
-    "text is drawn as an outline only with an empty inside, never filled solid. " + SINGLE_DESIGN
+    "product, mockup, table or real-world scene. " + NO_COPIES + " No text, letters or "
+    "numbers unless the design described above includes them. " + SINGLE_DESIGN
 )
+# Print-ready artwork in the rendering style the description gives (no background colour
+# is forced: the art may fill the print area edge to edge).
+GENERAL_CONSTRAINTS = (
+    "Print-ready artwork exactly as it appears on the print area, in the rendering style "
+    "described above; no surrounding product, mockup or real-world scene. " + NO_COPIES
+)
+NO_OTHER_TEXT = " No text, letters or numbers unless the design described above includes them."
 KEEP = (
-    "Use the reference image as the exact base: same subject, same pose or arrangement, "
-    "same camera framing, same size and position in the frame, same objects, "
-    "same rendering style and colors. Change ONLY the {part}; every other pixel stays identical. "
+    "Use the reference image as the exact base: same subject, pose, framing, size, objects, "
+    "rendering style and colors. Change ONLY the {part}; every other pixel stays identical. "
     "Plain flat pure white background. No text unless the change below asks for it."
+)
+KEEP_IN_SCENE = (
+    "Use the reference image as the exact base: same scene, background, subjects, pose, "
+    "framing, size, objects, rendering style and colors. Change ONLY the {part}; every other "
+    "pixel stays identical. No text unless the change below asks for it."
 )
 
 
@@ -49,10 +59,9 @@ def _source_note(task: TaskSpecV1 | str) -> str:
     return (
         " "
         + order
-        + "Match the printed artwork's rendering style, viewpoint, crop and composition; "
-        "replace its pattern, motifs and colours with the design described. Ignore the real "
-        "scene around the product (real models, backgrounds, lighting) unless it is part of "
-        "the printed artwork. Do not copy any text, logo or brand."
+        + "Match the printed artwork's rendering style and viewpoint; the design itself is new, "
+        "as described. Ignore the real scene around the product (real models, backgrounds, "
+        "lighting)."
     )
 
 
@@ -78,8 +87,9 @@ def compile(
     if any(not clean_text(part, deny) for part in parts if part):
         raise ValueError("unsafe_generation_prompt")
     if isinstance(task, TaskSpecV1) and task.params.get("edit_part"):
+        template = KEEP_IN_SCENE if task.params.get("in_scene") else KEEP
         prompt = (
-            KEEP.format(part=str(task.params.get("part_kind", "specified part")))
+            template.format(part=str(task.params.get("part_kind", "specified part")))
             + " "
             + draft.prompt
         )
@@ -100,12 +110,13 @@ def compile(
                 PREFIX,
                 f"Style: {art_direction.style}. Palette: {', '.join(art_direction.palette)}.",
                 draft.prompt,
-                "Framed exactly as described above with the whole visible subject centered inside "
-                "the frame, "
+                "Framed as described above with the whole visible subject centered, "
                 + "".join(f"{note}, " for note in base_notes)
-                + "ONLY the subject(s) with NO surrounding wreath, NO border, NO arch, NO frame, "
-                "completely empty plain pure white background with no shadow (it is cut out later), "
-                "no watermark, no text unless described above." + _source_note(task),
+                + "ONLY the subject(s) on a completely empty plain pure white background, "
+                "no wreath, border or frame, no shadow (it is cut out later). "
+                + NO_COPIES
+                + " No text unless described above."
+                + _source_note(task),
             ]
         )
         return GenerationPromptV1(
@@ -120,12 +131,7 @@ def compile(
     direction = f"Style: {art_direction.style}." + (
         "" if mono else f" Palette: {', '.join(art_direction.palette)}."
     )
-    constraints = (
-        MONO_CONSTRAINTS
-        if mono
-        else "Print-ready artwork exactly as it appears on the print area, in the rendering style described above; no surrounding product, mockup, table or real-world scene unless the artwork depicts it. No watermark, and no text, letters or numbers unless the design described above includes them. Keep reserved photo and text zones calm, empty and high contrast. "
-        + SINGLE_DESIGN
-    )
+    constraints = MONO_CONSTRAINTS if mono else GENERAL_CONSTRAINTS + NO_OTHER_TEXT
     lettering = task.params.get("design_text") if isinstance(task, TaskSpecV1) else None
     if isinstance(lettering, list) and lettering and not mono:
         # A designer's mock-up: the sample text is lettered into the art (erased later).
@@ -134,22 +140,22 @@ def compile(
             for item in lettering
             if isinstance(item, dict) and item.get("text")
         )
-        constraints = constraints.replace(
-            "No watermark, and no text, letters or numbers unless the design described above "
-            "includes them. Keep reserved photo and text zones calm, empty and high contrast.",
-            "No watermark. Letter exactly these sample texts into the artwork, each once, "
-            f"spelled exactly: {samples}; place and style each as the description and the "
-            "example products show (on the surface made to carry it, in professional "
-            "lettering with a clear outline, following that surface's tilt or curve), large "
-            "and fully legible, and no other text. Keep reserved photo zones calm and empty.",
+        constraints = (
+            GENERAL_CONSTRAINTS
+            + f" Letter exactly these sample texts into the artwork, each once, spelled "
+            f"exactly: {samples}; place and style each as the description and the example "
+            "products show (on the surface made to carry it, in professional outlined "
+            "lettering following that surface's tilt or curve), large and fully legible, "
+            "and no other text."
         )
+    constraints += " " + SINGLE_DESIGN
     if isinstance(task, TaskSpecV1):
         if task.output_box:
             constraints += (
                 f" Composition with width-to-height aspect {task.output_box.w}:{task.output_box.h}."
             )
         if task.params.get("photo_guide"):
-            constraints += " The reference image is only a layout guide: each flat grey shape marks where a customer's photo is placed later. Keep every grey shape at exactly the same place and size as one empty flat grey area, and draw the artwork around it so it reads naturally as that photo's spot (for example the head or face of a drawn body, or a framed window). Replace the white with the artwork."
+            constraints += " The reference image is only a layout guide: each flat grey shape marks where a customer's photo is placed later. Keep every grey shape at exactly the same place and size as one empty flat grey area and draw the artwork around it so it reads naturally as that photo's spot (for example the face of a drawn body, or a framed window); the rest of the guide becomes the artwork."
         constraints += _source_note(task)
         if task.params.get("overlay"):
             constraints += " Use a plain flat #FFFFFF background for subsequent background removal."
@@ -160,6 +166,21 @@ def compile(
                 f" The scene shows {str(subject['intent']).rstrip('. ')}, large and clearly "
                 "visible, resting naturally where the example products show it, in the same "
                 "light as the scene, with its own natural cast shadow."
+            )
+        scene_slots = task.params.get("scene_slots")
+        if isinstance(scene_slots, list) and scene_slots:
+            bg_intent = str(task.params.get("background_intent") or "").strip()
+            slot_parts = [
+                f"on the {s.get('position', 'centre')}: {s.get('description', s.get('default_type', 'member'))}"
+                for s in scene_slots
+                if isinstance(s, dict)
+            ]
+            bg_note = f" Background: {bg_intent.rstrip('. ')}." if bg_intent else ""
+            constraints += (
+                f"{bg_note} Draw the complete scene with every member standing full body from "
+                "head to feet in their place, matching the scene lighting and style: "
+                + "; ".join(slot_parts)
+                + ". Do NOT draw any text, names, letters or numbers; leave clean space where text boxes are."
             )
         zones = task.params.get("reserved_zones")
         if isinstance(zones, list):

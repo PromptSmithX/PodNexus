@@ -90,7 +90,7 @@ export function Ideas() {
     <>
       <PageTitle
         title="Ý tưởng AI"
-        description="Concept gốc để nhân viên xem xét và chuyển sang phát triển thiết kế."
+        description="Xem trước và duyệt các ý tưởng thiết kế mới."
       />
       <IdeaFilters suppliers={suppliers.data ?? []} />
       {url.params.has("workflow_run_id") && (

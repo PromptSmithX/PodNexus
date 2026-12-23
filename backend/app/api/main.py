@@ -16,6 +16,7 @@ from app.api.artwork import router as artwork_router
 from app.api.auth import APISettings, AuthenticationNotConfigured, require_auth_configuration
 from app.api.automation import router as automation_router
 from app.api.development_runs import router as development_runs_router
+from app.api.face_swap import router as face_swap_router
 from app.api.ideas import router as ideas_router
 from app.api.images import router as images_router
 from app.api.intelligence import router as intelligence_router
@@ -147,6 +148,7 @@ def create_app() -> FastAPI:
     app.include_router(setup_router, prefix="/api/v1")
     app.include_router(artwork_router, prefix="/api/v1")
     app.include_router(automation_router, prefix="/api/v1")
+    app.include_router(face_swap_router, prefix="/api/v1")
     return app
 
 

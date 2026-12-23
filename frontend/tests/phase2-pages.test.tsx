@@ -177,6 +177,7 @@ describe("Phase 2 pages and flows (SYNTHETIC fixtures)", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("FIXTURE · SYNTHETIC");
 
+    fireEvent.click(screen.getByRole("button", { name: /Bộ lọc nâng cao/ }));
     fireEvent.change(screen.getByLabelText("Ghép phôi"), {
       target: { value: "exact_verified" },
     });

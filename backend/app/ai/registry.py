@@ -47,16 +47,24 @@ def build_providers(
     assert settings.gemini_api_key and settings.ai_vision_model and settings.ai_reasoning_model
     api_key = settings.gemini_api_key.get_secret_value()
 
-    def gemini(model: str) -> GeminiProvider:
+    def gemini(
+        model: str, thinking_level: str | None = None, fallback: str | None = None
+    ) -> GeminiProvider:
         return GeminiProvider(
             api_key=api_key,
             model=model,
             timeout_seconds=settings.ai_request_timeout_seconds,
+            thinking_level=thinking_level,
+            fallback_model=fallback,
         )
 
     image = MockProvider() if settings.ai_image_provider == "mock" else get_provider(settings)
     return Providers(
         gemini(settings.ai_vision_model),
-        gemini(settings.ai_reasoning_model),
+        gemini(
+            settings.ai_reasoning_model,
+            settings.ai_reasoning_thinking_level or None,
+            settings.ai_reasoning_fallback_model or None,
+        ),
         MuseImageProvider(image),
     )

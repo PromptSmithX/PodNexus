@@ -81,6 +81,11 @@ def validate_package_zip(data: bytes) -> PackageValidationV1:
             if sidecar["manifest_sha256"] != hashlib.sha256(manifest_bytes).hexdigest():
                 raise ValueError("manifest checksum mismatch")
             layers = []
+            packaged_ids = {
+                layer.folder: f"layer-{order}"
+                for order, layer in enumerate(manifest.layers, 1)
+                if layer.folder
+            }
             for order, layer in enumerate(manifest.layers, 1):
                 folder = root / "layers" / (layer.folder or "")
                 payload = dict(
@@ -90,7 +95,8 @@ def validate_package_zip(data: bytes) -> PackageValidationV1:
                     label=layer.label,
                     framing=layer.framing or "box",
                     box=layer.box,
-                    role="packaged",
+                    role=layer.role or "packaged",
+                    group=packaged_ids.get(layer.slot or "") or layer.group,
                     max_length=layer.maxLength,
                     font_id=layer.font,
                     color=layer.color,
@@ -110,7 +116,13 @@ def validate_package_zip(data: bytes) -> PackageValidationV1:
                 )
                 options: dict[str, bytes] = {}
                 asset = None
-                if layer.type == "choice":
+                if layer.groups:
+                    # A member slot: it has no files, its options are the member types.
+                    payload.update(
+                        options=[dict(key=g, label=g, derivation="generate") for g in layer.groups],
+                        default=layer.default,
+                    )
+                elif layer.type == "choice":
                     options = {p.stem: p.read_bytes() for p in sorted(folder.glob("*.png"))}
                     if not options or layer.default not in options:
                         raise ValueError("choice assets/default missing")
@@ -132,7 +144,14 @@ def validate_package_zip(data: bytes) -> PackageValidationV1:
                         list(fonts.glob("*.woff2")) or list(fonts.glob("*.ttf"))
                     ):
                         raise ValueError("licensed font files missing")
-                layers.append(ComposeLayer(LayerSpecV1.model_validate(payload), asset, options))
+                layers.append(
+                    ComposeLayer(
+                        LayerSpecV1.model_validate(payload),
+                        asset,
+                        options,
+                        scene_box=layer.sceneBox,
+                    )
+                )
             for mockup in manifest.mockups:
                 if not list((root / "mockups" / mockup.folder).glob("base.*")):
                     raise ValueError("mockup base missing")

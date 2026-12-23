@@ -193,6 +193,20 @@
         "framing": {
           "$ref": "#/$defs/Framing"
         },
+        "group": {
+          "anyOf": [
+            {
+              "maxLength": 48,
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Group"
+        },
         "id": {
           "maxLength": 48,
           "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
@@ -318,7 +332,8 @@
         "type",
         "label",
         "role",
-        "framing"
+        "framing",
+        "options"
       ],
       "title": "DraftLayerV1",
       "type": "object"
@@ -349,6 +364,46 @@
       ],
       "title": "MaskShape",
       "type": "string"
+    },
+    "MemberTypeV1": {
+      "additionalProperties": false,
+      "description": "One kind of member the buyer can pick (a person type or an animal type).",
+      "properties": {
+        "key": {
+          "maxLength": 48,
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "title": "Key",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "person",
+            "animal"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "source_fields": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Source Fields",
+          "type": "array"
+        }
+      },
+      "required": [
+        "key",
+        "label",
+        "kind"
+      ],
+      "title": "MemberTypeV1",
+      "type": "object"
     },
     "NormBox": {
       "additionalProperties": false,
@@ -410,6 +465,13 @@
       },
       "minItems": 1,
       "title": "Layers",
+      "type": "array"
+    },
+    "member_types": {
+      "items": {
+        "$ref": "#/$defs/MemberTypeV1"
+      },
+      "title": "Member Types",
       "type": "array"
     },
     "notes": {

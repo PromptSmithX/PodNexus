@@ -7,6 +7,7 @@ from uuid import UUID
 
 from pydantic import (
     BeforeValidator,
+    ConfigDict,
     Field,
     JsonValue,
     ValidationInfo,
@@ -178,6 +179,37 @@ def validate_options(options: list[ChoiceOptionV1], default: str | None) -> None
             raise ValueError("recolors require exactly one master")
 
 
+def repair_choice(d: dict[str, Any], *, draft: bool = True) -> None:
+    """Owner decision 2026-12-10: fix a choice's small slips in place (duplicate keys, a
+    default that is not an option, recolors without exactly one master)."""
+    options = d.get("options")
+    if not isinstance(options, list):
+        return
+    seen: set[str] = set()
+    unique = []
+    for option in options:
+        if hasattr(option, "model_dump"):
+            option = option.model_dump()
+        key = option.get("key") if isinstance(option, dict) else None
+        if key and key not in seen:
+            seen.add(key)
+            unique.append(dict(option))
+    for o in unique if draft else []:
+        # A recolor needs a target colour; without one the option is generated.
+        if o.get("derivation") == "recolor" and not o.get("color_hex"):
+            o["derivation"] = "generate"
+    if any(o.get("derivation") == "recolor" for o in unique):
+        masters = [o for o in unique if o.get("derivation") == "master"]
+        if len(masters) != 1:
+            for o in unique:
+                if o.get("derivation") == "master":
+                    o["derivation"] = "recolor"
+            unique[0]["derivation"] = "master"
+    d["options"] = unique
+    if unique and d.get("default") not in seen:
+        d["default"] = unique[0]["key"]
+
+
 class LayerSpecV1(Contract):
     id: Key
     order: int = Field(ge=1)
@@ -217,6 +249,17 @@ class LayerSpecV1(Contract):
     # Text the buyer picks from instead of typing (quotes, titles); the first is the default.
     presets: list[Preset] = Field(default_factory=list, max_length=MAX_PRESETS)
     role: str
+    # Member type this layer belongs to (a family-style product); for a text layer, the id
+    # of the member_slot layer it names. None = not part of any member group.
+    group: Key | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def repair_choice_slips(cls, data: Any) -> Any:
+        if isinstance(data, dict) and data.get("type") in ("choice", LayerType.CHOICE):
+            data = dict(data)
+            repair_choice(data, draft=False)
+        return data
 
     @model_validator(mode="after")
     def layer_rules(self) -> Self:
@@ -463,7 +506,17 @@ class ArtworkPlanV1(Contract):
         return self
 
 
+def _options_required(schema: dict[str, Any]) -> None:
+    # The model must state a choice's options (an empty list for other layers): an optional
+    # array is often left out by structured output, which leaves a choice with nothing.
+    required = schema.setdefault("required", [])
+    if "options" not in required:
+        required.append("options")
+
+
 class DraftLayerV1(Contract):
+    model_config = ConfigDict(json_schema_extra=_options_required)
+
     id: Key
     type: LayerType
     label: Label
@@ -486,6 +539,8 @@ class DraftLayerV1(Contract):
     prompt_intent: str | None = Field(None, min_length=1, max_length=600)
     # The idea personalization field key this layer renders (planning only, not exported).
     source_field: str | None = Field(None, max_length=80)
+    # Member type a layer belongs to (text name layer: the member_slot layer id it names).
+    group: Key | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -498,6 +553,10 @@ class DraftLayerV1(Contract):
             d["id"] = to_key(d["id"])
         if isinstance(d.get("default"), str):
             d["default"] = to_key(d["default"])
+        if isinstance(d.get("group"), str) and d["group"].strip():
+            d["group"] = to_key(d["group"])
+        else:
+            d.pop("group", None)
         if isinstance(d.get("options"), list):
             d["options"] = [
                 {**o, "key": to_key(o["key"])}
@@ -526,31 +585,10 @@ class DraftLayerV1(Contract):
             longest = max(len(p) for p in presets)
             if not isinstance(d.get("max_length"), int) or d["max_length"] < longest:
                 d["max_length"] = longest
-        options = d.get("options")
         if d.get("type") != "choice":
             d["options"] = []
-        elif isinstance(options, list):
-            seen: set[str] = set()
-            unique = []
-            for option in options:
-                key = option.get("key") if isinstance(option, dict) else None
-                if key and key not in seen:
-                    seen.add(key)
-                    unique.append(dict(option))
-            for o in unique:
-                # A recolor needs a target colour; without one the option is generated.
-                if o.get("derivation") == "recolor" and not o.get("color_hex"):
-                    o["derivation"] = "generate"
-            if any(o.get("derivation") == "recolor" for o in unique):
-                masters = [o for o in unique if o.get("derivation") == "master"]
-                if len(masters) != 1:
-                    for o in unique:
-                        if o.get("derivation") == "master":
-                            o["derivation"] = "recolor"
-                    unique[0]["derivation"] = "master"
-            d["options"] = unique
-            if unique and d.get("default") not in seen:
-                d["default"] = unique[0]["key"]
+        else:
+            repair_choice(d)
         return d
 
     @model_validator(mode="after")
@@ -566,6 +604,29 @@ class DraftLayerV1(Contract):
         return self
 
 
+class MemberTypeV1(Contract):
+    """One kind of member the buyer can pick (a person type or an animal type)."""
+
+    key: Key
+    label: Label
+    kind: Literal["person", "animal"]
+    # The source form's fields that choose this type's parts or look (each in exactly one type).
+    source_fields: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def repair_key(cls, data: Any) -> Any:
+        if isinstance(data, dict) and isinstance(data.get("key"), str):
+            return {**data, "key": to_key(data["key"])}
+        return data
+
+
+class MemberGroupDraftV1(Contract):
+    """The layers of one member type, planned in a call of their own."""
+
+    layers: list[DraftLayerV1] = Field(min_length=1)
+
+
 class LayerPlanDraftV1(Contract):
     concept_title: str
     art_direction: ArtDirectionV1
@@ -577,12 +638,50 @@ class LayerPlanDraftV1(Contract):
     # How many people (or animals) the base_character layer draws; each gets its own parts.
     # 0 when the design draws no people or animals (objects, scenery, lettering).
     characters_in_base: int = Field(1, ge=0, le=12)
+    # Member types of a family-style design (planned layer by layer per type).
+    member_types: list[MemberTypeV1] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def fill_slot_options(cls, data: Any) -> Any:
+        """A member slot offers exactly the member types the model chose; code writes that
+        list (and a valid default) instead of failing on a slot the model left half-filled."""
+        if not isinstance(data, dict) or not isinstance(data.get("layers"), list):
+            return data
+        types = [
+            (to_key(m["key"]), str(m.get("label") or m["key"])[:40])
+            for m in data.get("member_types") or []
+            if isinstance(m, dict) and isinstance(m.get("key"), str) and m["key"].strip()
+        ]
+        types = list(dict(types).items())
+        if not types:
+            return data
+        keys = [k for k, _ in types]
+        layers = []
+        for layer in data["layers"]:
+            if isinstance(layer, dict) and layer.get("role") == "member_slot":
+                default = layer.get("default")
+                default = to_key(default) if isinstance(default, str) else None
+                layer = {
+                    **layer,
+                    "type": "choice",
+                    "options": [
+                        {"key": k, "label": label, "derivation": "master" if i == 0 else "generate"}
+                        for i, (k, label) in enumerate(types)
+                    ],
+                    "default": default if default in keys else keys[0],
+                }
+            layers.append(layer)
+        return {**data, "layers": layers}
 
 
 class TaskPromptDraftV1(Contract):
     task_key: TaskKey
-    prompt: str = Field(min_length=1, max_length=1800)
-    negative_constraints: list[str] = Field(default_factory=list, max_length=12)
+    # Over-long answers are clipped, never rejected (one long list must not drop every prompt).
+    prompt: Annotated[str, _clip(1800), Field(min_length=1, max_length=1800)]
+    negative_constraints: Annotated[list[str], _first(12), Field(max_length=12)] = Field(
+        default_factory=list
+    )
     qa_expectations: list[str] = Field(default_factory=list)
 
 
@@ -631,10 +730,21 @@ class OptionReviewV1(Contract):
     options: Annotated[list[OptionCheckV1], _first(400)] = Field(default_factory=list)
 
 
+class OptionReplacementV1(Contract):
+    """A new original concept for one flagged option (or for a fixed layer as `_design`)."""
+
+    layer_key: ClippedKey
+    option_key: ClippedKey
+    new_key: ClippedKey
+    label: ClippedText
+    prompt_intent: ClippedText
+
+
+class OptionReplacementsV1(Contract):
+    replacements: Annotated[list[OptionReplacementV1], _first(400)] = Field(default_factory=list)
+
+
 class TaskOperation(StrEnum):
-    REGION_MASK = "region_mask"
-    BASE_CUTOUT = "base_cutout"
-    EXTRACT_OVERLAY = "extract_overlay"
     REGION_LAYER = "region_layer"
     GENERATE = "generate"
     NORMALIZE = "normalize"
@@ -840,6 +950,7 @@ class LayraLayerV0(Contract):
     framing: Framing | None = None
     default: Key | None = None
     box: Box | None = None
+    sceneBox: Box | None = None
     fit: Literal["cover", "contain"] | None = None
     maxLength: int | None = Field(None, ge=1, le=64)
     font: str | None = None
@@ -858,6 +969,12 @@ class LayraLayerV0(Contract):
     sampleText: str | None = Field(None, max_length=64)
     # Phrases the buyer picks from (a dropdown) instead of typing.
     presets: list[Preset] | None = Field(None, max_length=MAX_PRESETS)
+    # Member types: a member layer's type (group) and role, a member slot's member types
+    # (groups, no files of its own), and the slot (its folder) a name layer belongs to.
+    role: str | None = None
+    group: Key | None = None
+    groups: list[Key] | None = None
+    slot: Key | None = None
 
 
 class LayraMockupV0(Contract):

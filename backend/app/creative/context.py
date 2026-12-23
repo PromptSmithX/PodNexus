@@ -50,9 +50,12 @@ class SourceFieldV1(Contract):
 
 IMAGE_FIELD_TYPES = {"image_choice", "swatch", "select", "dropdown", "color"}
 TEXT_FIELD_TYPES = {"text", "textarea"}
-# Choice fields shown to the planner (text fields are always all shown).
+# Above this many choice fields the form is folded; every field is still shown, with
+# fewer example labels each so a long form stays compact.
 MAX_CHOICE_FIELDS = 12
 MAX_LABELS = 16
+# Example labels across all choice fields together.
+LABEL_BUDGET = 192
 # "Golden Retriever 3", "Long hair 6A": the variant number is not part of the kind.
 _VARIANT = re.compile(r"\s+\d+[A-Za-z]?$")
 
@@ -130,6 +133,9 @@ def source_fields(schema: object) -> list[SourceFieldV1]:
     members: dict[str, list[str]] = {}
     for key in by_key:
         members.setdefault(root(key), []).append(key)
+    roots = [k for k in members if k in by_key]
+    choice_roots = sum(1 for k in roots if str(by_key[k].get("type") or "") not in TEXT_FIELD_TYPES)
+    max_labels = max(4, min(MAX_LABELS, LABEL_BUDGET // max(1, choice_roots)))
     out: list[SourceFieldV1] = []
     for key, group in members.items():
         if key not in by_key:
@@ -143,7 +149,7 @@ def source_fields(schema: object) -> list[SourceFieldV1]:
         )
         own = _labels(field) if kind in IMAGE_FIELD_TYPES else []
         if not nested:
-            labels = own[:12]
+            labels = own[:max_labels]
         else:
             # The root's own labels (e.g. Dog, Cat), then the final lists (not the group
             # pickers in between) taken in turn, so every branch is represented.
@@ -154,11 +160,11 @@ def source_fields(schema: object) -> list[SourceFieldV1]:
                 if m not in parents and str(by_key[m].get("type") or "") in IMAGE_FIELD_TYPES
             ]
             labels = own[:4]
-            while any(leaves) and len(labels) < MAX_LABELS * 3:
+            while any(leaves) and len(labels) < max_labels * 3:
                 for queue in leaves:
                     if queue:
                         labels.append(queue.pop(0))
-            labels = list(dict.fromkeys(labels))[:MAX_LABELS]
+            labels = list(dict.fromkeys(labels))[:max_labels]
         out.append(
             SourceFieldV1(
                 key=key[:60],
@@ -168,10 +174,8 @@ def source_fields(schema: object) -> list[SourceFieldV1]:
                 nested_keys=[k[:60] for k in nested],
             )
         )
-    # Every text field, and the first choice fields up to the cap.
-    choices = [f for f in out if f.type not in TEXT_FIELD_TYPES][:MAX_CHOICE_FIELDS]
-    keep = {id(f) for f in choices} | {id(f) for f in out if f.type in TEXT_FIELD_TYPES}
-    return [f for f in out if id(f) in keep]
+    # Every field: one dropped here is one the planner can never give a layer.
+    return out
 
 
 class CreativeContext(Contract):

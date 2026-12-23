@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "POD Intelligence Studio",
-    "description": "Foundation contracts; business endpoints return 501 until M1–M3.",
+    "description": "Foundation contracts; business endpoints return 501 until M1\u2013M3.",
     "version": "0.1.0"
   },
   "paths": {
@@ -7504,6 +7504,524 @@
           }
         }
       }
+    },
+    "/api/v1/face-templates": {
+      "post": {
+        "summary": "Create Or Redraw Face Template",
+        "operationId": "create_or_redraw_face_template_api_v1_face_templates_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FaceTemplateCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FaceTemplateItem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/face-templates/{product_id}": {
+      "get": {
+        "summary": "Get Face Template",
+        "operationId": "get_face_template_api_v1_face_templates__product_id__get",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Product Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FaceTemplateItem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/face-templates/{template_id}/template": {
+      "get": {
+        "summary": "Get Face Template Image",
+        "operationId": "get_face_template_image_api_v1_face_templates__template_id__template_get",
+        "parameters": [
+          {
+            "name": "template_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Template Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/face-templates/{template_id}/mockup-base": {
+      "get": {
+        "summary": "Get Face Template Mockup Base",
+        "operationId": "get_face_template_mockup_base_api_v1_face_templates__template_id__mockup_base_get",
+        "parameters": [
+          {
+            "name": "template_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Template Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/face-swaps": {
+      "post": {
+        "summary": "Create Face Swap",
+        "operationId": "create_face_swap_api_v1_face_swaps_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_create_face_swap_api_v1_face_swaps_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FaceSwapItem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "summary": "List Face Swaps",
+        "operationId": "list_face_swaps_api_v1_face_swaps_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 25,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_FaceSwapItem_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/face-swaps/{face_swap_id}": {
+      "get": {
+        "summary": "Get Face Swap",
+        "operationId": "get_face_swap_api_v1_face_swaps__face_swap_id__get",
+        "parameters": [
+          {
+            "name": "face_swap_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Face Swap Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FaceSwapItem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/face-swaps/{face_swap_id}/retry": {
+      "post": {
+        "summary": "Retry Face Swap",
+        "operationId": "retry_face_swap_api_v1_face_swaps__face_swap_id__retry_post",
+        "parameters": [
+          {
+            "name": "face_swap_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Face Swap Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FaceSwapItem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/face-swaps/{face_swap_id}/print": {
+      "get": {
+        "summary": "Get Face Swap Print",
+        "operationId": "get_face_swap_print_api_v1_face_swaps__face_swap_id__print_get",
+        "parameters": [
+          {
+            "name": "face_swap_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Face Swap Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/face-swaps/{face_swap_id}/white": {
+      "get": {
+        "summary": "Get Face Swap White",
+        "operationId": "get_face_swap_white_api_v1_face_swaps__face_swap_id__white_get",
+        "parameters": [
+          {
+            "name": "face_swap_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Face Swap Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/face-swaps/{face_swap_id}/mockup": {
+      "get": {
+        "summary": "Get Face Swap Mockup",
+        "operationId": "get_face_swap_mockup_api_v1_face_swaps__face_swap_id__mockup_get",
+        "parameters": [
+          {
+            "name": "face_swap_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Face Swap Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/face-swaps/{face_swap_id}/face": {
+      "get": {
+        "summary": "Get Face Swap Face",
+        "operationId": "get_face_swap_face_api_v1_face_swaps__face_swap_id__face_get",
+        "parameters": [
+          {
+            "name": "face_swap_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Face Swap Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/face-swaps/product-images/{image_id}/content": {
+      "get": {
+        "summary": "Get Product Image Content",
+        "operationId": "get_product_image_content_api_v1_face_swaps_product_images__image_id__content_get",
+        "parameters": [
+          {
+            "name": "image_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Image Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -8375,14 +8893,11 @@
         "properties": {
           "choices": {
             "patternProperties": {
-              "^[a-z0-9]+(-[a-z0-9]+)*$": {
+              "^[a-z0-9]+(-[a-z0-9]+)*(/[a-z0-9]+(-[a-z0-9]+)*)?$": {
                 "type": "string",
                 "maxLength": 48,
-                "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+                "pattern": "^([a-z0-9]+(-[a-z0-9]+)*)?$"
               }
-            },
-            "propertyNames": {
-              "maxLength": 48
             },
             "type": "object",
             "title": "Choices"
@@ -8495,6 +9010,74 @@
         "title": "ArtworkStackMockupV1",
         "description": "The layer-stack mockup: template.json plus the asset id of each template file."
       },
+      "ArtworkStackSlotV1": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 48,
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "title": "Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "box": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Box"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "anchor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SlotAnchorV1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "default_group": {
+            "type": "string",
+            "maxLength": 48,
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "title": "Default Group"
+          },
+          "groups": {
+            "items": {
+              "type": "string",
+              "maxLength": 48,
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+            },
+            "type": "array",
+            "title": "Groups"
+          },
+          "name_layer_ids": {
+            "items": {
+              "type": "string",
+              "maxLength": 48,
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+            },
+            "type": "array",
+            "title": "Name Layer Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "default_group",
+          "groups"
+        ],
+        "title": "ArtworkStackSlotV1",
+        "description": "A place where the buyer puts one member: its member types and its name layers."
+      },
       "ArtworkStackV1": {
         "properties": {
           "plan_id": {
@@ -8511,6 +9094,42 @@
             },
             "type": "array",
             "title": "Layers"
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/ArtworkStackSlotV1"
+            },
+            "type": "array",
+            "title": "Slots"
+          },
+          "min_members": {
+            "type": "integer",
+            "title": "Min Members",
+            "default": 1
+          },
+          "members_region": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Box"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "group_content_boxes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Box"
+            },
+            "type": "object",
+            "title": "Group Content Boxes"
+          },
+          "group_scene_boxes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Box"
+            },
+            "type": "object",
+            "title": "Group Scene Boxes"
           },
           "fonts": {
             "additionalProperties": {
@@ -8585,7 +9204,7 @@
           "depends_on": {
             "items": {
               "type": "string",
-              "maxLength": 48,
+              "maxLength": 120,
               "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
             },
             "type": "array",
@@ -9389,6 +10008,67 @@
           "WAITING_LAYRA_IMPORT"
         ],
         "title": "BlockerCode"
+      },
+      "Body_create_face_swap_api_v1_face_swaps_post": {
+        "properties": {
+          "face": {
+            "type": "string",
+            "format": "binary",
+            "contentMediaType": "application/octet-stream",
+            "title": "Face"
+          },
+          "product_image_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Image Id"
+          },
+          "product_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Id"
+          },
+          "options": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Options"
+          },
+          "name_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "face"
+        ],
+        "title": "Body_create_face_swap_api_v1_face_swaps_post"
       },
       "Body_create_generation_api_v1_image_generations_post": {
         "properties": {
@@ -11261,6 +11941,280 @@
           "failed"
         ],
         "title": "ExtractionStatus"
+      },
+      "FaceSwapItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Product Id"
+          },
+          "product_image_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Product Image Id"
+          },
+          "template_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "reference_ready": {
+            "type": "boolean",
+            "title": "Reference Ready",
+            "default": false
+          },
+          "options": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Options"
+          },
+          "name_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name Text"
+          },
+          "gemini_prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gemini Prompt"
+          },
+          "target_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Note"
+          },
+          "image_generation_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Generation Id"
+          },
+          "output_count": {
+            "type": "integer",
+            "title": "Output Count",
+            "default": 0
+          },
+          "print_ready": {
+            "type": "boolean",
+            "title": "Print Ready",
+            "default": false
+          },
+          "mockup_ready": {
+            "type": "boolean",
+            "title": "Mockup Ready",
+            "default": false
+          },
+          "print_meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Print Meta"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "product_id",
+          "product_image_id",
+          "status",
+          "created_at"
+        ],
+        "title": "FaceSwapItem"
+      },
+      "FaceTemplateCreate": {
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Product Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "product_id"
+        ],
+        "title": "FaceTemplateCreate"
+      },
+      "FaceTemplateItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Product Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "options": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Options",
+            "default": []
+          },
+          "text_fields": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Text Fields",
+            "default": []
+          },
+          "canvas": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canvas"
+          },
+          "mockup_status": {
+            "type": "string",
+            "title": "Mockup Status",
+            "default": "none"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "product_id",
+          "status",
+          "created_at"
+        ],
+        "title": "FaceTemplateItem"
       },
       "FieldDiagnostic": {
         "properties": {
@@ -13678,6 +14632,19 @@
           "role": {
             "type": "string",
             "title": "Role"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 48,
+                "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
           }
         },
         "additionalProperties": false,
@@ -13848,6 +14815,16 @@
             "title": "Default"
           },
           "box": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Box"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sceneBox": {
             "anyOf": [
               {
                 "$ref": "#/components/schemas/Box"
@@ -14069,6 +15046,59 @@
               }
             ],
             "title": "Presets"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 48,
+                "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
+          },
+          "groups": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "maxLength": 48,
+                  "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Groups"
+          },
+          "slot": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 48,
+                "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slot"
           }
         },
         "additionalProperties": false,
@@ -15994,6 +17024,47 @@
           "has_more"
         ],
         "title": "Page[EvidenceItem]"
+      },
+      "Page_FaceSwapItem_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FaceSwapItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "has_more": {
+            "type": "boolean",
+            "title": "Has More"
+          },
+          "limit": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "default": 25
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor",
+          "has_more"
+        ],
+        "title": "Page[FaceSwapItem]"
       },
       "Page_GenerationItem_": {
         "properties": {
@@ -19850,6 +20921,25 @@
         ],
         "title": "SizeVariant"
       },
+      "SlotAnchorV1": {
+        "properties": {
+          "x": {
+            "type": "number",
+            "title": "X"
+          },
+          "y": {
+            "type": "number",
+            "title": "Y"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "x",
+          "y"
+        ],
+        "title": "SlotAnchorV1"
+      },
       "SnapshotItem": {
         "properties": {
           "price": {
@@ -21011,9 +22101,6 @@
       "TaskOperation": {
         "type": "string",
         "enum": [
-          "region_mask",
-          "base_cutout",
-          "extract_overlay",
           "region_layer",
           "generate",
           "normalize",

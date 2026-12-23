@@ -223,7 +223,12 @@ def test_swapped_subject_is_drawn_in_the_scene_and_separated():
         role="subject_choice",
         options=[
             ChoiceOptionV1(key="golden", label="Golden Retriever", derivation="master"),
-            ChoiceOptionV1(key="tabby", label="Tabby Cat", derivation="generate"),
+            ChoiceOptionV1(
+                key="tabby",
+                label="Tabby Cat",
+                derivation="generate",
+                prompt_intent="a sleepy striped cat curled up",
+            ),
         ],
         default="golden",
     )
@@ -270,6 +275,13 @@ def test_swapped_subject_is_drawn_in_the_scene_and_separated():
     tabby_sep = tasks["pet-tabby-separate"]
     assert tabby_sep.reference_task_keys == ["pet-tabby-master"]
     assert "Tabby Cat" in tabby_sep.prompt.prompt
+    # Separation names only the option label; the swap edit may use its concept.
+    assert "sleepy" not in tabby_sep.prompt.prompt
+    assert "sleepy" in swap.prompt.prompt
+    assert tabby_sep.prompt.prompt_version == "subject-separate.v3"
+    # A separation drawn again gets one firmer sentence (the executor appends it).
+    assert "repaint" in tabby_sep.params["retry_suffix"]
+    assert "Tabby Cat" in tabby_sep.params["retry_suffix"]
     tabby = tasks["pet-tabby"]
     assert tabby.operation == "separate_layer"
     assert tabby.input_task_keys == ["pet-tabby-separate", "pet-tabby-master"]

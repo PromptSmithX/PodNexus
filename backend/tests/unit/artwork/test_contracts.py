@@ -66,10 +66,6 @@ def test_geometry_and_stroke_bounds(model, data):
         lambda p: p["layers"][1].update(id="background"),
         lambda p: p["layers"][1].update(order=4),
         lambda p: p["layers"][0].update(options=[]),
-        lambda p: p["layers"][0].update(default="missing"),
-        lambda p: p["layers"][0]["options"][1].update(key="sage"),
-        lambda p: p["layers"][0]["options"][0].update(derivation="recolor"),
-        lambda p: p["layers"][0]["options"][1].update(derivation="master"),
         lambda p: p["layers"][1].update(box=None),
         lambda p: p["layers"][1].update(fit=None),
         lambda p: p["layers"][1].update(mask_shape=None),
@@ -257,10 +253,11 @@ def test_draft_restrictions(plan_data):
             concept_title="Original idea", art_direction=plan_data["art_direction"], layers=[draft]
         )
     )
-    with pytest.raises(ValidationError):
-        TaskPromptDraftV1(
-            task_key="master", prompt="English artwork", negative_constraints=["x"] * 13
-        )
+    # Over-long prompt lists are clipped, not rejected.
+    clipped = TaskPromptDraftV1.model_validate(
+        dict(task_key="master", prompt="English artwork", negative_constraints=["x"] * 13)
+    )
+    assert len(clipped.negative_constraints) == 12
 
 
 @pytest.mark.parametrize(

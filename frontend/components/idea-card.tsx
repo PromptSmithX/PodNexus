@@ -12,6 +12,7 @@ import {
   type ArtworkFeed,
 } from "./idea-artwork-feed";
 import { FixtureBanner, unknown } from "./phase2-common";
+import { AdvancedToggle } from "./ui/advanced-toggle";
 
 export function handleIdeaGridKeyDown(
   event: KeyboardEvent<HTMLDivElement>,
@@ -67,70 +68,85 @@ export function IdeaCard({
       data-idea-id={idea.id}
       tabIndex={0}
       aria-label={idea.title_en ?? idea.id}
-      className="panel space-y-3 focus-visible:outline-2"
+      className="panel flex flex-col gap-3 p-4 transition-shadow hover:shadow-md focus-visible:outline-2"
     >
       <FixtureBanner origin={idea.data_origin} />
-      {artwork?.preview ? (
-        <ArtworkFeedPreview asset={artwork.preview} />
-      ) : artwork?.plan ? (
-        <div className="flex aspect-square items-center justify-center rounded bg-neutral-100">
-          Artwork: {artwork.plan.status} · Chưa có bản ghép QA
-        </div>
-      ) : idea.concept_visual?.status === "succeeded" &&
-        idea.concept_visual.output_index !== null ? (
-        <StoredVisual
-          generationId={idea.concept_visual.image_generation_id}
-          index={idea.concept_visual.output_index}
-          title={idea.title_en ?? "Concept"}
-        />
-      ) : (
-        <div className="flex aspect-square items-center justify-center rounded bg-neutral-100">
-          Chưa có concept mockup
-        </div>
+
+      <Link
+        href={`/ideas/${idea.id}`}
+        className="block overflow-hidden rounded-xl bg-[#f1f3f6]"
+      >
+        {artwork?.preview ? (
+          <ArtworkFeedPreview asset={artwork.preview} />
+        ) : idea.concept_visual?.status === "succeeded" &&
+          idea.concept_visual.output_index !== null ? (
+          <StoredVisual
+            generationId={idea.concept_visual.image_generation_id}
+            index={idea.concept_visual.output_index}
+            title={idea.title_en ?? "Concept"}
+          />
+        ) : (
+          <div className="flex aspect-square items-center justify-center px-4 text-center text-xs text-[#8a93a2]">
+            Chưa có ảnh xem trước
+          </div>
+        )}
+      </Link>
+
+      <div className="flex items-start justify-between gap-2">
+        <h2 className="line-clamp-2 text-sm font-semibold leading-snug text-[#14181f]">
+          <Link className="hover:text-[#4f46e5]" href={`/ideas/${idea.id}`}>
+            {idea.title_en ?? "Ý tưởng chưa có tiêu đề"}
+          </Link>
+        </h2>
+        <Badge status={idea.review_status} />
+      </div>
+
+      {idea.target?.niche && (
+        <p className="text-xs text-[#5f6672]">{idea.target.niche}</p>
       )}
-      <h2 className="font-semibold">
-        <Link className="text-link" href={`/ideas/${idea.id}`}>
-          {idea.title_en ?? "Ý tưởng chưa có tiêu đề"}
-        </Link>
-      </h2>
-      <p className="text-sm">
-        {idea.target?.niche ?? unknown} ·{" "}
-        {idea.target?.occasion.join(", ") || unknown}
-      </p>
-      <p>
-        {idea.blank_summary?.supplier_code ?? unknown} ·{" "}
-        {idea.blank_summary?.sku ?? unknown} ·{" "}
-        {idea.blank_summary?.material ?? unknown}
-      </p>
-      <ArtworkFeedSummary artwork={artwork} />
-      <Badge status={idea.match_status} />
-      <p className="text-xs">
-        Cá nhân hóa:{" "}
-        {idea.personalization_summary
-          ? `${idea.personalization_summary.field_count} trường · lặp tối đa ${idea.personalization_summary.max_repeat ?? unknown}`
-          : unknown}
-      </p>
-      <p className="text-xs">
-        Độ phức tạp: {idea.complexity ?? unknown} · QA:{" "}
-        {idea.qa_status ?? unknown}
-      </p>
-      <Badge status={idea.pipeline_status} />{" "}
-      <Badge status={idea.review_status} />
-      <label className="flex gap-2 text-sm">
-        <input
-          type="checkbox"
-          checked={checked}
-          disabled={!selectable}
-          onChange={(e) => onToggle(e.target.checked)}
+
+      <div className="mt-auto space-y-2.5 pt-1">
+        <label className="flex items-center gap-2 text-xs text-[#5f6672]">
+          <input
+            type="checkbox"
+            checked={checked}
+            disabled={!selectable}
+            onChange={(e) => onToggle(e.target.checked)}
+          />
+          Chọn ý tưởng này
+        </label>
+
+        <IdeaReviewActions
+          id={idea.id}
+          revisionId={idea.current_revision_id}
+          canApprove={idea.pipeline_status === "review_ready"}
+          onReviewed={onReviewed}
         />
-        Chọn {idea.title_en ?? idea.id}
-      </label>
-      <IdeaReviewActions
-        id={idea.id}
-        revisionId={idea.current_revision_id}
-        canApprove={idea.pipeline_status === "review_ready"}
-        onReviewed={onReviewed}
-      />
+
+        <AdvancedToggle label="Chi tiết">
+          <div className="space-y-1.5 text-xs text-[#5f6672]">
+            <p>
+              Phôi: {idea.blank_summary?.supplier_code ?? unknown} ·{" "}
+              {idea.blank_summary?.sku ?? unknown}
+            </p>
+            <p>
+              Cá nhân hóa:{" "}
+              {idea.personalization_summary
+                ? `${idea.personalization_summary.field_count} trường`
+                : unknown}
+            </p>
+            <p>
+              Độ phức tạp: {idea.complexity ?? unknown} · QA:{" "}
+              {idea.qa_status ?? unknown}
+            </p>
+            <div className="flex flex-wrap gap-1 pt-1">
+              <Badge status={idea.match_status} />
+              <Badge status={idea.pipeline_status} />
+            </div>
+            <ArtworkFeedSummary artwork={artwork} />
+          </div>
+        </AdvancedToggle>
+      </div>
     </article>
   );
 }

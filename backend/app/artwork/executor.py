@@ -7,6 +7,7 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import timedelta
+from io import BytesIO
 from typing import Any
 from uuid import UUID
 
@@ -20,12 +21,12 @@ from app.artwork import (
     blank_review,
     mockup,
     overlay,
-    part_review,
     processors,
     text_placement,
 )
 from app.artwork.assets import save_asset
 from app.artwork.budget import QuotaExceeded, reserve_image, settle_image
+from app.artwork.character_graph import has_character
 from app.artwork.contracts import (
     ArtworkPlanV1,
     Box,
@@ -59,9 +60,6 @@ from app.schemas.enums import BlockerCode
 from app.storage import ObjectStore
 
 EXECUTION_OPS = {
-    "region_mask",
-    "base_cutout",
-    "extract_overlay",
     "region_layer",
     "generate",
     "normalize",
@@ -139,13 +137,42 @@ def _fail(
         task.image_generation_id = None
 
 
-AMBIGUOUS_AUTO_RETRIES = 1
+AMBIGUOUS_AUTO_RETRIES = 2
 # Muse failures that are usually a passing connection problem, and how many draws in all.
 TRANSIENT_MUSE_CODES = frozenset({"provider_error", "bridge_unreachable"})
 TRANSIENT_MUSE_ATTEMPTS = 3
 # Final failures of one part option that drop only that option from the package.
+def _scene_box_on_canvas(
+    box: dict[str, int], source: tuple[int, int], canvas: tuple[int, int]
+) -> dict[str, int]:
+    """Map a box in a full-scene image's pixels onto the canvas, as a cover fit places it."""
+    scale = max(canvas[0] / source[0], canvas[1] / source[1])
+    dx = (canvas[0] - source[0] * scale) / 2
+    dy = (canvas[1] - source[1] * scale) / 2
+    return {
+        "x": round(box["x"] * scale + dx),
+        "y": round(box["y"] * scale + dy),
+        "w": max(1, round(box["w"] * scale)),
+        "h": max(1, round(box["h"] * scale)),
+    }
+
+
 LOCAL_OPTION_FAILURES = frozenset(
-    {"align_failed", "overlay_empty", "overlay_too_large", "part_rejected"}
+    {
+        "align_failed",
+        "overlay_empty",
+        "overlay_too_large",
+        "part_rejected",
+        "separation_empty",
+        "separation_too_large",
+        "separation_mismatch",
+        "separation_ignored",
+        # Muse refused or failed one image for good (e.g. a policy block, after its retries):
+        # that option is dropped, the rest of the design goes on.
+        "provider_error",
+        "deadline_exceeded",
+        "quota_limited",
+    }
 )
 # CPU failures that mean the drawn image is unusable: redraw it once.
 REGENERATE_CODES = {
@@ -159,6 +186,7 @@ REGENERATE_CODES = {
     "separation_empty",
     "separation_too_large",
     "separation_mismatch",
+    "separation_ignored",
 }
 MUSE_PENDING = ("queued", "submitting", "running")
 
@@ -242,51 +270,17 @@ def _cpu(
     data = store.get(parents[0].storage_key) if parents else b""
     target = spec.output_box or plan.canvas
     layer = next((item for item in plan.layers if item.id == task.layer_id), None)
+    # A member's layers stay in the whole scene's frame, exactly where Muse drew them (as a
+    # single subject's layers do): stacked full canvas, never cut out or moved by code.
+    in_scene = layer is not None and bool(layer.group)
+    if in_scene:
+        target = plan.canvas
     meta: dict[str, Any] = {"processor": spec.operation, "params": spec.params}
     mime = "image/png"
-    if spec.operation in {"region_mask", "base_cutout", "extract_overlay", "region_layer"}:
-        inputs = [store.get(parent.storage_key) for parent in parents]
-        if spec.operation == "region_mask":
-            data = overlay.region_mask(inputs[0], inputs[1])
-        elif spec.operation == "base_cutout":
-            data = overlay.base_cutout(inputs[0], inputs[1], inputs[2] if len(inputs) > 2 else None)
-        elif spec.operation == "region_layer" and spec.params.get("empty"):
-            data = overlay.empty_layer(inputs[0])
-        elif spec.operation == "region_layer":
-            data = overlay.region_layer(inputs[0], inputs[1])
-        else:
-            image = processors._load(inputs[0])
-            zone = spec.params.get("zone_box_normalized")
-            if not isinstance(zone, dict):
-                raise processors.ProcessorError("invalid_part_zone")
-            x, y, w, h = (float(str(zone[k])) for k in ("x", "y", "w", "h"))
-            data, details = overlay.extract_overlay(
-                inputs[0],
-                inputs[1],
-                part_kind=str(spec.params["part_kind"]),
-                zone_box_px=(
-                    round(x * image.width),
-                    round(y * image.height),
-                    round(w * image.width),
-                    round(h * image.height),
-                ),
-                hair_mask=inputs[2],
-                skin_mask=inputs[3],
-                old_part_mask=inputs[4]
-                if len(inputs) > 4 and spec.params.get("part_mask") == "old"
-                else None,
-                new_part_mask=inputs[4]
-                if len(inputs) > 4 and spec.params.get("part_mask") == "new"
-                else None,
-            )
-            meta.update(details)
+    if spec.operation == "region_layer":
+        # An empty layer (a "none" option): same size as the base, nothing on it.
+        data = overlay.empty_layer(store.get(parents[0].storage_key))
     elif spec.operation == "normalize":
-        verdict = (task.usage or {}).get("part_review")
-        if spec.params.get("part_review_of") and isinstance(verdict, dict):
-            meta["part_review"] = verdict
-            if not verdict.get("ok", True):
-                # A defect a buyer would see: redraw the option (bounded by max_attempts).
-                raise processors.ProcessorError("part_rejected")
         if spec.input_task_keys[0].endswith("-subject-erase"):
             # The empty scene: lettering erased, then the swappable subject erased.
             data = _empty_scene(
@@ -300,7 +294,25 @@ def _cpu(
             # Keep the drawing's full resolution; only the lettering comes from the edit.
             data = merge_erased(store.get(parents[1].storage_key), data)
             meta["lettering_erased"] = True
-        data, details = processors.normalize(data, target, fit=str(spec.params.get("fit", "cover")))
+        if spec.params.get("keep_parent_size") and data and not in_scene:
+            with Image.open(BytesIO(data)) as im:
+                target = Box(x=0, y=0, w=im.width, h=im.height)
+            if (
+                parents
+                and isinstance(parents[0].provenance, dict)
+                and "scene_box" in parents[0].provenance
+            ):
+                meta["scene_box"] = parents[0].provenance["scene_box"]
+                if "crop_box" in parents[0].provenance:
+                    meta["crop_box"] = parents[0].provenance["crop_box"]
+        if in_scene:
+            meta["scene_box"] = {"x": 0, "y": 0, "w": plan.canvas.width, "h": plan.canvas.height}
+        fit = str(
+            spec.params.get("fit") or "cover"
+        )
+        if in_scene:
+            fit = "cover"
+        data, details = processors.normalize(data, target, fit=fit)
         meta.update(details)
         # Input pixel -> layer pixel as (scale, dx, dy), kept up to date by later steps.
         crop = details.get("crop") or [0, 0]
@@ -456,12 +468,66 @@ def _cpu(
         )
         meta.update(details)
     elif spec.operation == "separate_layer":
-        # Inputs: [separation, option image]; the master's option image is the scene start
-        # (the image Muse was given), every other option's is its own swap edit.
+        # Inputs: [separation, option image(, base image)]; the master's option image is the
+        # scene start (the image Muse was given), every other option's is its own edit. A task
+        # with ``register_to`` is also registered onto that input (a part onto its base).
+        register_to = spec.params.get("register_to")
+        base_png = (
+            store.get(parents[spec.input_task_keys.index(str(register_to))].storage_key)
+            if register_to
+            else None
+        )
         data, details = processors.separate_layer(
-            data, store.get(parents[1].storage_key), str(spec.params.get("key_hex") or "") or None
+            data,
+            store.get(parents[1].storage_key),
+            str(spec.params.get("key_hex") or "") or None,
+            base_png=base_png,
+            shadow=bool(spec.params.get("shadow", True)),
+            accept_mismatch=task.attempt >= task.max_attempts,
         )
         meta.update(details)
+        if in_scene:
+            meta["scene_box"] = {"x": 0, "y": 0, "w": plan.canvas.width, "h": plan.canvas.height}
+        elif spec.params.get("crop_to_content"):
+            with Image.open(BytesIO(data)) as im:
+                rgba = im.convert("RGBA")
+                bbox = rgba.getbbox() or (0, 0, rgba.width, rgba.height)
+                cropped = rgba.crop(bbox)
+                buf = BytesIO()
+                cropped.save(buf, format="PNG")
+                data = buf.getvalue()
+                crop_box = {
+                    "x": bbox[0],
+                    "y": bbox[1],
+                    "w": max(1, bbox[2] - bbox[0]),
+                    "h": max(1, bbox[3] - bbox[1]),
+                }
+                # The crop is in the separation's own pixels; the scene box is where that
+                # area lands on the canvas, mapped the way the background is (cover).
+                meta["crop_box"] = crop_box
+                meta["scene_box"] = _scene_box_on_canvas(
+                    crop_box, rgba.size, (plan.canvas.width, plan.canvas.height)
+                )
+                target = Box(x=0, y=0, w=crop_box["w"], h=crop_box["h"])
+        elif spec.params.get("crop_to_task"):
+            crop_key = str(spec.params["crop_to_task"])
+            crop_parent = parents[spec.input_task_keys.index(crop_key)]
+            parent_meta = crop_parent.provenance or {}
+            parent_crop = parent_meta.get("crop_box") or parent_meta.get("scene_box")
+            if isinstance(parent_crop, dict):
+                with Image.open(BytesIO(data)) as im:
+                    rgba = im.convert("RGBA")
+                    x = int(parent_crop["x"])
+                    y = int(parent_crop["y"])
+                    w = max(1, int(parent_crop["w"]))
+                    h = max(1, int(parent_crop["h"]))
+                    cropped = rgba.crop((x, y, x + w, y + h))
+                    buf = BytesIO()
+                    cropped.save(buf, format="PNG")
+                    data = buf.getvalue()
+                meta["crop_box"] = parent_crop
+                meta["scene_box"] = parent_meta.get("scene_box", parent_crop)
+                target = Box(x=0, y=0, w=w, h=h)
         data, norm = processors.normalize(data, target, fit="cover")
         meta.update(norm)
     elif spec.operation == "align":
@@ -568,7 +634,7 @@ def _mockup_compose(
     """
     import re
 
-    from app.artwork.composer import compose, preview_inputs
+    from app.artwork.composer import compose, is_group_spec, preview_inputs
     from app.artwork.qa import load_layers
 
     cleaned_asset, crop_asset = parents[0], parents[1]
@@ -647,7 +713,13 @@ def _mockup_compose(
     # Vary the first choice that changes the design itself; background choices come last
     # because on a real product photo the product's own surface replaces them.
     choice_layers = sorted(
-        (item for item in layers if item.spec.type == "choice" and len(item.spec.options) > 1),
+        (
+            item
+            for item in layers
+            if item.spec.type == "choice"
+            and len(item.spec.options) > 1
+            and not is_group_spec(item.spec)
+        ),
         key=lambda item: ("background" in item.spec.role, item.spec.order),
     )
     if choice_layers:
@@ -791,14 +863,14 @@ def _observe(session: Session, store: ObjectStore, task: ArtworkTask) -> None:
         settle_image(session, task, "consumed")
         _snapshot(session, task)
     elif generation.status == "ambiguous" and task.attempt < AMBIGUOUS_AUTO_RETRIES + 1:
-        # Unattended runs: resubmit once with a new idempotency key after a pause. A
+        # Unattended runs: resubmit with a new idempotency key after a pause. A
         # duplicate Muse image costs one credit; a run waiting on a person costs more.
         settle_image(session, task, "uncertain")
         _snapshot(session, task, "submit_ambiguous", retryable=True)
         task.state = "retry_wait"
         task.blocked_reason = "submit_ambiguous"
         task.image_generation_id = None
-        task.available_at = utcnow() + timedelta(seconds=60)
+        task.available_at = utcnow() + timedelta(seconds=120)
     elif generation.status == "ambiguous":
         task.state = "ambiguous"
         task.blocked_reason = "submit_ambiguous"
@@ -862,7 +934,6 @@ async def tick_plan(
         raise ValueError("unknown image provider")
     await pick_candidates(sessions, settings, store, plan_id, vision)
     await text_placement.place_pending_texts(sessions, settings, store, plan_id, vision)
-    await part_review.review_pending_parts(sessions, settings, store, plan_id, vision)
     await blank_review.review_pending_blanks(sessions, settings, store, plan_id, vision)
     # Probe outside the transaction, only if a generation is ready for submission.
     with sessions() as session:
@@ -1008,10 +1079,6 @@ async def tick_plan(
             task.state = "queued"
             if spec.params.get("place_text") and "text_placement" not in (task.usage or {}):
                 continue  # placed on the finished art first (next tick, outside the transaction)
-            if spec.params.get("part_review_of") and not part_review.verdict_current(
-                session, task, tasks
-            ):
-                continue  # Gemini judges the extracted option first (next tick)
             if spec.params.get("blank_review_of") and not blank_review.verdict_current(
                 session, task, tasks
             ):
@@ -1040,7 +1107,19 @@ async def tick_plan(
                     if spec.params.get("probe_of")
                     else ["base-character-master"]
                 )
-                if spec.params.get("edit_part") and spec.reference_task_keys != allowed_refs:
+                in_scene_ok = bool(
+                    spec.params.get("in_scene")
+                    and len(spec.reference_task_keys) == 1
+                    and (
+                        spec.reference_task_keys[0] == "scene-master"
+                        or spec.reference_task_keys[0].endswith("-type-master")
+                    )
+                )
+                if (
+                    spec.params.get("edit_part")
+                    and not in_scene_ok
+                    and spec.reference_task_keys != allowed_refs
+                ):
                     task.state = "blocked"
                     task.blocked_reason = "BLOCKED_RIGHTS"
                     continue
@@ -1062,6 +1141,10 @@ async def tick_plan(
                 task.attempt += 1
                 task.started_at = utcnow()
                 prompt = spec.prompt.prompt
+                retry_suffix = spec.params.get("retry_suffix")
+                if task.attempt > 1 and isinstance(retry_suffix, str):
+                    # A task drawn again gets one firmer sentence (e.g. separation ignored).
+                    prompt += retry_suffix
                 if spec.prompt.negative_constraints:
                     prompt += "\nAvoid: " + "; ".join(spec.prompt.negative_constraints)
                 generation = ImageGeneration(
@@ -1150,7 +1233,7 @@ async def tick_plan(
             counts[state] = counts.get(state, 0) + 1
         # Local option failures are visible in QA and persisted task counters,
         # but do not stop the workflow from exporting other valid options.
-        if any(layer.role == "base_character" for layer in plan.layers):
+        if has_character(plan):
             review = [
                 t
                 for t in execution

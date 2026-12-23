@@ -312,6 +312,20 @@
         "framing": {
           "$ref": "#/$defs/Framing"
         },
+        "group": {
+          "anyOf": [
+            {
+              "maxLength": 48,
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Group"
+        },
         "id": {
           "maxLength": 48,
           "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",

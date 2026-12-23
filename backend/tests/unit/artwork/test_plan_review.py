@@ -28,7 +28,8 @@ def draft(*layers):
     return LayerPlanDraftV1(concept_title="SYNTHETIC", art_direction=ART, layers=list(layers))
 
 
-def test_colours_drawn_as_shapes_and_missing_shapes_are_reported():
+def test_taste_rules_are_not_reported():
+    """Option counts and colour-vs-shape style are Gemini's call, never a review issue."""
     fields = [
         SourceFieldV1(key="hair_style", type="image_choice", option_count=45),
         SourceFieldV1(key="hair_variant", type="image_choice", option_count=6),
@@ -41,9 +42,8 @@ def test_colours_drawn_as_shapes_and_missing_shapes_are_reported():
             [opt("blond", "master"), opt("brown"), opt("black"), opt("light-brown")],
         ),
     )
-    issues = review_draft(plan, fields)
-    assert any(i.startswith("shape_field_underused: source field hair_style") for i in issues)
-    assert any(i.startswith("colours_drawn: layer hair") for i in issues)
+    issues = review_draft(plan, fields, idea_fields=[])
+    assert not any(i.startswith(("shape_field", "colours_drawn")) for i in issues)
 
 
 def test_good_plan_has_no_issues_and_parts_need_a_base():
@@ -56,16 +56,13 @@ def test_good_plan_has_no_issues_and_parts_need_a_base():
     assert review_draft(no_base, fields)[0].startswith("part_without_base")
 
 
-def test_skin_must_be_recolors_but_eye_shapes_may_be_drawn():
+def test_drawn_skin_options_are_not_a_review_issue():
     plan = draft(
         layer("base", "base_character", [], type="image"),
         layer("skin", "part_skin", [opt("fair", "master"), opt("tan")]),
         layer("eyes", "part_eyes", [opt("open", "master"), opt("wink"), opt("closed")]),
     )
-    assert review_draft(plan, []) == [
-        "region_colour_drawn: layer skin changes only colour; use one master and recolor "
-        "options with color_hex, no generate"
-    ]
+    assert review_draft(plan, []) == []
 
 
 def test_letter_choices_become_text():
@@ -175,7 +172,7 @@ def test_every_idea_field_needs_a_layer_or_a_declared_variant():
     assert review_draft(covered, [], idea_fields=fields) == []
 
 
-def test_coverage_uses_the_real_product_fields_and_shape_target_respects_the_cap():
+def test_coverage_uses_the_real_product_fields():
     fields = [
         SourceFieldV1(key="pick_icon", type="select", option_count=6),
         SourceFieldV1(key="pick_icon", type="select", option_count=6),  # crawled twice
@@ -185,16 +182,12 @@ def test_coverage_uses_the_real_product_fields_and_shape_target_respects_the_cap
     icons = [opt("i0", "master"), opt("i1"), opt("i2")]
     icon = {**layer("icon", "design_choice", icons), "source_field": "pick_icon"}
     plan = draft(icon)
-    issues = review_draft(plan, fields, idea_fields=["something_else"], max_options=3)
+    issues = review_draft(plan, fields, idea_fields=["something_else"])
     assert len(issues) == 1 and issues[0].startswith(
         "field_unmapped: personalization fields buyer_name "
     )
     name = {**layer("name", "personalization", [], type="text"), "source_field": "buyer_name"}
-    assert review_draft(draft(icon, name), fields, max_options=3) == []
-    # without the cap, 3 drawn options are too few for a 6-shape source field
-    assert any(
-        i.startswith("shape_field_underused") for i in review_draft(draft(icon, name), fields)
-    )
+    assert review_draft(draft(icon, name), fields) == []
 
 
 def test_every_person_in_the_base_gets_their_own_drawn_parts():
@@ -230,7 +223,7 @@ def test_background_under_a_whole_design_choice_is_flagged():
     assert not any(i.startswith("background_hidden") for i in issues)
 
 
-def test_swapped_subject_must_be_its_own_large_layer_and_colours_are_recolors():
+def test_swapped_subject_must_be_its_own_large_layer():
     scene = full("scene", "scene")
     small = layer("pet", "subject_choice", [opt("golden", "master"), opt("tabby")])
     small["box"] = dict(x=0.4, y=0.7, w=0.2, h=0.2)
@@ -243,10 +236,6 @@ def test_swapped_subject_must_be_its_own_large_layer_and_colours_are_recolors():
         i.startswith("subject_missing")
         for i in review_draft(draft(scene), [], modules=["subject_choice"])
     )
-    colour = layer("theme", "design", [opt("violet", "master"), opt("amber"), opt("teal")])
-    colour["source_field"] = "choose_design_color"
-    fields = [SourceFieldV1(key="choose_design_color", type="image_choice", option_count=5)]
-    assert any(i.startswith("colour_only_generate") for i in review_draft(draft(colour), fields))
 
 
 def test_a_swapped_subject_needs_no_box_but_needs_a_scene():

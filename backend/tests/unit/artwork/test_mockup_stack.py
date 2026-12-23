@@ -174,27 +174,6 @@ def test_placement_keeps_plan_values_it_cannot_trust():
         raise AssertionError("tiny box accepted")
 
 
-def test_matte_gives_soft_edges_and_no_white_fringe():
-    import cv2
-
-    from app.artwork import overlay
-
-    bgr = np.full((120, 120, 3), 255, np.uint8)
-    cv2.circle(bgr, (60, 60), 30, (40, 70, 120), -1)
-    # A soft painted edge (anti-aliased ring) between the disc and the white page.
-    bgr = cv2.GaussianBlur(bgr, (0, 0), 2)
-    keep = np.zeros((120, 120), np.uint8)
-    cv2.circle(keep, (60, 60), 31, 1, -1)
-    rgba = np.asarray(Image.open(io.BytesIO(overlay.matte_rgba(bgr, keep))))
-    alpha = rgba[..., 3]
-    assert alpha[60, 60] == 255 and alpha[5, 5] == 0
-    edge = alpha[60, 88:94]
-    assert ((edge > 0) & (edge < 255)).any()  # partial alpha at the rim
-    # Edge colour is the paint, not paint mixed with the white page.
-    rim = (alpha > 40) & (alpha < 220)
-    assert rgba[..., :3][rim].mean() < 200
-
-
 def ornament_photo():
     """A white disc with old dark motifs on a dark green backdrop."""
     import cv2
@@ -245,25 +224,6 @@ def test_outline_object_uses_its_own_silhouette_and_template_round_trips():
     assert loaded_base.shape == base.shape and loaded["spec"]["coverage"] == "outline"
 
 
-def test_base_cutout_drops_backdrop_enclosed_between_people_and_keeps_white_pigment():
-    import cv2
-
-    from app.artwork import overlay
-
-    art = np.full((200, 200, 3), 255, np.uint8)
-    cv2.rectangle(art, (40, 40), (160, 170), (120, 90, 60), -1)  # two people side by side...
-    cv2.rectangle(art, (90, 100), (110, 160), (255, 255, 255), -1)  # ...with a gap between legs
-    cup = np.clip(np.random.default_rng(1).normal(242, 4, (16, 16, 3)), 0, 255)
-    art[50:66, 50:66] = cup.astype(np.uint8)  # a shaded white cup (pigment)
-    empty = processors_png(np.zeros((200, 200), np.uint8))
-    out = np.asarray(
-        Image.open(io.BytesIO(overlay.base_cutout(processors_png(art), empty))).convert("RGBA")
-    )
-    assert out[130, 100, 3] == 0  # the enclosed gap is backdrop
-    assert out[58, 58, 3] == 255  # the cup stays
-    assert out[5, 5, 3] == 0
-
-
 def test_resize_keeps_cutout_edges_free_of_backdrop_colour():
     from app.artwork import processors
 
@@ -273,27 +233,6 @@ def test_resize_keeps_cutout_edges_free_of_backdrop_colour():
     small = np.asarray(processors.resize_rgba(Image.fromarray(rgba), (133, 133)))
     edge = (small[..., 3] > 0) & (small[..., 3] < 255)
     assert edge.any() and small[..., :3][edge].max() < 80
-
-
-def processors_png(array):
-    buffer = io.BytesIO()
-    Image.fromarray(array).save(buffer, "PNG")
-    return buffer.getvalue()
-
-
-def test_matte_drops_backdrop_between_legs_under_a_hem():
-    import cv2
-
-    from app.artwork import overlay
-
-    bgr = np.full((200, 200, 3), 255, np.uint8)
-    cv2.rectangle(bgr, (60, 40), (140, 120), (60, 110, 30), -1)  # a skirt
-    cv2.rectangle(bgr, (70, 120), (90, 170), (150, 180, 230), -1)  # two legs
-    cv2.rectangle(bgr, (110, 120), (130, 170), (150, 180, 230), -1)
-    keep = np.zeros((200, 200), np.uint8)
-    cv2.rectangle(keep, (58, 38), (142, 172), 1, -1)  # the part region spans the gap
-    alpha = np.asarray(Image.open(io.BytesIO(overlay.matte_rgba(bgr, keep))))[..., 3]
-    assert alpha[150, 100] == 0 and alpha[150, 80] == 255 and alpha[80, 100] == 255
 
 
 def test_part_review_names_the_person_by_position_not_by_number():
